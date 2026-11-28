@@ -182,7 +182,7 @@ pkgs.testers.nixosTest {
         policy = json.loads(
             machine.succeed(
                 "curl -sS -b /tmp/jar "
-                "\"http://127.0.0.1:8642/api/policy?machine=machine\""
+                "\"http://127.0.0.1:8642/api/policy?machine=neuman\""
             )
         )
         assert policy["policy"]["auto_accept"] == "yolo", policy["policy"]
@@ -208,13 +208,15 @@ pkgs.testers.nixosTest {
         # schedule, and this is also the first assertion that its channel is up.
         machine.wait_until_succeeds(
             "curl -sS -b /tmp/jar "
-            "'http://127.0.0.1:8642/api/browse?path=/home/demo/workspace&files=1' "
+            "'http://127.0.0.1:8642/api/browse?path=/home/demo/workspace&files=1"
+            "&machine=neuman' "
             "| grep -q dispatched.txt"
         )
         listing = json.loads(
             machine.succeed(
                 "curl -sS -b /tmp/jar "
-                "'http://127.0.0.1:8642/api/browse?path=/home/demo/workspace&files=1'"
+                "'http://127.0.0.1:8642/api/browse?path=/home/demo/workspace&files=1"
+                "&machine=neuman'"
             )
         )
         # Named, not merely non-empty: a listing that came back from somewhere
@@ -248,7 +250,7 @@ pkgs.testers.nixosTest {
             "curl -sS -o /dev/null -w '%{http_code}' -b /tmp/jar -X POST "
             "http://127.0.0.1:8443/api/sessions "
             f"-H 'x-csrf-token: {body['csrf_token']}' "
-            "-H 'content-type: application/json' -d '{}'"
+            "-H 'content-type: application/json' -d '{\"machine\":\"neuman\"}'"
         ).strip()
         assert code == "201", f"opening a session answered {code}"
 

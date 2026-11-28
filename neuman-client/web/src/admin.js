@@ -261,6 +261,22 @@ function showLogin(message = "") {
   $("panel").classList.add("hidden");
   $("login").classList.remove("hidden");
   $("login-msg").textContent = message;
+  loadSetup();
+}
+
+async function loadSetup() {
+  """Show the appliance field only while this client has no address (D113)."""
+
+  try {
+    const state = await api("GET", "/api/local");
+    const field = $("server");
+    if (!field) return;
+    field.classList.toggle("hidden", !state.setup);
+    if (!state.setup) field.value = "";
+  } catch {
+    // The configured case needs nothing here; a failed read must not stop the
+    // administrator from signing in.
+  }
 }
 
 function start(me) {
@@ -304,10 +320,14 @@ async function boot() {
 async function signIn() {
   $("login-msg").textContent = "";
   try {
-    const body = await api("POST", "/api/login", {
+    const credentials = {
       username: $("username").value,
       password: $("password").value,
-    });
+    };
+    if ($("server") && !$("server").classList.contains("hidden")) {
+      credentials.server = $("server").value;
+    }
+    const body = await api("POST", "/api/login", credentials);
     $("password").value = "";
     start(body);
   } catch (error) {

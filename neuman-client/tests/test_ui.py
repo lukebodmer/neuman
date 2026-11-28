@@ -25,7 +25,7 @@ import pytest
 
 from neuman_client.drops import GRACE_S, MAX_DROP_BYTES, DropStore
 from neuman_client.jobs import JobRegistry
-from neuman_client.link import Link
+from neuman_client.link import Link, update_command
 from neuman_client.session import Session
 from neuman_client.ui import UiServer
 
@@ -99,6 +99,28 @@ def core():
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+@pytest.fixture
+async def setup_ui(tmp_path):
+    """A client installed from a `.pkg`: a UI, no appliance address yet."""
+
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "index.html").write_text("<h1>neuman</h1>", encoding="utf-8")
+    session = Session(tmp_path / "session.json")
+    server = UiServer(
+        web_root=web,
+        server_url="",
+        session=session,
+        token=TOKEN,
+        port=0,
+    )
+    await server.start()
+    try:
+        yield server, session
+    finally:
+        await server.stop()
 
 
 @pytest.fixture
@@ -192,9 +214,7 @@ async def test_the_link_state_is_answered_here_and_never_forwarded(tmp_path, cor
     payload = json.loads(body)
     assert payload["state"] == "refused"
     assert payload["visible"] is True
-    assert payload["command"] == (
-        "sudo apt update && sudo apt install --only-upgrade neuman-client"
-    )
+    assert payload["command"] == update_command()
     assert "0.2.0" in payload["body"]
 
 
@@ -246,7 +266,86 @@ async def test_a_ui_with_no_daemon_says_so_rather_than_inventing_a_link(ui):
     assert status == 200
     # `machine` is empty because a ui-only server has no daemon to have named
     # one — the same honesty as the banner it declines to draw (D112).
-    assert json.loads(body) == {"state": "ui_only", "visible": False, "machine": ""}
+    assert json.loads(body) == {
+        "state": "ui_only",
+        "visible": False,
+        "machine": "",
+        "setup": False,
+        "server": server.server_url,
+    }
+
+
+async def test_an_addressless_client_asks_for_one(setup_ui):
+    """The first sign-in is where a `.pkg` install learns its appliance (D114)."""
+
+    server, _session = setup_ui
+    status, body = await asyncio.to_thread(
+        _get, server, "/api/local", cookie=f"neuman_client={TOKEN}"
+    )
+
+    assert status == 200
+    payload = json.loads(body)
+    assert payload["setup"] is True
+    assert payload["server"] == ""
+
+
+async def test_the_first_sign_in_stores_the_address_it_used(setup_ui, core):
+    server, session = setup_ui
+
+    status, _body = await asyncio.to_thread(
+        _post,
+        server,
+        "/api/login",
+        cookie=f"neuman_client={TOKEN}",
+        data=json.dumps({"server": core, "username": "alice", "password": "x"}).encode(),
+    )
+
+    assert status == 200
+    assert session.server() == core
+    assert session.cookie() == "serverside"
+    assert server.server_url == core
+    _status, body = await asyncio.to_thread(
+        _get, server, "/api/local", cookie=f"neuman_client={TOKEN}"
+    )
+    assert json.loads(body)["setup"] is False
+
+
+async def test_a_first_sign_in_without_an_address_is_a_sentence(setup_ui):
+    server, session = setup_ui
+
+    status, body = await asyncio.to_thread(
+        _post,
+        server,
+        "/api/login",
+        cookie=f"neuman_client={TOKEN}",
+        data=b'{"username":"alice","password":"x"}',
+    )
+
+    assert status == 400
+    payload = json.loads(body)
+    assert payload["error"] == "server_required"
+    assert "appliance" in payload["detail"]
+    assert session.server() is None
+
+
+async def test_a_first_sign_in_refuses_plain_http_to_a_remote_host(setup_ui):
+    server, session = setup_ui
+
+    status, body = await asyncio.to_thread(
+        _post,
+        server,
+        "/api/login",
+        cookie=f"neuman_client={TOKEN}",
+        data=json.dumps(
+            {"server": "http://core.example:8443", "username": "alice", "password": "x"}
+        ).encode(),
+    )
+
+    assert status == 400
+    payload = json.loads(body)
+    assert payload["error"] == "unsafe_server"
+    assert "https" in payload["detail"]
+    assert session.server() is None
 
 
 async def test_a_request_without_the_local_cookie_names_itself(ui):

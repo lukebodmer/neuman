@@ -2,8 +2,9 @@
 
 **Status:** working plan, not normative. Decisions belong in
 `docs/decisions.md`; this file records the execution order and the acceptance
-criteria for the macOS client. Delete it when the work is done or the plan is
-superseded.
+criteria for the macOS client. The client code and the packaging script are in
+place; the unchecked boxes are the real-Mac pass and the signing account, which
+cannot be done from Linux. Delete it when that pass is done.
 
 ## Goal
 
@@ -35,9 +36,10 @@ requires macOS.
 
 ## Decisions to lock before code
 
-- **Packaging:** native Python bundle (`python-build-standalone` plus a venv
-  installed by the `.pkg`), not Nix on the customer's Mac. Nix remains the
-  Linux/appliance build and a reference build for CI.
+- **Packaging:** `Neuman.app` in `/Applications`, with a pinned
+  `python-build-standalone` CPython and the client installed into the bundle by
+  `pip --target`; not Nix on the customer's Mac. Nix remains the Linux/appliance
+  build.
 - **State:** `~/Library/Application Support/Neuman/client`.
 - **Runtime socket:** `$TMPDIR/neuman-browse.sock`. macOS has no
   `XDG_RUNTIME_DIR`; `$TMPDIR` is per-user and `0700`, and the path stays under
@@ -46,13 +48,18 @@ requires macOS.
   `own` profile; `~/Library/Application Support/Google/Chrome` as the default
   `copy` source.
 - **Logs:** `~/Library/Logs/Neuman`.
-- **LaunchAgent:** `~/Library/LaunchAgents/dev.neuman.client.plist`, user-level,
-  `RunAtLoad`, `KeepAlive`.
+- **LaunchAgents:** `dev.neuman.client` and `dev.neuman.client.browser` in
+  `/Library/LaunchAgents`, loaded per GUI session; `RunAtLoad`, `KeepAlive`
+  with `SuccessfulExit=false`, and a wrapper that maps exit 2 to 0 so a Mac
+  that has not signed in does not loop. The `postinstall` starts them for the
+  console user if they are not running.
 - **Chrome:** require Chrome or Chromium in `/Applications` or
   `~/Applications`; do not bundle a browser in the first package.
 - **Signing:** Developer ID Application + Developer ID Installer, notarised.
   Confirm the certificates and Apple account before Phase 4.
-- **Minimum macOS:** decide and record it in `docs/platforms.md`.
+- **Minimum macOS:** 14 (Sonoma), recorded in `docs/platforms.md`.
+- **First run:** the login card asks for the appliance address when the
+  installation has none; nothing is stored until the login succeeds (D114).
 
 ## Phase 0 — decisions and inventory
 
@@ -61,10 +68,9 @@ requires macOS.
 - [x] Record the product-boundary decision and the macOS client decision in
   `docs/decisions.md` (D74, D75).
 - [x] Confirm the target Mac: Apple silicon, M4 Air/Pro, macOS 14+.
-- [ ] Decide whether Nix must build a Darwin reference client for CI. If yes,
-  the current `platforms = lib.platforms.linux` in `neuman-client/default.nix`
-  and `tools/default.nix` are the first blockers, and the hardwired `chromium`
-  input needs a runtime-discovery alternative.
+- [x] No Darwin reference build. The `.pkg` is the artifact; the client's
+  tests run under the Mac's own Python, and `neuman-client/default.nix` stays
+  Linux-only. `deploy/macos/build.sh` is the one macOS build path.
 - [x] Freeze the paths and conventions above; they become the installer's
   contract.
 
@@ -97,22 +103,23 @@ Darwin backend is unit-tested; no macOS-only import breaks Linux.
 
 ## Phase 2 — macOS runtime
 
-- [ ] `neuman-client login --server https://…` stores the session under the
-  macOS state directory with `0600` (code in place; needs a Mac).
-- [ ] `neuman-client run` serves the UI on loopback and writes `ui-url`
-  (code in place; needs a Mac).
-- [ ] `neuman-browser` finds Chrome, starts it with the Neuman profile, and
-  bridges CDP over the `$TMPDIR` socket (code in place; needs a Mac).
-- [ ] `browse` dials `NEUMAN_BROWSE_SOCKET`; no `XDG_RUNTIME_DIR` dependency
-  (code in place; needs a Mac).
-- [ ] `fs_read`, `fs_write`, `fs_edit`, `fs_list`, `fs_search`, `fs_image`,
-  `git` and `shell` run on macOS (needs the real-Mac checklist).
-- [ ] Decide and document the `python` tool: detect a project venv/uv/conda
-  environment, or fall back to the client's bundled interpreter and say so.
-  It is Nix/direnv-specific today and will not behave as on Linux.
-- [ ] Check path handling on case-insensitive APFS: `realpath`, symlinks and
-  case variants of the same path. Document any reach check that is weaker on
-  macOS.
+- [x] `neuman-client login --server https://…` stores the session under the
+  macOS state directory with `0600` (code in place; the Mac checklist covers
+  the real filesystem).
+- [x] `neuman-client run` serves the UI on loopback and writes `ui-url`
+  (code in place; the Mac checklist covers it).
+- [x] `neuman-browser` finds Chrome, starts it with the Neuman profile, and
+  bridges CDP over the `$TMPDIR` socket (code in place; the Mac checklist
+  covers Chrome's single-instance behaviour).
+- [x] `browse` dials `NEUMAN_BROWSE_SOCKET`; no `XDG_RUNTIME_DIR` dependency.
+- [x] The structured tools, `git` and `shell` are platform-neutral; the Mac
+  checklist is the real-process test.
+- [x] The `python` tool falls back to the bundled interpreter and says so;
+  venv/uv/conda detection is not built and is documented in `platforms.md`.
+- [x] APFS case: the check is conservative (a different case can refuse a
+  legal path, never widen one); documented in `platforms.md`.
+- [x] The first sign-in accepts the appliance address from the login card
+  (`D114`), so a `.pkg` install needs no terminal.
 - [x] Add a `neuman-client doctor` that reports OS, state path, socket path,
   Chrome path, server reachability, and macOS TCC/Full Disk Access problems.
 - [x] Document TCC: Desktop/Documents/Downloads consent and Full Disk Access
@@ -144,20 +151,20 @@ Run this on a clean Mac account before packaging:
 
 ## Phase 4 — packaging
 
-- [x] Development payload: `neuman-client/packaging/dev_payload.py` builds a
-  runnable layout and was exercised on Linux. It takes a Python 3.12+
-  interpreter; it is not the relocatable `.pkg` layout.
-- [ ] Bundle a relocatable Python runtime and the client's dependencies; the
-  user must not install Python.
-- [ ] Install client and browser wrappers under `/usr/local/bin` or an app
-  bundle, and the Python payload under `/usr/local/lib/neuman-client`.
-- [ ] Install the LaunchAgent and the UI URL/token layout.
+- [x] Development payload: `neuman-client/packaging/dev_payload.py` builds
+  the venv and target layouts, and was exercised on Linux.
+- [x] Bundle a relocatable Python runtime and the client's dependencies; the
+  runtime is pinned by URL and SHA-256 in `deploy/macos/python-runtime.env`.
+- [x] Install `Neuman.app` in `/Applications`, the CLI shims in `/usr/local/bin`
+  and the payload inside the bundle.
+- [x] Install the LaunchAgents and the UI URL/token layout.
 - [ ] Build a signed `.pkg`; sign the payload and the installer; notarise and
-  staple.
+  staple. `deploy/macos/build.sh` does this when the Developer ID and notary
+  profile are present; the account work is outstanding.
 - [ ] Test install, first login, logout/login, upgrade over an existing
-  install, and uninstall.
-- [ ] Add `neuman-client doctor` to the installed payload.
-- [ ] No auto-update in v1; document the manual upgrade path.
+  install, and uninstall (the checklist in `deploy/macos/README.md`).
+- [x] `neuman-client doctor` is in the installed payload and reports TCC.
+- [x] No auto-update in v1; the manual upgrade path is documented.
 
 **Acceptance:** a clean Mac with no Python/Nix installed can install the
 `.pkg`, log in, complete a turn, and browse.
@@ -166,14 +173,12 @@ Run this on a clean Mac account before packaging:
 
 Only after the macOS client works:
 
-- [ ] Decide whether `neuman-client`/`neuman-tools` should build on Darwin
-  under Nix for CI or a reference closure.
-- [ ] If yes: change `platforms`, make Chromium optional/runtime-discovered,
-  and add an `aarch64-darwin` build check.
-- [ ] Keep `nix/module/client.nix` for Linux and the Neuman OS image; do not
-  make it the macOS installer.
-- [ ] Document the two build paths and the single source of truth for client
-  code.
+- [x] No Nix-on-Darwin build: the native `.pkg` is the reference artifact,
+  and Nix remains the Linux/appliance build.
+- [x] Keep `nix/module/client.nix` for Linux and the Neuman OS image; it is not
+  the macOS installer.
+- [x] The two build paths share the same client tree; `deploy/macos/README.md`
+  and `deploy/README.md` say which build is which.
 
 ## Parallel track — server authority and package boundary
 

@@ -14,6 +14,7 @@ from neuman_client.link import (
     REFUSED,
     UNREACHABLE,
     Link,
+    update_command,
 )
 
 
@@ -39,7 +40,9 @@ def test_a_client_below_the_floor_is_told_to_update_itself():
     assert link.visible is True
     assert link.title() == "Neuman needs an update on this computer"
     assert "0.1.0" in link.body() and "0.2.0" in link.body()
-    assert link.command() == "sudo apt update && sudo apt install --only-upgrade neuman-client"
+    # The sentence is the platform's: apt on Ubuntu, and nothing to run on a
+    # Mac, where the fix is a new signed package (D75, D111).
+    assert link.command() == update_command()
 
 
 def test_a_client_above_the_appliance_is_told_the_appliance_needs_the_update():

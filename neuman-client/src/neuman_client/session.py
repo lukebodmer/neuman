@@ -17,10 +17,63 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
-__all__ = ["COOKIE", "Session", "SessionError", "unreachable"]
+__all__ = [
+    "COOKIE",
+    "LOOPBACK",
+    "Session",
+    "SessionError",
+    "normalize_server",
+    "secure_scheme",
+    "unreachable",
+]
 
 COOKIE = "neuman_session"
+
+# Loopback, where http is not a network: the cookie is `Secure`, and a browser
+# treats `http://127.0.0.1` as a secure context, but a daemon has no such notion
+# — it will happily present the cookie over plain HTTP. So the rule is the
+# client's own: http is loopback only, and anything else must be https.
+LOOPBACK = ("127.0.0.1", "localhost", "::1", "[::1]")
+
+
+def normalize_server(value: str) -> str:
+    """What a person typed, as a URL with a scheme and no trailing slash.
+
+    The one place the client adds a scheme. A remote appliance is https by
+    default because that is the only scheme the client will send a password to;
+    a person who means a loopback core can still type `http://127.0.0.1:8443`
+    and `secure_scheme` will allow it.
+    """
+
+    server = value.strip().rstrip("/")
+    if not server:
+        return ""
+    if "://" not in server:
+        server = f"https://{server}"
+    return server
+
+
+def secure_scheme(server: str) -> str | None:
+    """The reason `server` is not safe to send a password to, or None.
+
+    The password is the credential that crosses first, and the session cookie
+    crosses with every request after it. Both are readable by anything on the
+    path, so a remote core over http is refused rather than warned about: a
+    warning printed once, at login, is not what anyone reads a week later.
+    """
+
+    parts = urlsplit(server if "://" in server else f"http://{server}")
+    if parts.scheme == "https":
+        return None
+    if parts.hostname in LOOPBACK:
+        return None
+    return (
+        f"{server} is not https and is not loopback. The password you are about "
+        "to send, and the session cookie afterwards, would cross the network in "
+        "clear — put TLS in front of the core, or use a tunnel."
+    )
 
 
 class SessionError(RuntimeError):

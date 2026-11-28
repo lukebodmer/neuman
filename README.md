@@ -241,6 +241,9 @@ contract version. Today the appliance:
   agent by role: tools, paths, models and how much it asks;
 - runs the agent's tools on the person's own machine, as them: files, shell,
   Python, git, the web, a real browser, and Blender as the first tool package;
+- installs that client on Linux (Nix, or the Ubuntu 24.04 `.deb`) and on Apple
+  silicon macOS as a signed `.pkg` with a bundled interpreter and two
+  LaunchAgents — no Python, Nix or terminal on the Mac (D75);
 - serves open-weight models from its own GPU, downloaded at a pinned,
   hash-checked version, beside any hosted provider an operator adds;
 - holds conversations with forks, a **machine they run on**, a working directory,

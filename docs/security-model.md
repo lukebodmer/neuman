@@ -195,8 +195,13 @@ confined by Neuman at all and is not meant to be: it *is* the human.
 - **Cannot:** act for an account it did not log in as (the core identifies it
   by the session cookie, not by a uid, because the two ends are different
   machines), or alter its own policy or approval record.
-- **Runs on:** Linux. A macOS client is in progress; `docs/platforms.md` has
-  the support matrix, the per-host paths and what each platform weakens.
+- **Runs on:** Linux and macOS. The macOS client is a signed Apple-silicon
+  `.pkg`; `docs/platforms.md` has the support matrix, the per-host paths and
+  what each platform weakens. macOS TCC is the one place the client can reach
+  *less* than the human: Desktop, Documents and Downloads are withheld until
+  the user (or an MDM profile) consents, and the refusal is the OS's, not a
+  policy verdict. That is a limit above the client, not a boundary Neuman
+  enforces, and `doctor` reports it as the OS's.
 - **If it fell:** that human's own reach. A compromised client can lie about what
   it did; the record says so, and says it is a claim [^reported].
 

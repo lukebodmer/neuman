@@ -20,6 +20,7 @@ that teaches people to dismiss the one that matters.
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass, field
 from time import monotonic
 from typing import Any
@@ -34,6 +35,7 @@ __all__ = [
     "UPDATING",
     "Link",
     "rpc_versions",
+    "update_command",
 ]
 
 CONNECTING = "connecting"
@@ -55,6 +57,19 @@ QUIET_S = 15.0
 # say a newer one exists: without it a person whose machine had not fetched for a
 # week is told they are already current.
 UPDATE_COMMAND = "sudo apt update && sudo apt install --only-upgrade neuman-client"
+
+
+def update_command() -> str:
+    """The command that updates this installation, or empty when there is none.
+
+    Ubuntu's client updates itself through apt and has one command. The macOS
+    client is a signed `.pkg` installed with an administrator's consent; there
+    is no per-user command that replaces it, and inventing one would be a button
+    that cannot do what it says (D75, D111). The page draws no copy button when
+    this is empty, and `doctor` says to install the new package instead.
+    """
+
+    return "" if sys.platform == "darwin" else UPDATE_COMMAND
 
 
 @dataclass(slots=True)
@@ -197,7 +212,7 @@ class Link:
         """The one line to run, or empty when the fix is on the other machine."""
 
         if self.state == REFUSED and self.direction() == "client":
-            return UPDATE_COMMAND
+            return update_command()
         return ""
 
     def direction(self) -> str | None:

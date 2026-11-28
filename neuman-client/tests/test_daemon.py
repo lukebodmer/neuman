@@ -16,8 +16,9 @@ import pytest
 from neuman_client import __version__
 from neuman_client.daemon import ClientDaemon, Refused
 from neuman_client.executor import Executor
+from neuman_client.link import update_command
 from neuman_client.tools import ToolHost
-from neuman_client.transport import LinkClosed
+from neuman_client.transport import LinkClosed, NoServer
 
 
 class FakeConnection:
@@ -285,7 +286,10 @@ async def test_a_package_tool_without_its_program_is_refused_by_name(tmp_path, m
         'url = "https://studio.example/download"\n',
         encoding="utf-8",
     )
+    # Both names, because the suite runs on the platform whose seam is
+    # selected: XDG on Linux, TMPDIR on macOS (the only two hosts supported).
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
     host = ToolHost(manifests_dir=manifests, bin_dir=tmp_path / "bin")
     transport = FakeTransport()
     daemon = _daemon(tmp_path, host, transport)
@@ -351,7 +355,41 @@ async def test_a_version_mismatch_is_recorded_as_refused_not_as_lost(tmp_path):
     assert link.direction() == "client"
     assert link.visible is True
     assert "0.2.0" in link.body()
-    assert link.command() == "sudo apt update && sudo apt install --only-upgrade neuman-client"
+    assert link.command() == update_command()
+
+
+async def test_no_address_waits_for_the_login_instead_of_backing_off(tmp_path):
+    """A `.pkg` install starts with no appliance, and the UI is the answer (D114)."""
+
+    class _LateAddress:
+        def __init__(self) -> None:
+            self.connection = FakeConnection()
+            self.calls = 0
+
+        async def connect(self):
+            self.calls += 1
+            if self.calls == 1:
+                raise NoServer("no appliance address yet")
+            return self.connection
+
+    transport = _LateAddress()
+    daemon = _daemon(tmp_path, _host(tmp_path), transport)
+    transport.connection.incoming.put_nowait(
+        {"type": "welcome", "rpc_version": 2, "user": "alice", "machine": {"label": "ernest"}}
+    )
+
+    task = asyncio.create_task(daemon.run())
+    try:
+        await _until(lambda: daemon.link.state == "no_session")
+        assert transport.calls == 1
+        daemon.retry()
+        await _until(lambda: transport.connection.sent)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    assert transport.calls == 2
+    assert transport.connection.sent[0]["type"] == "hello"
 
 
 async def test_a_close_before_the_welcome_is_a_refusal_too(tmp_path):

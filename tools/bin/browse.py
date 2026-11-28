@@ -48,7 +48,12 @@ from browse_cdp import CdpError, Endpoint, Session, create_page, has_page
 # A file rather than anything in the browser because the tool is a fresh process
 # every dispatch, and `Target.createTarget` has no caller-supplied name to look up
 # afterwards. A lost id costs one extra tab, not a failed search.
-TAB_STATE = os.path.expanduser("~/.local/share/neuman/browse-tab")
+# The client names this when it runs the tool, because the state directory is a
+# host fact (`~/.local/share` on Linux, `~/Library/Application Support` on
+# macOS). The old default stays for a tool run by hand.
+TAB_STATE = os.environ.get("NEUMAN_BROWSE_TAB") or os.path.expanduser(
+    "~/.local/share/neuman/browse-tab"
+)
 
 # What the tool tells an operator to do when nothing answers. The remedy is on
 # the client side, because that is where the browser is.

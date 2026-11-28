@@ -18,6 +18,12 @@ _APP_PATHS = (
 )
 
 
+def default_build_id_file() -> Path:
+    # The package's wrapper points NEUMAN_CLIENT_BUILD_ID_FILE at the copy
+    # inside Neuman.app, so this is only the path a hand-built payload uses.
+    return Path("/usr/local/share/neuman-client/build-id")
+
+
 def home_dir() -> Path:
     return Path.home()
 
@@ -44,7 +50,20 @@ def browser_profile_refusal(browser: str | None, profile: Path) -> str | None:
 
 
 def browser_copy_source() -> Path:
-    return home_dir() / "Library" / "Application Support" / "Google" / "Chrome"
+    """The user's real browser profile, seeded once by `--profile copy`.
+
+    Chrome first, then Chromium: a Neuman profile can be driven by either, and
+    copying nothing while the operator believed copy mode was on is the failure
+    D108 fixed for Linux. The first that exists wins; `--copy-source` names one
+    explicitly when neither is where this expects.
+    """
+
+    base = home_dir() / "Library" / "Application Support"
+    candidates = (base / "Google" / "Chrome", base / "Chromium")
+    for candidate in candidates:
+        if candidate.is_dir():
+            return candidate
+    return candidates[0]
 
 
 def find_chromium() -> str | None:

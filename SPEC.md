@@ -166,8 +166,8 @@ surface (keys, `Match` blocks, forwarding) for a channel that already has one.
   (D112). What that records is a claim from the machine, on a connection the
   login bound to the account — the name is not attested, and cannot be, because
   the two ends are different computers (D67).
-- **The client is security-critical**, on the operating system it ships for (Linux
-  first).
+- **The client is security-critical**, on the operating systems it ships for
+  (Linux and macOS; `docs/platforms.md` states each host's paths and limits).
 
 ## 6. Directory structure
 
@@ -235,8 +235,10 @@ account (a second connection replaces the first, which is what the hub does);
 `files_read`/`files_write` as declared surfaces, `$HOME` included, expanding
 against the home the *client* reports rather than the one this host can look up
 (N145); the **path check in the client tool host** (a guardrail, not a boundary —
-`shell`/`python` are not checked); the **Python client daemon**; and the **task
-surface**: an account authors a recipe — a workspace, a run root, inputs, an
+`shell`/`python` are not checked); the **Python client daemon**; the **macOS
+client package**, a signed Apple-silicon `.pkg` with a bundled interpreter, two
+LaunchAgents and the same client (D75, D114); and the **task surface**: an
+account authors a recipe — a workspace, a run root, inputs, an
 ordered list of run steps (commands it wrote) and agent steps (turns inside an
 envelope), and a schedule. The server owns the clock and walks the steps when
 the owner's client is connected; each agent step's envelope is intersected with
@@ -255,8 +257,9 @@ rather than an omission.
 
 Not built, in the order worth doing:
 
-1. **Client packaging beyond Linux.** A bundled Python and a browser-profile
-   story per platform; not worth designing until one is asked for.
+1. **Client packaging beyond Linux and macOS.** Windows has neither a client
+   nor a server; its process supervisor, shell and path policy would need a
+   separate design rather than POSIX assumptions.
 2. **Tool distribution beyond the bundle** — the org bundles and excludes, the
    user installs more. Exclusion is the per-role grant already; a server-level
    deny and a manifest format for a user-installed tool are not designed.

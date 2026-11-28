@@ -16,6 +16,7 @@ import getpass
 import http.client
 import os
 import secrets
+import signal
 import sys
 import time
 from pathlib import Path
@@ -28,7 +29,7 @@ from .drops import DropStore
 from .executor import Executor
 from .hosts import HostManager
 from .jobs import JobRegistry
-from .link import UPDATE_COMMAND
+from .link import update_command
 from .machine import MachineError
 from .machine import label as machine_label
 from .platform import (
@@ -41,9 +42,9 @@ from .platform import (
     service_status_hint,
     state_dir,
 )
-from .session import Session, SessionError
+from .session import Session, SessionError, secure_scheme
 from .tools import ToolHost, ToolHostError
-from .transport import WebSocketTransport
+from .transport import WebSocketTransport, client_url
 from .ui import UiServer
 
 __all__ = ["main"]
@@ -71,40 +72,10 @@ def _machine_name(state: Path) -> str:
         return f"unusable ({error})"
 
 
-# Loopback, where http is not a network: the cookie is `Secure`, and a browser
-# treats `http://127.0.0.1` as a secure context, but a daemon has no such notion
-# — it will happily present the cookie over plain HTTP. So the rule is the
-# client's own: http is loopback only, and anything else must be https.
-LOOPBACK = ("127.0.0.1", "localhost", "::1", "[::1]")
-
-
-def _secure_scheme(server: str) -> str | None:
-    """The reason `server` is not safe to send a password to, or None.
-
-    The password is the credential that crosses first, and the session cookie
-    crosses with every request after it. Both are readable by anything on the
-    path, so a remote core over http is refused rather than warned about: a
-    warning printed once, at login, is not what anyone reads a week later.
-    """
-
-    parts = urlsplit(server if "://" in server else f"http://{server}")
-    if parts.scheme == "https":
-        return None
-    if parts.hostname in LOOPBACK:
-        return None
-    return (
-        f"{server} is not https and is not loopback. The password you are about "
-        "to send, and the session cookie afterwards, would cross the network in "
-        "clear — put TLS in front of the core, or use a tunnel."
-    )
-
-
-def _client_url(server: str) -> str:
-    """The core's `/client` socket, in the WebSocket scheme it is served under."""
-
-    scheme = "wss" if server.startswith("https") else "ws"
-    host = server.split("://", 1)[-1].rstrip("/")
-    return f"{scheme}://{host}/client"
+# The scheme check lives beside the session it protects, so the UI's first-run
+# login and this command cannot disagree about which addresses are safe. This
+# name stays because it is what the command-line tests and callers use.
+_secure_scheme = secure_scheme
 
 
 def _private_write(path: Path, value: str) -> None:
@@ -223,6 +194,7 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
             manifests_dir=args.manifests,
             bin_dir=args.bin,
             browse_socket=args.browse_socket,
+            browse_tab=state / "browse-tab",
             spill_dir=spill,
             drops_dir=drops.root,
         )
@@ -242,13 +214,6 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     if server and (unsafe := _secure_scheme(server)):
         print(f"neuman-client: {unsafe}", file=sys.stderr)
         return 2
-    if not server:
-        print(
-            "neuman-client: no --server and no stored session; "
-            "run `neuman-client login --server <url>` first",
-            file=sys.stderr,
-        )
-        return 2
 
     ui: UiServer | None = None
     # A flag rather than an empty `NEUMAN_CLIENT_WEB`: the packaged wrapper sets
@@ -258,11 +223,45 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     # client is an executor on a machine work happens on, watched from wherever
     # its owner sits (D112).
     serves_ui = bool(args.web_root) and not args.no_ui
+    if not server and not serves_ui:
+        # A headless client has no login card to ask on, so the address has to
+        # already be here. The UI client does not: its first sign-in carries
+        # one, which is what lets a `.pkg` install work without a terminal
+        # (D114).
+        print(
+            "neuman-client: no --server and no stored session; "
+            "run `neuman-client login --server <url>` first, or run with the UI "
+            "and sign in there",
+            file=sys.stderr,
+        )
+        return 2
+    if not serves_ui and not session.cookie():
+        # A headless client with an address but no session has no way to get
+        # one: there is no login card, and waiting for a click that cannot come
+        # is a unit that looks alive and cannot execute.
+        print(
+            "neuman-client: no stored session; run `neuman-client login "
+            f"--server {server}` first (a headless client has no login card)",
+            file=sys.stderr,
+        )
+        return 2
+
+    def endpoint() -> str | None:
+        """The core this client should be on, asked at every connect.
+
+        A closure rather than a value because the address may not exist when
+        the daemon starts: the UI's first sign-in stores it, and the daemon's
+        next attempt is the one that uses it (D114).
+        """
+
+        target = args.server or session.server()
+        return client_url(target) if target else None
+
     # One registry, two readers: the daemon runs the jobs, the UI server lists
     # and stops them (D98). Built here because this is where both are wired.
     jobs = JobRegistry()
     daemon = ClientDaemon(
-        transport=WebSocketTransport(url=_client_url(server), cookie=session.cookie),
+        transport=WebSocketTransport(url=endpoint, cookie=session.cookie),
         machine=machine,
         home=str(home_dir()),
         drops=str(drops.root),
@@ -274,7 +273,7 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     if serves_ui:
         ui = UiServer(
             web_root=args.web_root,
-            server_url=server,
+            server_url=server or "",
             session=session,
             token=_ui_token(state),
             port=args.ui_port,
@@ -344,6 +343,18 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
             if ui is not None:
                 await ui.stop()
 
+    def _terminate(_signum: int, _frame: object) -> None:
+        """Turn SIGTERM into the same path Ctrl-C takes.
+
+        The daemon's `finally` kills every job when its loop is cancelled; a
+        default SIGTERM would exit before that, and launchd's process group does
+        not reach a tool that called `setsid` (D98). A stop is a stop on both
+        hosts, not only where systemd owns a cgroup.
+        """
+
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, _terminate)
     try:
         return asyncio.run(both())
     except KeyboardInterrupt:
@@ -427,7 +438,7 @@ def _doctor(args: argparse.Namespace) -> int:
     print(f"machine: {_machine_name(state)}")
     print(f"client: {__version__} ({running or 'no build id'})")
     if installed and installed != running:
-        # `apt` has replaced the files and this process has not restarted yet.
+        # The package has replaced the files and this process has not restarted yet.
         # Two facts, so two lines: an update that did not take effect looks
         # exactly like one that did until something says which is running.
         print(f"installed: {installed} (not started yet — the client restarts when idle)")
@@ -446,7 +457,14 @@ def _doctor(args: argparse.Namespace) -> int:
         if isinstance(speaks, list) and speaks and RPC_VERSION not in speaks:
             mismatch = True
             if RPC_VERSION < min(speaks):
-                print(f"appliance is newer than this client: update it with `{UPDATE_COMMAND}`")
+                command = update_command()
+                if command:
+                    print(f"appliance is newer than this client: update it with `{command}`")
+                else:
+                    print(
+                        "appliance is newer than this client: install the new Neuman "
+                        "package on this Mac"
+                    )
             else:
                 print(
                     "this client is newer than the appliance: ask whoever administers "
@@ -466,13 +484,37 @@ def _doctor(args: argparse.Namespace) -> int:
         print(f"browse socket: {socket}")
         print(f"socket path length: {length} of {limit} bytes")
 
+    tcc_denied = False
     if sys.platform == "darwin":
         print(
             "macOS TCC: Desktop, Documents and Downloads can prompt; a "
             "LaunchAgent may need Full Disk Access for the same paths"
         )
+        # A note is not a check. Listing each folder is what tells a person
+        # whether the consent macOS asks for already exists; the failure on the
+        # other side of TCC is a plain `Permission denied` that names no policy
+        # (D75).
+        for name in ("Desktop", "Documents", "Downloads"):
+            folder = Path.home() / name
+            if not folder.is_dir():
+                continue
+            try:
+                with os.scandir(folder) as entries:
+                    next(entries, None)
+            except PermissionError:
+                tcc_denied = True
+                print(f"macOS TCC: {folder} is not readable by this process")
+            except OSError as error:
+                print(f"macOS TCC: {folder} cannot be read ({error})")
 
-    if browser is None or socket is None or length >= limit or refusal or mismatch:
+    if (
+        browser is None
+        or socket is None
+        or length >= limit
+        or refusal
+        or mismatch
+        or tcc_denied
+    ):
         return 1
     return 0
 

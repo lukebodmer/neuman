@@ -9430,10 +9430,16 @@ function send(frame, view = currentView) {
 async function signIn() {
   $("login-msg").textContent = "";
   try {
-    const body = await api("POST", "/api/login", {
+    const credentials = {
       username: $("username").value,
       password: $("password").value,
-    });
+    };
+    // A client installed from a `.pkg` is told its appliance here, once. The
+    // field is hidden as soon as the client has an address (D113).
+    if (!$("server").classList.contains("hidden")) {
+      credentials.server = $("server").value;
+    }
+    const body = await api("POST", "/api/login", credentials);
     csrf = body.csrf_token;
     $("password").value = "";
     showChat(body.account);
@@ -10359,6 +10365,15 @@ async function loadLink() {
   if (state && typeof state.machine === "string" && state.machine !== localMachine) {
     localMachine = state.machine;
     paintMachineChip();
+  }
+  // The address field exists only while there is no address. Hiding it again
+  // after the first successful sign-in is what keeps the login card a login
+  // card rather than a settings form (D113).
+  const serverField = $("server");
+  if (serverField) {
+    const setup = Boolean(state && state.setup);
+    serverField.classList.toggle("hidden", !setup);
+    if (!setup) serverField.value = "";
   }
   renderLink(state);
 }

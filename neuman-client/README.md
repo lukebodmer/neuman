@@ -13,7 +13,7 @@ process runs under, and reports what happened (D55, D67).
 | `neuman-client run` | The default. Holds the client channel, serves the UI on loopback, runs dispatches. |
 | `neuman-browser` | Starts the user's Chromium and bridges its CDP endpoint onto a Unix socket `browse` dials. |
 | `programs.neuman-client` | The Linux home-manager module (`nix/module/client.nix`): both services, the desktop entry, the paths. |
-| macOS `.pkg` | The native Apple-silicon client; signed and notarised, not built with Nix on the customer's machine (in progress). |
+| macOS `.pkg` | The native Apple-silicon client; signed and notarised, not built with Nix on the customer's machine. Built by `deploy/macos/build.sh`; see `deploy/macos/README.md`. |
 
 The host support matrix is `docs/platforms.md`.
 
@@ -153,6 +153,7 @@ the account:
 | `session.json` | The session cookie and the core's URL, `0600` from creation |
 | `ui-token` | The browser's token for the local UI, `0600`, stable across restarts |
 | `ui-url` | Where the UI is, token included — written once the UI is listening, and what `neuman-browser` opens |
+| `browse-tab` | The tab `browse` reuses; the client names the path so macOS state stays out of `~/.local` |
 | `spill/` | Tool output too large to stream, named by dispatch id (D42) |
 | `drops/` | Files dropped on the chat window, by content hash; deleted once no conversation attaches them (D102) |
 
@@ -168,24 +169,33 @@ The wrapper sets what the package knows; the rest is a flag.
 | `NEUMAN_CLIENT_SERVER` | The core to connect to, when `--server` is not given |
 | `NEUMAN_CLIENT_STATE` | Where the state lives, when `--state-dir` is not given |
 | `NEUMAN_BROWSE_SOCKET` | The browser bridge's socket; set on every tool the client runs |
+| `NEUMAN_BROWSE_TAB` | Where `browse` remembers its own tab; set on every tool, so macOS state stays out of `~/.local` |
+| `NEUMAN_CLIENT_BUILD_ID_FILE` | The installed build id the running client compares itself against; the `.pkg` wrapper points it inside the bundle |
 | `NEUMAN_BROWSER_CHROMIUM`, `NEUMAN_BROWSER_RSYNC` | Substituted into `neuman-browser` at build time |
 | `NEUMAN_BROWSER_PROFILE` | The profile `neuman-browser` opens, where the default for its browser is not wanted |
 
 ## macOS development payload
 
-Before the signed `.pkg` exists, a Mac with Python 3.12+ can build the same
-runtime shape from the checkout:
+A Mac with Python 3.12+ can build the runtime shape from the checkout before
+anything is signed. The same script produces the relocatable tree the `.pkg`
+installs:
 
 ```
+# a private venv around this checkout
 python3 packaging/dev_payload.py --out /tmp/neuman-client
 /tmp/neuman-client/bin/neuman-client doctor
-/tmp/neuman-client/bin/neuman-client login --server https://neuman.example.com --user you
-/tmp/neuman-client/bin/neuman-client run
+
+# the .pkg's shape: a bundled interpreter already under --out
+#   (extract python-build-standalone into /tmp/neuman-client/python first)
+python3 packaging/dev_payload.py --out /tmp/neuman-client --layout target \
+    --python /tmp/neuman-client/python/bin/python3
 ```
 
-The script creates a private venv, the tool wrappers, the manifest set and the
-static UI. It is a development harness; the signed package uses a relocatable
-target tree and a bundled interpreter instead.
+Both put the modules in `lib/`, the tools in `tools/`, the manifests and
+packages in `registry/` and the UI in `web/`, with `bin/neuman-client` and
+`bin/neuman-browser` setting the environment themselves. `deploy/macos/build.sh`
+downloads the pinned CPython, calls the target layout and assembles the app
+bundle, the LaunchAgents and the signed `.pkg`.
 
 ## Testing
 

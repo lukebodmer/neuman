@@ -1899,12 +1899,40 @@ Final until explicitly reversed here, with a new entry.
 
 - **D75 — The macOS client is a native arm64 package, not a Nix install.**
   Apple silicon only, macOS 14 or later. The first artifact is a signed and
-  notarised `.pkg` with a user LaunchAgent and a bundled Python runtime; it
+  notarised `.pkg` with two per-user LaunchAgents (the executor and the browser
+  host) and a bundled Python runtime; it
   does not require Nix, Python or a terminal on the customer's Mac. Chrome or
   Chromium must already be installed. Nix remains the Linux/appliance build and
   a reference build for CI. The client's state is under
   `~/Library/Application Support/Neuman`, and its browser bridge is a Unix
   socket under `$TMPDIR`, not `XDG_RUNTIME_DIR`. The server stays Linux.
+
+  **How it is built.** `deploy/macos/build.sh` assembles a `Neuman.app` in
+  `/Applications` holding a Mach-O launcher, the client, the tools, the
+  manifests, the UI and a pinned `python-build-standalone` CPython 3.12 whose
+  SHA-256 is checked before extraction; it installs two per-user LaunchAgents
+  (`dev.neuman.client`, `dev.neuman.client.browser`) and `neuman-client` /
+  `neuman-browser` shims in `/usr/local/bin`. Every Mach-O is signed with the
+  hardened runtime and the app is signed last, then the `.pkg` is signed and
+  notarised. The bundle is not decoration: it is the stable code identity TCC
+  and an MDM Privacy Preferences Policy Control profile can grant Full Disk
+  Access to, and the unit a `.pkg` replaces in one step.
+
+  **launchd has no `RestartPreventExitStatus`.** The service wrapper maps the
+  client's exit `2` ("not signed in") to `0` so launchd does not loop on a
+  login that cannot happen, and leaves every other non-zero exit for
+  `KeepAlive`; exit `75` is the client's own update restart. The wrapper also
+  gives the agent a Homebrew-aware `PATH` and a log under
+  `~/Library/Logs/Neuman`, because a LaunchAgent inherits launchd's environment,
+  not a Terminal's.
+
+  **No self-update in v1.** Replacing the app is a signed `.pkg`, which needs an
+  administrator's consent and cannot be a button in the window a model's output
+  renders in — D111's own rejection of a privileged helper. The running client
+  still notices its build id changed and exits `75` at its next idle moment, so
+  an upgrade never kills a job. The cost is that macOS releases are installed
+  by a person, not overnight, and the version banner says so instead of showing
+  an `apt` command that does not exist.
 
 - **D76 — The presets are data the server ships, and it holds entries to them.**
   The providers and models Neuman supports are JSON under
@@ -3085,6 +3113,14 @@ Final until explicitly reversed here, with a new entry.
   release, and a person on the newest Ubuntu waits for its build. That is the
   honest state until there is a reason to support more than the LTS.
 
+  **macOS is the opposite case, and D75 takes it.** A Mac has no system Python
+  the client can rely on — the Command Line Tools' `python3` is optional, not
+  guaranteed 3.12, and not present on a machine that has never run a compiler.
+  So the macOS client bundles an interpreter, with the cost this decision
+  rejected for Ubuntu: a second Python whose security fixes are a new client
+  release. The bundle is signed as one artifact, and the update path is a
+  `.pkg` (D75), which is what makes the cost payable there and not here.
+
 - **D110 — The browser's profile is decided with the browser, and a pairing
   that cannot work is refused.** A snap-confined Chromium reaches only
   non-hidden paths under `$HOME`, so `~/.local/share/neuman/browser` is a
@@ -3183,6 +3219,13 @@ Final until explicitly reversed here, with a new entry.
   that runs `apt`**, which needs a privileged helper on the person's machine
   triggered from the window a model's output renders in — the worst place for a
   root path, and against D108's no-root-component rule.
+
+  **The sentence has no command on macOS.** `Link.command()` is empty there:
+  the fix is installing a new signed `.pkg`, not a shell command in a copy
+  button, and `doctor` says so in words. The page already draws no button when
+  the command is empty. That is a deliberate exception to "a sentence with a
+  command in it", not a gap: a command would have to run a privileged installer
+  from the window, which this decision rejects below.
 
   **The costs.** Two shapes live in the server for a release, with tests for
   both, though only when a shape genuinely breaks: additive fields need no bump
@@ -3429,6 +3472,32 @@ Final until explicitly reversed here, with a new entry.
   restart loses a buffer, not a fact. Watching records nothing: a person reading
   their own work is not an act the chain answers for, the same rule as
   `GET /api/active`, and a second viewer changes no row and no permission.
+
+- **D114 — A client with no appliance address asks for one at its first
+  sign-in.** A `.pkg` install has to work without a terminal (D75), and the
+  address is a per-install fact no package can know. The login card therefore
+  carries an address field while the installation has none: `run` starts the UI
+  without a server, `POST /api/login` accepts a `server` field only in that
+  state, normalises it (https unless it is loopback http), refuses a remote
+  http address with the same sentence `login` uses, and stores the address and
+  the session cookie only after the core accepts the credential. The daemon's
+  transport asks the session for its endpoint on every connect, so the login
+  that stores one wakes it without a restart. `neuman-client login` remains
+  for a scripted install.
+
+  **Rejected: an installer prompt or an MDM-only setting.** A postinstall script
+  cannot know which person will use the Mac, and a download that requires a
+  profile before it can sign in is not the artifact D75 describes. **Rejected:
+  a first-run app with its own window.** It would be a second UI to keep in
+  step with the login card, for one field that exists once. **Rejected:
+  storing the address before the credential is checked.** A typo would leave
+  the client pointed at an appliance the person cannot use, and the next run
+  would have no obvious way back to the field.
+
+  **The cost:** the login card has one conditional field, and the proxy has one
+  client-only body key it strips before forwarding. The state is still
+  `session.json`; the daemon can start before it exists; and a headless client
+  (`--no-ui`) still has no card, so it still needs `login` or `--server`.
 
 ## Platform ground truth
 

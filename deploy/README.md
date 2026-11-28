@@ -100,3 +100,18 @@ reason no root component is needed for a client update — and why
 **Not yet proven on its target**, and more so than the server: a container can
 prove install, login, the daemon and a tool dispatch, but `browse` and the app
 window need a display — Xvfb with a real Chromium, or an Ubuntu desktop VM.
+
+## macOS
+
+`macos/build.sh` produces `Neuman-<version>.pkg`, the native Apple-silicon
+client (D75). It runs on the Mac, not here: `pkgbuild`, `codesign` and
+`notarytool` are the platform's, and the bundled CPython is a macOS artifact.
+The result is a signed `Neuman.app` in `/Applications`, two LaunchAgents and
+the `neuman-client`/`neuman-browser` shims; the customer needs no Python, Nix
+or terminal. `macos/README.md` has the build, signing, first-run and test
+checklist.
+
+The client inside the bundle is the same package the deb carries — the same
+tools, manifests, UI and `session.json` format — and the server and contracts
+are unchanged. The bundled interpreter is pinned by URL and SHA-256 in
+`macos/python-runtime.env`; updating it is a client release.

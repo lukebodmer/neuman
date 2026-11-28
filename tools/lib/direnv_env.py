@@ -66,6 +66,10 @@ CARRIED = frozenset(
         "PATH",
         "PYTHONPATH",
         "LD_LIBRARY_PATH",
+        # The macOS spelling of the same thing. A nix-direnv environment on an
+        # Apple silicon host sets this one, and a Python whose extension
+        # modules need it fails at import without the variable (D75).
+        "DYLD_LIBRARY_PATH",
         "PKG_CONFIG_PATH",
         "CMAKE_PREFIX_PATH",
         "SOURCE_DATE_EPOCH",
@@ -79,6 +83,7 @@ PATH_LIKE = frozenset(
         "PATH",
         "PYTHONPATH",
         "LD_LIBRARY_PATH",
+        "DYLD_LIBRARY_PATH",
         "PKG_CONFIG_PATH",
         "CMAKE_PREFIX_PATH",
     }

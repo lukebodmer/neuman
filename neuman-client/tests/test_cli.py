@@ -13,6 +13,7 @@ import asyncio
 import http.server
 import json
 import socket
+import sys
 import threading
 from pathlib import Path
 
@@ -152,6 +153,99 @@ def test_ui_url_is_written_only_after_the_ui_binds(tmp_path, monkeypatch):
     assert "?token=" in url
 
 
+def test_a_client_with_no_address_serves_the_login_card(tmp_path, monkeypatch):
+    """A `.pkg` install starts without an appliance; the UI is where it gets one (D114)."""
+
+    state = tmp_path / "state"
+    state.mkdir()
+    seen: list[tuple[str, ...]] = []
+
+    class _Stop(Exception):
+        pass
+
+    class _Daemon:
+        def __init__(self, **kwargs) -> None:
+            from neuman_client import __version__
+            from neuman_client.link import Link
+
+            self.link = Link(client_release=__version__, client_rpc=1)
+
+        def retry(self) -> None:
+            pass
+
+        async def watch_build(self, _restart, **_kwargs) -> None:
+            await asyncio.Event().wait()
+
+        async def run(self) -> None:
+            seen.append(("ran",))
+            raise _Stop
+
+    monkeypatch.setattr(cli, "ClientDaemon", _Daemon)
+
+    with pytest.raises(_Stop):
+        cli.main(
+            [
+                "--state-dir",
+                str(state),
+                "run",
+                "--manifests",
+                str(_manifests(tmp_path)),
+                "--bin",
+                str(tmp_path / "bin"),
+                "--web-root",
+                str(_web_root(tmp_path)),
+                "--ui-port",
+                "0",
+            ]
+        )
+
+    assert seen == [("ran",)], "the daemon should wait for a login, not exit"
+    assert (state / "ui-url").read_text(encoding="utf-8").startswith("http://127.0.0.1:")
+
+
+def test_a_headless_client_with_no_address_is_a_sentence(tmp_path, capsys):
+    """No window means no login card, so a headless install still needs one."""
+
+    code = cli.main(
+        [
+            "--state-dir",
+            str(tmp_path / "state"),
+            "run",
+            "--no-ui",
+            "--manifests",
+            str(_manifests(tmp_path)),
+            "--bin",
+            str(tmp_path / "bin"),
+        ]
+    )
+
+    assert code == 2
+    assert "no --server" in capsys.readouterr().err
+
+
+def test_a_headless_client_with_no_session_says_what_to_run(tmp_path, capsys):
+    """A headless client has no login card, so waiting for one is a dead unit."""
+
+    code = cli.main(
+        [
+            "--state-dir",
+            str(tmp_path / "state"),
+            "run",
+            "--no-ui",
+            "--server",
+            "https://neuman.example.com",
+            "--manifests",
+            str(_manifests(tmp_path)),
+            "--bin",
+            str(tmp_path / "bin"),
+        ]
+    )
+
+    assert code == 2
+    error = capsys.readouterr().err
+    assert "no stored session" in error and "neuman-client login" in error, error
+
+
 def test_plain_http_is_loopback_only():
     """The rule that makes the cookie's `Secure` attribute mean something.
 
@@ -261,7 +355,10 @@ def test_doctor_fails_when_the_appliance_speaks_a_newer_shape(tmp_path, capsys, 
     assert code == 1, out
     assert "appliance: 0.2.0" in out, out
     assert "appliance is newer than this client" in out, out
-    assert "--only-upgrade neuman-client" in out, out
+    if sys.platform == "darwin":
+        assert "install the new Neuman package" in out, out
+    else:
+        assert "--only-upgrade neuman-client" in out, out
 
 
 def test_login_names_the_account_on_the_core(tmp_path, capsys):

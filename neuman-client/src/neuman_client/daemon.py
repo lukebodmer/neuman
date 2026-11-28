@@ -43,7 +43,7 @@ from .hosts import HostManager
 from .jobs import Job, JobRegistry, job_kill, job_output
 from .link import Link, rpc_versions
 from .tools import MissingProgram, PathOutsideSurface, ToolHost
-from .transport import Connection, LinkClosed, Transport
+from .transport import Connection, LinkClosed, NoServer, NoSession, Transport
 
 __all__ = ["RPC_VERSION", "ClientDaemon", "hello_payload"]
 
@@ -253,7 +253,7 @@ class ClientDaemon:
             if link is not None
             else Link(client_release=__version__, client_rpc=RPC_VERSION)
         )
-        # What this process started from. Compared against the file `apt`
+        # What this process started from. Compared against the file the package
         # rewrites, never against the environment, which cannot change under a
         # running process (D111).
         self._build_id = running_build_id() if build_id is None else build_id
@@ -305,6 +305,17 @@ class ClientDaemon:
                 raise
             except Refused as refusal:
                 _log.warning("client refused: %s", refusal)
+                self._retry.clear()
+                await self._retry.wait()
+                backoff = _RECONNECT_MIN_S
+                continue
+            except (NoServer, NoSession) as waiting:
+                # A `.pkg` client is installed before it is told which appliance
+                # it belongs to, and a client whose session was cleared is in
+                # the same state: the UI login is the only event that can change
+                # either answer, so waiting on it is the whole loop (D114).
+                self._link.signed_out()
+                _log.info("waiting for a session: %s", waiting)
                 self._retry.clear()
                 await self._retry.wait()
                 backoff = _RECONNECT_MIN_S
@@ -459,8 +470,10 @@ class ClientDaemon:
     async def watch_build(self, restart: asyncio.Event, *, interval: float = 30.0) -> None:
         """Exit into a package that was installed under this process (D111).
 
-        `apt` replaces the files; nothing restarts a per-user unit, so without
-        this the new code is installed and not running until the person logs out.
+        A package replaces the files; nothing restarts a per-user unit, so
+        without this the new code is installed and not running until the person
+        logs out. `apt` and a macOS `.pkg` both leave the process running on the
+        code it imported; launchd and systemd both leave it alone until it exits.
         The check waits for `idle`: a restart kills every job on the way out
         (D98), and an update is not a reason to kill a build someone started.
         """

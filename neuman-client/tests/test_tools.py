@@ -443,6 +443,7 @@ def test_a_package_tool_whose_program_is_missing_says_what_to_install(tmp_path, 
 
     manifests, bin_dir = _package_tree(tmp_path, "studio-that-is-not-installed")
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
     host = ToolHost(manifests_dir=manifests, bin_dir=bin_dir)
 
     with pytest.raises(MissingProgram) as missing:
@@ -457,6 +458,7 @@ def test_a_package_tool_and_its_host_are_told_the_same_socket(tmp_path, monkeypa
 
     manifests, bin_dir = _package_tree(tmp_path, "sh")
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
     host = ToolHost(manifests_dir=manifests, bin_dir=bin_dir)
 
     spec = host.host_for("scene")
@@ -467,6 +469,32 @@ def test_a_package_tool_and_its_host_are_told_the_same_socket(tmp_path, monkeypa
     assert spec.environment["NEUMAN_HOST_SOCKET"] == str(tmp_path / "neuman-studio.sock")
     assert command.env["NEUMAN_HOST_SOCKET"] == spec.environment["NEUMAN_HOST_SOCKET"]
     assert spec.environment["NEUMAN_HOST_PROGRAM"].endswith("/sh")
+
+
+def test_the_browse_tab_is_named_by_the_client(tmp_path):
+    """The tool's memory of its tab lives in the host's state directory.
+
+    It was a `~/.local/share` path compiled into `browse`, which put macOS
+    state outside the platform's own directory and gave a second copy of the
+    truth (D114).
+    """
+
+    manifests = tmp_path / "manifests"
+    _manifest(manifests, "fs_read", '[tool]\nname = "fs_read"\nexec = "fs_read"\n')
+    bin_dir = tmp_path / "bin"
+    _install(bin_dir, "fs_read")
+    host = ToolHost(
+        manifests_dir=manifests,
+        bin_dir=bin_dir,
+        browse_socket=str(tmp_path / "browse.sock"),
+        browse_tab=tmp_path / "browse-tab",
+    )
+
+    command = host.command("fs_read", {}, dispatch_id="d1")
+
+    assert command is not None and command.env is not None
+    assert command.env["NEUMAN_BROWSE_SOCKET"] == str(tmp_path / "browse.sock")
+    assert command.env["NEUMAN_BROWSE_TAB"] == str(tmp_path / "browse-tab")
 
 
 def test_a_built_in_tool_has_no_host(tmp_path):

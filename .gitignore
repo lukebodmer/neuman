@@ -34,9 +34,11 @@ __pycache__/
 .probe
 .wtest
 
-# Debian packages built by deploy/ubuntu/build.sh. The released artifact goes
-# to the project site, not into this repository.
+# Debian packages built by deploy/ubuntu/build.sh, and macOS packages built by
+# deploy/macos/build.sh. The released artifact goes to the project site, not
+# into this repository.
 /deploy/ubuntu/*.deb
+/deploy/macos/*.pkg
 
 # `pip wheel` and `pip install` write these into the source tree.
 /build/

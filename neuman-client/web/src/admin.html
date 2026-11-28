@@ -11,6 +11,10 @@
   <div id="login" class="admin-card admin-login hidden">
     <h1 id="admin-login-title">Manage Neuman</h1>
     <p class="dim">Sign in with an administrator account.</p>
+    <!-- Only while this installation has no appliance address; the chat
+         window's first sign-in normally supplies it (D113). -->
+    <input id="server" name="server" class="hidden" placeholder="https://appliance.example:8443"
+           autocomplete="url" autocapitalize="off" spellcheck="false" />
     <input id="username" name="username" placeholder="account" autocomplete="username" />
     <input id="password" name="password" type="password" placeholder="password" autocomplete="current-password" />
     <button class="primary" id="login-go" type="button">Sign in</button>

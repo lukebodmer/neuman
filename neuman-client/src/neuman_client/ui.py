@@ -42,7 +42,7 @@ from .drops import MAX_DROP_BYTES, DropStore
 from .jobs import Job, JobRegistry
 from .link import Link
 from .session import COOKIE as SESSION_COOKIE
-from .session import Session, unreachable
+from .session import Session, normalize_server, secure_scheme, unreachable
 
 __all__ = ["UiServer"]
 
@@ -161,6 +161,21 @@ def _not_this_client() -> bytes:
                 "open the URL from ui-url.",
             }
         ).encode("utf-8"),
+    )
+
+
+def _api_error(status: int, code: str, detail: str) -> bytes:
+    """A refusal the page can show as a sentence, from the proxy itself.
+
+    The browser reads `detail`; the code is for a caller that has to branch on
+    which failure it was, as the login form does for `server_required` (D114).
+    """
+
+    return _response(
+        status,
+        "Bad Request" if status < 500 else "Service Unavailable",
+        content_type="application/json",
+        body=json.dumps({"error": code, "detail": detail}).encode("utf-8"),
     )
 
 
@@ -605,16 +620,28 @@ class UiServer:
         if request.method != "GET":
             writer.write(_response(405, "Method Not Allowed"))
             return
+        setup = not self._server
         if self._link is None:
             # A UI with no executor beside it: nothing to report, and a banner
             # about a daemon that was never started would be a lie.
             body = json.dumps(
-                {"state": "ui_only", "visible": False, "machine": self._machine}
+                {
+                    "state": "ui_only",
+                    "visible": False,
+                    "machine": self._machine,
+                    "setup": setup,
+                    "server": self._server,
+                }
             ).encode("utf-8")
         else:
-            body = json.dumps({**self._link.to_json(), "machine": self._machine}).encode(
-                "utf-8"
-            )
+            body = json.dumps(
+                {
+                    **self._link.to_json(),
+                    "machine": self._machine,
+                    "setup": setup,
+                    "server": self._server,
+                }
+            ).encode("utf-8")
         writer.write(
             _response(
                 200,
@@ -630,14 +657,65 @@ class UiServer:
             writer.write(_not_this_client())
             return
 
-        status, headers, body, set_cookies = await asyncio.to_thread(self._forward, request)
+        server = self._server
+        payload = request.body
+        if request.method == "POST" and request.path == "/api/login" and not server:
+            # The first sign-in on a machine that has never been told which
+            # appliance it belongs to. The address is part of the login card
+            # only while it is unknown, and it is stored on success — never on
+            # a refused credential, so a typo does not leave the client pointed
+            # at an appliance the person cannot use (D114).
+            try:
+                form = json.loads(payload or b"{}")
+            except ValueError:
+                writer.write(
+                    _api_error(400, "invalid_request", "The sign-in form was not JSON.")
+                )
+                return
+            typed = form.get("server") if isinstance(form, dict) else None
+            if not isinstance(typed, str) or not typed.strip():
+                writer.write(
+                    _api_error(
+                        400,
+                        "server_required",
+                        "Enter the address of your Neuman appliance, for example "
+                        "https://neuman.example.com:8443.",
+                    )
+                )
+                return
+            server = normalize_server(typed)
+            if unsafe := secure_scheme(server):
+                writer.write(_api_error(400, "unsafe_server", unsafe))
+                return
+            # A field this proxy added to a login form, not part of the core's
+            # request. Nothing above the proxy reads it.
+            form.pop("server", None)
+            payload = json.dumps(form).encode("utf-8")
+
+        if not server:
+            writer.write(
+                _api_error(
+                    503,
+                    "no_server",
+                    "This Neuman client has no appliance address yet. Reopen the "
+                    "window and sign in.",
+                )
+            )
+            return
+
+        status, headers, body, set_cookies = await asyncio.to_thread(
+            self._forward, request, server, payload
+        )
 
         # A login's cookie is the daemon's, not the browser's. Keep it here and
         # hand the browser a plain success.
         for value in set_cookies or []:
             name, _, rest = value.partition("=")
             if name.strip() == SESSION_COOKIE:
-                self._session.store(server=self._server, cookie=rest.split(";", 1)[0])
+                self._session.store(server=server, cookie=rest.split(";", 1)[0])
+                # From here on every proxied call — and the daemon's next
+                # connect — uses the appliance this login proved.
+                self._server = server
                 # A daemon refused for want of a session can stop waiting now;
                 # the person just supplied the one thing that could change the
                 # answer.
@@ -654,19 +732,24 @@ class UiServer:
         )
 
     def _forward(
-        self, request: _Request
+        self, request: _Request, server: str | None = None, body: bytes | None = None
     ) -> tuple[int, dict[str, str], bytes, list[str] | None]:
-        """One API call, in a thread. `urllib` handles TLS, chunking and gzip."""
+        """One API call, in a thread. `urllib` handles TLS, chunking and gzip.
+
+        `server` and `body` are the first-run overrides: the address came from
+        the login card rather than from the file, and the body has had that
+        client-only field removed before it crosses to the core (D114).
+        """
 
         import urllib.error
         import urllib.request
 
-        url = f"{self._server}{request.path}"
+        url = f"{server or self._server}{request.path}"
         if urlsplit(request.target).query:
             url += f"?{urlsplit(request.target).query}"
 
         forwarded = urllib.request.Request(
-            url, data=request.body or None, method=request.method
+            url, data=(request.body if body is None else body) or None, method=request.method
         )
         # `x-csrf-token` travels with the request because the core re-checks it
         # per unsafe request. The browser holds it — it came back in the login
@@ -696,7 +779,10 @@ class UiServer:
             )
         except urllib.error.URLError as error:
             detail = json.dumps(
-                {"error": "core_unreachable", "detail": unreachable(self._server, error.reason)}
+                {
+                    "error": "core_unreachable",
+                    "detail": unreachable(server or self._server, error.reason),
+                }
             )
             return 502, {"content-type": "application/json"}, detail.encode(), None
 

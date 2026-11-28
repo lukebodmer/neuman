@@ -16,13 +16,35 @@ import json
 from collections.abc import Callable
 from typing import Any, Protocol
 
-__all__ = ["Connection", "LinkClosed", "Transport", "WebSocketTransport"]
+__all__ = [
+    "Connection",
+    "LinkClosed",
+    "NoServer",
+    "NoSession",
+    "Transport",
+    "WebSocketTransport",
+    "client_url",
+]
 
 # One message. Generous, because a dispatch's stdout rides base64-encoded and is
 # therefore ~4/3 its size.
 MAX_MESSAGE_BYTES = 8 * 1024 * 1024
 
 COOKIE = "neuman_session"
+
+
+class NoServer(Exception):
+    """No appliance address is known yet.
+
+    A client installed from a `.pkg` starts before anyone has told it which
+    appliance it belongs to, and its UI is where that answer is given. This is
+    not a connection failure to back off from: the daemon waits for the login
+    that stores one (D114).
+    """
+
+
+class NoSession(Exception):
+    """The appliance is known, but this installation has no session for it yet."""
 
 
 class LinkClosed(Exception):
@@ -76,6 +98,14 @@ class _WebSocketConnection:
         await self._websocket.close()
 
 
+def client_url(server: str) -> str:
+    """The core's `/client` socket, in the WebSocket scheme it is served under."""
+
+    scheme = "wss" if server.startswith("https") else "ws"
+    host = server.split("://", 1)[-1].rstrip("/")
+    return f"{scheme}://{host}/client"
+
+
 class WebSocketTransport:
     """A connection to the core's `/client` socket, as the logged-in account.
 
@@ -83,24 +113,35 @@ class WebSocketTransport:
     the handshake (`4401`), which surfaces as a `websockets` handshake error and
     the daemon backs off — so a user who has logged out is a client that
     reconnects when they log in again, rather than one that hammers.
+
+    The URL is a callable because a `.pkg` install has none until its own UI
+    login stores one (D114): the daemon asks again on every connect rather than
+    holding an address that did not exist when it started.
     """
 
-    def __init__(self, *, url: str, cookie: Callable[[], str | None]) -> None:
+    def __init__(
+        self,
+        *,
+        url: str | Callable[[], str | None],
+        cookie: Callable[[], str | None],
+    ) -> None:
         self._url = url
         self._cookie = cookie
 
     async def connect(self) -> Connection:
         import websockets
 
+        url = self._url() if callable(self._url) else self._url
+        if not url:
+            raise NoServer("no appliance address yet: sign in through the UI")
         cookie = self._cookie()
         if not cookie:
-            # No stored session yet. The daemon backs off and retries, so a user
-            # who has not logged in is a client that waits rather than one that
-            # fails outright.
-            raise OSError("no session for the core: log in through the UI")
+            # No stored session yet. The daemon waits for the login that stores
+            # one rather than backing off from an answer that cannot change.
+            raise NoSession("no session for the core: log in through the UI")
 
         websocket = await websockets.connect(
-            self._url,
+            url,
             additional_headers={"Cookie": f"{COOKIE}={cookie}"},
             max_size=MAX_MESSAGE_BYTES,
         )

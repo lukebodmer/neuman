@@ -61,8 +61,8 @@ DEFAULT_PORT = 9222
 DEVTOOLS_TIMEOUT_S = 20.0
 
 # Chromium's `chrome/common/chrome_result_codes.h`. It means the profile
-# belongs to another running instance, or cannot be opened at all — and systemd
-# reports it as a bare 21 that names neither (N184).
+# belongs to another running instance, or cannot be opened at all — and the
+# service manager reports it as a bare 21 that names neither (N184).
 RESULT_CODE_PROFILE_IN_USE = 21
 
 # Chromium's DevTools surface has been stable for years and the reference
@@ -106,7 +106,7 @@ def _wait_for_devtools(port: int, alive: Callable[[], bool], timeout: float) -> 
     """Whether the DevTools port answers before `timeout`, while the browser lives.
 
     The bridge is only worth binding when there is something to forward to. A
-    browser that is running with nothing on its port looks healthy to systemd:
+    browser that is running with nothing on its port looks healthy to the unit:
     the unit stays up serving a socket `browse` can dial and cannot use, which is
     how a confined Chromium fails when `network-bind` is not connected (N184).
     """
@@ -122,7 +122,7 @@ def _wait_for_devtools(port: int, alive: Callable[[], bool], timeout: float) -> 
 
 
 def _explain_exit(code: int, chromium: str, profile: Path) -> None:
-    """Say what a bare exit code means, because systemd will not."""
+    """Say what a bare exit code means, because the service manager will not."""
 
     if code == RESULT_CODE_PROFILE_IN_USE:
         print(

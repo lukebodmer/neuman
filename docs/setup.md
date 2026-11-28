@@ -98,6 +98,19 @@ password crosses first and the session cookie crosses on every request after
 it, so both would be readable by anything on the path. On the same machine
 `http://127.0.0.1:8443` is loopback and needs nothing.
 
+### The client on a Mac
+
+The macOS client is a signed and notarised `.pkg`, built by
+`deploy/macos/build.sh` on an Apple-silicon Mac (D75). Install it, and the
+client's first sign-in asks for the appliance address, the account and the
+password — there is no `login` command to run and no Python or Nix to install.
+The package puts `Neuman.app` in `/Applications`, two LaunchAgents in
+`/Library/LaunchAgents` and `neuman-client`/`neuman-browser` in
+`/usr/local/bin`; the running client is never root. `deploy/macos/README.md`
+has the build, signing, TCC and real-Mac checklist, and `docs/platforms.md`
+states what the platform does and does not support. `neuman-client doctor` is
+the acceptance check on either host.
+
 **The administration page is the client's.** A server with no client anywhere
 is administered with `neuman-admin` over the socket; everything this document
 does in the page has a CLI or API equivalent, but the page is where providers

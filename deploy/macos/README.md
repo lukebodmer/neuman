@@ -1,0 +1,164 @@
+# macOS client
+
+The native Apple-silicon client (D75): a signed `.pkg` that installs
+`Neuman.app`, two LaunchAgents and the `neuman-client`/`neuman-browser` shims.
+The server stays Linux; this is the half that runs on the person's Mac.
+
+`build.sh` must run on macOS. Nothing here is built by Nix on the customer's
+machine, and nothing on the customer's machine needs Python, Nix or a terminal.
+
+## What it installs
+
+| Path | What |
+|---|---|
+| `/Applications/Neuman.app` | The signed bundle: a Mach-O launcher, the bundled CPython, the client, the tools, the manifests and the UI |
+| `/Library/LaunchAgents/dev.neuman.client.plist` | The executor, as the logged-in user |
+| `/Library/LaunchAgents/dev.neuman.client.browser.plist` | The Chrome host `browse` drives |
+| `/usr/local/bin/neuman-client`, `neuman-browser` | The CLI, for `doctor` and for a person who wants one |
+
+The state is `~/Library/Application Support/Neuman/client`; the browser profile
+is `~/Library/Application Support/Neuman/browser`; logs are
+`~/Library/Logs/Neuman`. None of the running client is root.
+
+## Build
+
+Requirements: an Apple-silicon Mac on macOS 14+, the Xcode command line tools,
+and a Python 3.12+ to run the builder. The bundled interpreter's own pip
+installs `websockets`; `NEUMAN_PIP_PYTHON` overrides that with another 3.12.
+
+```bash
+# an unsigned app bundle, for a quick local check
+NEUMAN_MACOS_SKIP_PKG=1 ./deploy/macos/build.sh
+
+# the package, unsigned
+./deploy/macos/build.sh
+
+# the package, signed and notarised
+CODESIGN_ID='Developer ID Application: Private AI Solutions (TEAMID)' \
+INSTALLER_ID='Developer ID Installer: Private AI Solutions (TEAMID)' \
+NOTARY_PROFILE=neuman-notary \
+./deploy/macos/build.sh
+```
+
+The output is `deploy/macos/Neuman-<version>.pkg` unless `OUT` names another
+directory. `WORK` keeps the staging tree for inspection; otherwise it is a
+temporary directory.
+
+The bundled interpreter is pinned in `python-runtime.env` (CPython 3.12 from
+`python-build-standalone`, Apple silicon, `install_only`) and checked against
+its SHA-256 before extraction. Changing that file is a client release: the
+interpreter is inside the signed bundle, and its security fixes reach people
+only through a new `.pkg`.
+
+## Signing and notarisation
+
+The package has to be signed in two places, and both need a Developer ID from
+the Apple Developer Program:
+
+- **Developer ID Application** signs every Mach-O in `Neuman.app` — the
+  launcher, `python`, `libpython`, every extension module and dylib — with the
+  hardened runtime, a timestamp and `entitlements.plist`. The app bundle itself
+  is signed last so its seal covers the payload.
+- **Developer ID Installer** signs the `.pkg`.
+- **Notarisation** needs a `notarytool` keychain profile:
+  `xcrun notarytool store-credentials neuman-notary --apple-id ... --team-id ...
+  --password ...`, then `NOTARY_PROFILE=neuman-notary`. The script submits with
+  `--wait` and staples the ticket.
+
+`entitlements.plist` carries two exceptions, each with its cost in the file:
+unsigned executable memory for CPython's `ctypes`, and `DYLD_*` variables so
+the `python` tool can run a project's Nix environment. The second means a
+`DYLD_*` variable in the client's own environment reaches the bundled
+interpreter; that is the person's own environment, not a boundary the client
+enforces.
+
+A build with `CODESIGN_ID` unset is usable for local testing (right-click →
+Open, or `sudo installer -pkg ... -target /`) but is not distributable.
+
+## First run
+
+1. Install the `.pkg`. The `postinstall` starts the two agents for the person at
+   the console if they are not already running; otherwise they load at the next
+   login.
+2. Chrome or Chromium must be installed in `/Applications` or `~/Applications`.
+   The package does not bundle a browser (D108): owning a browser's security
+   updates on the path a model-injected page runs is a worse deal than using
+   the person's own.
+3. The client serves the login card on `http://127.0.0.1:8642`, and
+   `neuman-browser` opens it. The card asks for the appliance address, username
+   and password. The address is stored only after a successful login, together
+   with the session cookie (D114); nothing needs a terminal.
+4. `neuman-client doctor` is the acceptance check. A clean exit is the first
+   test; it names the interpreter, state, machine, release, session, appliance,
+   Chrome, profile, browse socket and the macOS TCC state.
+
+The browser the client opens is a separate Chrome instance with Neuman's own
+profile. A page that injects the model acts with none of the person's logins
+unless `--profile copy` is chosen, which seeds the profile once from their real
+Chrome profile.
+
+## TCC and Full Disk Access
+
+macOS withholds Desktop, Documents and Downloads until the process asking has
+the user's consent. A terminal-run client may inherit Terminal's grant; a
+LaunchAgent does not. The bundle exists partly so the grant has a stable
+identity: an administrator can give `Neuman.app` Full Disk Access, and an MDM
+can push a Privacy Preferences Policy Control profile naming
+`dev.neuman.client` and its Developer ID.
+
+TCC attributes a child process to the executable it runs, and the client's
+worker is the bundled Python inside the app. `doctor` prints that interpreter's
+full path on its first line; if macOS attributes a prompt to it rather than to
+the bundle, grant that file Full Disk Access as well. That is the one part of
+this package a real Mac has to settle, and why the checklist below has a
+Documents test.
+
+`doctor` lists those three folders and fails if it cannot read one. That is a
+real limit, not a policy refusal: the tool's own error is the OS's
+`Permission denied`, and a role that grants `$HOME/Documents` is legal in
+Neuman while macOS still refuses it until consent exists.
+
+## Updating
+
+There is no auto-update in v1 (D75). Install the new `.pkg` over the old one.
+The installer replaces the bundle; a running client compares its build id with
+the file inside the bundle and exits `75` at its next idle moment — never
+mid-job — and launchd starts the new code (D111). The running process is not
+killed by the installer, so a long build survives an upgrade. If the
+LaunchAgent plists themselves changed, log out and back in; the plists are
+loaded at login.
+
+A client the appliance refuses on version prints both versions and says to
+install the new Neuman package; there is no `apt` command to copy on a Mac.
+
+## Test checklist on a clean Mac account
+
+- [ ] Install unsigned or signed; the app opens and the login card answers.
+- [ ] Sign in with the appliance address, a user and a password; the turn runs.
+- [ ] `fs_read`/`fs_write`/`fs_list`/`fs_search` on a granted path.
+- [ ] `shell` and `git` run as the local user, with Homebrew's `PATH` visible.
+- [ ] `python` reports the bundled interpreter for a directory with no
+      environment, and a project's Nix environment when one exists.
+- [ ] `browse` opens Chrome, a page loads, and the CDP bridge survives a Chrome
+      restart.
+- [ ] `~/Documents` prompts on first read, and `doctor` reports a denial if the
+      consent is refused.
+- [ ] Quit Chrome; the browser agent exits 0 and does not reopen it. Click
+      `Neuman.app`; it asks launchd for the browser agent, which opens the UI
+      again.
+- [ ] Kill `neuman-client`; launchd restarts it. Boot out the agent; no orphaned
+      tool process remains.
+- [ ] Reboot and log in; both agents start and a turn works without a terminal.
+- [ ] Install a newer `.pkg` while a long job runs; the job finishes and the
+      client restarts into the new build afterwards.
+- [ ] `sudo ./deploy/macos/uninstall.sh` removes the app and agents; `--purge`
+      removes state and logs.
+
+## Limits
+
+- Apple silicon and macOS 14+ only (D75).
+- Blender is Linux-only for now (D100); do not enable its package on a Mac.
+- A LaunchAgent runs inside a GUI login. A Mac used as an always-on machine
+  with nobody logged in needs a LaunchDaemon with `UserName`, which is not in
+  this package.
+- No menu-bar app, no auto-update, no Mac App Store build.

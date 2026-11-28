@@ -19,6 +19,10 @@ _CHROMIUM_NAMES = (
 )
 
 
+def default_build_id_file() -> Path:
+    return Path("/usr/share/neuman-client/build-id")
+
+
 def home_dir() -> Path:
     return Path.home()
 

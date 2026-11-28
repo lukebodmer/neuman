@@ -24,7 +24,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .executor import Command
-from .platform import BROWSE_SOCKET_ENV, HOST_PROGRAM_ENV, HOST_SOCKET_ENV, host_socket
+from .platform import (
+    BROWSE_SOCKET_ENV,
+    BROWSE_TAB_ENV,
+    HOST_PROGRAM_ENV,
+    HOST_SOCKET_ENV,
+    host_socket,
+)
 
 __all__ = [
     "HostSpec",
@@ -106,6 +112,7 @@ class ToolHost:
         manifests_dir: str | Path,
         bin_dir: str | Path,
         browse_socket: str | None = None,
+        browse_tab: str | Path | None = None,
         spill_dir: str | Path | None = None,
         drops_dir: str | Path | None = None,
     ) -> None:
@@ -119,6 +126,10 @@ class ToolHost:
         # the bridge it starts and the tool it runs — so it hands the path over
         # rather than letting the two default independently and drift.
         self._browse_socket = browse_socket
+        # Where `browse` remembers its tab. The tool is a fresh process every
+        # dispatch, so this file is its memory; the client owns the location
+        # because it is the side that knows the host's state layout.
+        self._browse_tab = os.fspath(browse_tab) if browse_tab is not None else None
         # Where the executor writes spilled output. Readable whatever the
         # account's surfaces say, because it holds only this account's own
         # dispatch output and a spill note the model cannot follow is worth
@@ -243,6 +254,8 @@ class ToolHost:
         extra: dict[str, str] = {}
         if self._browse_socket:
             extra[BROWSE_SOCKET_ENV] = self._browse_socket
+        if self._browse_tab:
+            extra[BROWSE_TAB_ENV] = self._browse_tab
         package = self._package_of.get(name)
         if package is not None and package.host is not None:
             socket = host_socket(package.id)

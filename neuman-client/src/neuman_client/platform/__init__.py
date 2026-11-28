@@ -22,6 +22,7 @@ from . import _darwin, _linux
 __all__ = [
     "BROWSER_PROFILE_ENV",
     "BROWSE_SOCKET_ENV",
+    "BROWSE_TAB_ENV",
     "HOST_PROGRAM_ENV",
     "HOST_SOCKET_ENV",
     "adopt_display",
@@ -29,6 +30,7 @@ __all__ = [
     "browser_copy_source",
     "browser_profile_dir",
     "browser_profile_refusal",
+    "build_id_file",
     "display_args",
     "find_chromium",
     "home_dir",
@@ -41,6 +43,12 @@ __all__ = [
 # The environment the client uses to hand the browser bridge's location to the
 # `browse` tool. One spelling, read and written in one place.
 BROWSE_SOCKET_ENV = "NEUMAN_BROWSE_SOCKET"
+
+# Where the `browse` tool remembers which tab is Neuman's. It used to be a
+# Linux-only `~/.local/share` path compiled into the tool; the client names it
+# for the same reason it names the socket, so macOS state stays in the
+# platform's state directory (D75).
+BROWSE_TAB_ENV = "NEUMAN_BROWSE_TAB"
 
 # Where the browser's profile goes, when the package's unit cannot be edited.
 # The unit that starts `neuman-browser` is the package's, so an operator's
@@ -62,6 +70,21 @@ else:  # pragma: no cover - the supported hosts are the two named above
     raise RuntimeError(
         f"neuman-client has no host support for {sys.platform!r}; it runs on Linux and macOS"
     )
+
+
+def build_id_file() -> Path:
+    """The installed build id, which a running client compares itself against.
+
+    The path belongs to the package: the deb writes `/usr/share/...`, the macOS
+    package writes inside its own tree, and a Nix install has no file at all.
+    `NEUMAN_CLIENT_BUILD_ID_FILE` is how a package's wrapper names its own path
+    without the client having to guess the layout (D111).
+    """
+
+    override = os.environ.get("NEUMAN_CLIENT_BUILD_ID_FILE")
+    if override:
+        return Path(override).expanduser()
+    return _host.default_build_id_file()
 
 
 def home_dir() -> Path:

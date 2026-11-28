@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- CPython's `ctypes` and some extension modules allocate executable
+	     memory the hardened runtime otherwise refuses. This is the entitlement
+	     python.org's own installer carries; without it a signed client would
+	     import a module at random and die. -->
+	<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+	<true/>
+	<!-- The `python` tool may run a project's Nix environment, whose loader
+	     variables are the only way its shared libraries are found. A hardened
+	     process strips them unless this is present; the cost is that a
+	     DYLD_* variable in the client's own environment reaches the bundled
+	     interpreter too. The client runs as the person, so that is their own
+	     environment, not a boundary this weakens. -->
+	<key>com.apple.security.cs.allow-dyld-environment-variables</key>
+	<true/>
+</dict>
+</plist>

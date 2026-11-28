@@ -1,0 +1,29 @@
+#!/bin/sh
+# What launchd runs. launchd has no `RestartPreventExitStatus`, so the exit-code
+# policy lives here: 2 is "not signed in", which the login card fixes and a
+# restart cannot, and every other non-zero exit is a crash launchd should retry
+# (N184). The client's own SIGTERM handling and job cleanup are unchanged, and
+# launchd kills the process group when the job is booted out.
+set -u
+
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+app=$(CDPATH= cd -- "$here/../.." && pwd)
+logs="$HOME/Library/Logs/Neuman"
+mkdir -p "$logs"
+
+# A LaunchAgent inherits launchd's PATH, not a Terminal's. Homebrew's two
+# prefixes are the ones a Mac user's tools are in; the rest is the system's.
+PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
+export PATH
+
+# launchd normally sets this; a LaunchAgent started by a tool that did not is
+# still the person's own per-session directory, not /tmp.
+if [ -z "${TMPDIR:-}" ]; then
+    TMPDIR=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || true)
+    [ -n "$TMPDIR" ] && export TMPDIR
+fi
+
+"$app/Contents/MacOS/Neuman" run --ui-port 8642 >>"$logs/client.log" 2>&1
+status=$?
+[ "$status" -eq 2 ] && exit 0
+exit "$status"

@@ -43,6 +43,32 @@ def test_macos_has_no_ozone_flags():
     assert _darwin.display_args() == []
 
 
+def test_the_build_id_path_belongs_to_the_package(monkeypatch, tmp_path):
+    """The deb, the `.pkg` and a hand-built payload each own their copy.
+
+    The client cannot know a package's layout, so the path is a host fact with
+    an environment override for the wrapper that does (D111).
+    """
+
+    monkeypatch.delenv("NEUMAN_CLIENT_BUILD_ID_FILE", raising=False)
+    monkeypatch.setattr(platform, "_host", _darwin)
+    assert platform.build_id_file() == Path("/usr/local/share/neuman-client/build-id")
+
+    monkeypatch.setenv("NEUMAN_CLIENT_BUILD_ID_FILE", str(tmp_path / "build-id"))
+    assert platform.build_id_file() == tmp_path / "build-id"
+
+
+def test_macos_copy_source_follows_the_browser_that_is_installed(monkeypatch, tmp_path):
+    monkeypatch.setattr(_darwin, "home_dir", lambda: tmp_path)
+    base = tmp_path / "Library" / "Application Support"
+
+    assert _darwin.browser_copy_source() == base / "Google" / "Chrome"
+
+    chromium = base / "Chromium"
+    chromium.mkdir(parents=True)
+    assert _darwin.browser_copy_source() == chromium
+
+
 def test_linux_copy_source_follows_the_browser_the_user_runs(monkeypatch, tmp_path):
     """`--profile copy` seeds from wherever their browser keeps its profile.
 

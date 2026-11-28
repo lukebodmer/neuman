@@ -1,0 +1,201 @@
+#!/bin/bash
+# Build the macOS client package.
+#
+# Runs on an Apple-silicon Mac with the Xcode command line tools, an Apple
+# Developer account for the signed path, and a Python 3.12+ to run the payload
+# builder; the bundled interpreter's own pip installs the one dependency. It
+# does not run on Linux: `pkgbuild`, `codesign` and `notarytool` are the
+# platform's.
+#
+# The artifact is `Neuman-<version>.pkg`: a signed app bundle in /Applications,
+# two LaunchAgents, and CLI shims in /usr/local/bin. The Python runtime is
+# bundled (D75); nothing on the customer's Mac is installed or fetched at run
+# time.
+#
+# Environment:
+#   NEUMAN_BUILD_PYTHON       a 3.12+ interpreter for the builder (default: python3)
+#   NEUMAN_PIP_PYTHON         the interpreter whose pip installs websockets
+#                             (default: the bundled 3.12, so wheels match it)
+#   NEUMAN_MACOS_PYTHON_ARCHIVE  a pre-downloaded runtime archive
+#   CODESIGN_ID               "Developer ID Application: ..."
+#   INSTALLER_ID              "Developer ID Installer: ..."
+#   NOTARY_PROFILE            a `notarytool` keychain profile
+#   NEUMAN_MACOS_SKIP_PKG=1   stop after the app bundle (for a quick local test)
+#   WORK, OUT                 build directory and output directory
+
+set -euo pipefail
+
+HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+ROOT=$(CDPATH= cd -- "$HERE/../.." && pwd)
+# shellcheck source=python-runtime.env
+. "$HERE/python-runtime.env"
+
+VERSION=$(awk -F'"' '/^version = / { print $2; exit }' "$ROOT/neuman-client/pyproject.toml")
+[ -n "$VERSION" ] || { echo "build.sh: cannot read the version from pyproject.toml" >&2; exit 2; }
+
+WORK=${WORK:-$(mktemp -d "${TMPDIR:-/tmp}/neuman-pkg.XXXXXX")}
+OUT=${OUT:-$HERE}
+STAGE="$WORK/pkgroot"
+APP="$STAGE/Applications/Neuman.app"
+RES="$APP/Contents/Resources"
+
+die() {
+    echo "build.sh: $*" >&2
+    exit 2
+}
+
+[ "$(uname -s)" = "Darwin" ] || die "this builds a .pkg; run it on macOS"
+[ "$(uname -m)" = "arm64" ] || die "the macOS client is Apple silicon only (D75)"
+os_major=$(sw_vers -productVersion | cut -d. -f1)
+[ "$os_major" -ge 14 ] || die "macOS 14 or later is required (this is $(sw_vers -productVersion))"
+xcode-select -p >/dev/null 2>&1 || die "install the Xcode command line tools: xcode-select --install"
+command -v pkgbuild >/dev/null || die "pkgbuild is missing; install the command line tools"
+command -v productbuild >/dev/null || die "productbuild is missing; install the command line tools"
+command -v curl >/dev/null || die "curl is missing"
+command -v shasum >/dev/null || die "shasum is missing"
+command -v git >/dev/null || die "git is missing; install the command line tools"
+command -v file >/dev/null || die "file is missing"
+
+PYTHON=${NEUMAN_BUILD_PYTHON:-$(command -v python3 || true)}
+[ -n "$PYTHON" ] || die "no python3; install Python 3.12 or set NEUMAN_BUILD_PYTHON"
+"$PYTHON" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)' ||
+    die "$PYTHON is older than 3.12"
+
+mkdir -p "$RES" "$APP/Contents/MacOS" "$STAGE/Library/LaunchAgents" "$STAGE/usr/local/bin"
+
+# -- the bundled interpreter -------------------------------------------------
+
+ARCHIVE=${NEUMAN_MACOS_PYTHON_ARCHIVE:-$WORK/python-runtime.tar.gz}
+if [ ! -f "$ARCHIVE" ]; then
+    echo "build.sh: fetching $NEUMAN_MACOS_PYTHON_VERSION"
+    curl -fL --retry 3 --retry-delay 2 -o "$ARCHIVE" "$NEUMAN_MACOS_PYTHON_URL"
+fi
+echo "$NEUMAN_MACOS_PYTHON_SHA256  $ARCHIVE" | shasum -a 256 -c - >/dev/null ||
+    die "$ARCHIVE does not match the pinned SHA-256 in python-runtime.env"
+tar -xzf "$ARCHIVE" -C "$RES"
+[ -x "$RES/python/bin/python3" ] || die "the archive did not contain python/bin/python3"
+
+# The bundled interpreter's own pip installs the one dependency, so a wheel
+# tagged for a different CPython cannot end up in a 3.12 tree. The archive
+# normally ships pip; NEUMAN_PIP_PYTHON is the escape hatch for one that does
+# not, and it must be a 3.12 interpreter with pip.
+PIP_PYTHON=${NEUMAN_PIP_PYTHON:-$RES/python/bin/python3}
+"$PIP_PYTHON" -c 'import sys; raise SystemExit(0 if sys.version_info[:2] == (3, 12) else 1)' ||
+    die "$PIP_PYTHON is not the bundled 3.12; name a 3.12 interpreter with pip"
+"$PIP_PYTHON" -m pip --version >/dev/null 2>&1 ||
+    die "$PIP_PYTHON has no pip; set NEUMAN_PIP_PYTHON to a 3.12 interpreter that does"
+
+# -- the payload -------------------------------------------------------------
+
+echo "build.sh: building the payload"
+"$PYTHON" "$ROOT/neuman-client/packaging/dev_payload.py" \
+    --out "$RES" \
+    --layout target \
+    --python "$RES/python/bin/python3" \
+    --pip-python "$PIP_PYTHON" \
+    --git "$(command -v git)"
+
+printf 'pkg %s\n' "$VERSION" >"$RES/build-id"
+
+# -- the app bundle ----------------------------------------------------------
+
+echo "build.sh: assembling Neuman.app"
+sed "s/@VERSION@/$VERSION/g" "$HERE/Info.plist.in" >"$APP/Contents/Info.plist"
+printf 'APPL????' >"$APP/Contents/PkgInfo"
+
+xcrun clang -O2 -Wall -Wextra -DNEUMAN_TARGET='"neuman-client"' \
+    "$HERE/launcher.c" -o "$APP/Contents/MacOS/Neuman"
+xcrun clang -O2 -Wall -Wextra -DNEUMAN_TARGET='"neuman-browser"' \
+    "$HERE/launcher.c" -o "$APP/Contents/MacOS/neuman-browser"
+
+install -m 0755 "$HERE/bin/neuman-client-service" "$APP/Contents/MacOS/neuman-client-service"
+install -m 0755 "$HERE/bin/neuman-browser-service" "$APP/Contents/MacOS/neuman-browser-service"
+
+# The CLI shims. They name the installed app rather than resolving `$0`: a
+# symlink would make the launcher compute the wrong Resources path.
+cat >"$STAGE/usr/local/bin/neuman-client" <<'EOF'
+#!/bin/sh
+exec /Applications/Neuman.app/Contents/MacOS/Neuman "$@"
+EOF
+chmod 0755 "$STAGE/usr/local/bin/neuman-client"
+cat >"$STAGE/usr/local/bin/neuman-browser" <<'EOF'
+#!/bin/sh
+exec /Applications/Neuman.app/Contents/MacOS/neuman-browser "$@"
+EOF
+chmod 0755 "$STAGE/usr/local/bin/neuman-browser"
+
+install -m 0644 "$HERE/launchd/dev.neuman.client.plist" \
+    "$STAGE/Library/LaunchAgents/dev.neuman.client.plist"
+install -m 0644 "$HERE/launchd/dev.neuman.client.browser.plist" \
+    "$STAGE/Library/LaunchAgents/dev.neuman.client.browser.plist"
+chmod 0755 "$HERE/scripts/postinstall"
+
+# -- signing -----------------------------------------------------------------
+
+if [ -n "${CODESIGN_ID:-}" ]; then
+    echo "build.sh: signing"
+    while IFS= read -r -d '' file; do
+        if file "$file" | grep -q 'Mach-O'; then
+            codesign --force --options runtime --timestamp \
+                --entitlements "$HERE/entitlements.plist" \
+                --sign "$CODESIGN_ID" "$file"
+        fi
+    done < <(find "$APP/Contents" -type f -print0)
+
+    # The wrappers and the launchd services are scripts. They are executable
+    # code inside the bundle, so they carry a signature too, without the
+    # hardened-runtime options a Mach-O can use. Mach-O files were signed above
+    # and must not be re-signed without those options.
+    while IFS= read -r -d '' file; do
+        if file "$file" | grep -q 'Mach-O'; then
+            continue
+        fi
+        codesign --force --timestamp --sign "$CODESIGN_ID" "$file"
+    done < <(find "$APP/Contents" -type f -perm -111 -print0)
+
+    codesign --force --options runtime --timestamp \
+        --entitlements "$HERE/entitlements.plist" --sign "$CODESIGN_ID" "$APP"
+    codesign --verify --deep --strict --verbose=2 "$APP"
+else
+    echo "build.sh: CODESIGN_ID is unset; the app is unsigned and not distributable" >&2
+fi
+
+if [ "${NEUMAN_MACOS_SKIP_PKG:-0}" = "1" ]; then
+    echo "app: $APP"
+    exit 0
+fi
+
+# -- the package -------------------------------------------------------------
+
+echo "build.sh: building the package"
+pkgbuild --root "$STAGE" \
+    --identifier dev.neuman.client \
+    --version "$VERSION" \
+    --install-location / \
+    --ownership recommended \
+    --scripts "$HERE/scripts" \
+    "$WORK/Neuman-component.pkg"
+
+sed "s/@VERSION@/$VERSION/g" "$HERE/Distribution.xml.in" >"$WORK/Distribution.xml"
+
+mkdir -p "$OUT"
+rm -f "$OUT/Neuman-$VERSION.pkg"
+if [ -n "${INSTALLER_ID:-}" ]; then
+    productbuild --distribution "$WORK/Distribution.xml" \
+        --package-path "$WORK" --sign "$INSTALLER_ID" \
+        "$OUT/Neuman-$VERSION.pkg"
+else
+    echo "build.sh: INSTALLER_ID is unset; the .pkg is unsigned" >&2
+    productbuild --distribution "$WORK/Distribution.xml" \
+        --package-path "$WORK" "$OUT/Neuman-$VERSION.pkg"
+fi
+
+if [ -n "${NOTARY_PROFILE:-}" ]; then
+    echo "build.sh: notarising"
+    xcrun notarytool submit "$OUT/Neuman-$VERSION.pkg" \
+        --keychain-profile "$NOTARY_PROFILE" --wait
+    xcrun stapler staple "$OUT/Neuman-$VERSION.pkg"
+    xcrun stapler validate "$OUT/Neuman-$VERSION.pkg"
+fi
+
+echo "pkg: $OUT/Neuman-$VERSION.pkg"

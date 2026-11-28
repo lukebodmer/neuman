@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>dev.neuman.client</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Applications/Neuman.app/Contents/MacOS/neuman-client-service</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<!-- The wrapper turns "not signed in" into exit 0, so this restarts a
+	     crash or the client's exit 75 update restart, and nothing else. -->
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>ThrottleInterval</key>
+	<integer>10</integer>
+	<!-- A socket-holding daemon that App Nap can throttle is a client whose
+	     dispatches arrive late for no visible reason. -->
+	<key>ProcessType</key>
+	<string>Interactive</string>
+	<key>LimitLoadToSessionType</key>
+	<string>Aqua</string>
+</dict>
+</plist>

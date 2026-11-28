@@ -15,6 +15,7 @@ from __future__ import annotations
 import socket
 from pathlib import Path
 
+from neuman_client import platform
 from neuman_client.browser import cli as browser_cli
 from neuman_client.platform import _linux
 
@@ -117,6 +118,9 @@ def _chromium_browser(tmp_path: Path) -> Path:
 
 
 def test_a_confined_browser_refuses_a_profile_it_cannot_open(tmp_path, capsys, monkeypatch):
+    # The snap is a Linux fact; run the Linux backend on whichever host the
+    # suite is running on.
+    monkeypatch.setattr(platform, "_host", _linux)
     monkeypatch.setattr(_linux, "home_dir", lambda: tmp_path)
     fake = _chromium_browser(tmp_path)
     profile = tmp_path / ".local" / "share" / "neuman" / "browser"

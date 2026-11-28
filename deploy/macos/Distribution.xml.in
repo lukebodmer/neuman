@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+	<title>Neuman</title>
+	<organization>dev.neuman</organization>
+	<domains enable_localSystem="true"/>
+	<options customize="never" require-scripts="true" hostArchitectures="arm64"/>
+	<volume-check>
+		<allowed-os-versions>
+			<os-version min="14.0"/>
+		</allowed-os-versions>
+	</volume-check>
+	<choices-outline>
+		<line choice="default">
+			<line choice="dev.neuman.client"/>
+		</line>
+	</choices-outline>
+	<choice id="default"/>
+	<choice id="dev.neuman.client" visible="false">
+		<pkg-ref id="dev.neuman.client"/>
+	</choice>
+	<pkg-ref id="dev.neuman.client" version="@VERSION@" onConclusion="none">Neuman-component.pkg</pkg-ref>
+</installer-gui-script>

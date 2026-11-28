@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>dev.neuman.client.browser</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Applications/Neuman.app/Contents/MacOS/neuman-browser-service</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<!-- Exits 0 when the person quits Chrome, so that does not reopen it; a
+	     failure to start is retried, and launchd's throttle bounds the loop. -->
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>ThrottleInterval</key>
+	<integer>10</integer>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+	<key>LimitLoadToSessionType</key>
+	<string>Aqua</string>
+</dict>
+</plist>

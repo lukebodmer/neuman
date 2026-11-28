@@ -1,0 +1,23 @@
+#!/bin/sh
+# The browser half of the pair. A LaunchAgent has no `ExecStartPre`, so the
+# wait the Linux unit does with one is done here: the browser opens the URL the
+# daemon writes only after its port is bound (N183). A browser that cannot
+# reach the UI exits non-zero, and launchd retries it on its ThrottleInterval
+# rather than showing a healthy unit with no browser.
+set -u
+
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+app=$(CDPATH= cd -- "$here/../.." && pwd)
+logs="$HOME/Library/Logs/Neuman"
+mkdir -p "$logs"
+
+PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
+export PATH
+
+if [ -z "${TMPDIR:-}" ]; then
+    TMPDIR=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || true)
+    [ -n "$TMPDIR" ] && export TMPDIR
+fi
+
+"$app/Contents/MacOS/Neuman" wait-for-ui --timeout 60 >>"$logs/browser.log" 2>&1 || exit 1
+exec "$app/Contents/MacOS/neuman-browser" >>"$logs/browser.log" 2>&1

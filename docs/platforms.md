@@ -9,7 +9,7 @@ a date on it; it is a host the code has no backend for.
 |---|---|---|---|
 | `neuman-server` | Supported (NixOS module; Ubuntu 24.04 `.deb`) | Not supported | Not supported |
 | `neuman-admin` | Supported over the local socket | Not applicable (server is Linux) | Not supported |
-| `neuman-client` | Supported (Nix/home-manager; Ubuntu 24.04 `.deb`) | In progress: Apple silicon, macOS 14+ | Not supported |
+| `neuman-client` | Supported (Nix/home-manager; Ubuntu 24.04 `.deb`) | Supported: signed `.pkg`, Apple silicon, macOS 14+ | Not supported |
 | Neuman appliance image | Supported (NixOS) | Not applicable | Not applicable |
 
 `neuman-server` is deliberately Linux-only. A macOS or Windows host that needs
@@ -196,24 +196,54 @@ download page is the way to a newer file.
 
 ### macOS
 
-- Apple silicon only. Minimum macOS 14 (Sonoma).
-- State: `~/Library/Application Support/Neuman/client`.
+- Apple silicon only. Minimum macOS 14 (Sonoma). Built and signed with
+  `deploy/macos/build.sh`; the customer needs no Python, Nix or terminal. The
+  clean-Mac checklist in `deploy/macos/README.md` is the acceptance test, and
+  nothing in `nix flake check` substitutes for it.
+- State: `~/Library/Application Support/Neuman/client`. Logs:
+  `~/Library/Logs/Neuman`.
 - Browser bridge: `$TMPDIR/neuman-browse.sock`, mode `0600` in the user's
-  per-session temporary directory. AF_UNIX path length is checked on Apple
-  silicon when the package is built.
+  per-session temporary directory. `doctor` checks the AF_UNIX length at run
+  time, because `$TMPDIR` is the install's, not the builder's.
 - Browser profile: `~/Library/Application Support/Neuman/browser`;
-  `--profile copy` seeds from `~/Library/Application Support/Google/Chrome`.
+  `--profile copy` seeds from `~/Library/Application Support/Google/Chrome`
+  or `.../Chromium`, whichever exists.
 - Chrome or Chromium must be installed in `/Applications` or
-  `~/Applications`. The first package does not bundle a browser.
-- Service hint: `launchctl print gui/$UID/dev.neuman.client`.
-- The install artifact is a signed and notarised `.pkg` with a user
-  LaunchAgent. It is not built with Nix on the customer's machine.
+  `~/Applications`. The package does not bundle a browser (D108).
+- Service hints: `launchctl print gui/$UID/dev.neuman.client` and
+  `.../dev.neuman.client.browser`.
+- The install artifact is a signed and notarised `.pkg`: a `Neuman.app` in
+  `/Applications`, two user LaunchAgents in `/Library/LaunchAgents` and
+  `neuman-client`/`neuman-browser` shims in `/usr/local/bin`. The bundle is the
+  TCC identity and the thing a `.pkg` can replace in one step; it is not built
+  with Nix on the customer's machine.
+- **The first sign-in names the appliance.** The login card shows an address
+  field while the installation has none, and stores it only after a successful
+  login (D114); `neuman-client login` remains for a scripted install. This is
+  what makes the package work with no terminal.
+- **Updating is a new `.pkg`.** The running client compares its build id with
+  the file in the bundle and exits `75` at its next idle moment, so a long job
+  survives the install; the installer does not kill it (D111). There is no
+  auto-update.
 - macOS TCC applies: Desktop, Documents and Downloads need the user's consent;
   a LaunchAgent may need Full Disk Access for paths a terminal-run process can
-  already reach. A `$HOME/Documents` grant can be legal in Neuman and still
-  refused by macOS until that consent exists, so the client reports it as the
-  OS's refusal rather than as a policy refusal. `neuman-client doctor` reports
-  what it can see.
+  already reach. The app bundle gives the grant a stable identity, and an MDM
+  can push a Privacy Preferences Policy Control profile naming
+  `dev.neuman.client`. `doctor` prints the bundled interpreter's path: if macOS
+  attributes a prompt to it rather than to the bundle, that file is the one to
+  grant. A `$HOME/Documents` grant can be legal in Neuman and still refused by
+  macOS until that consent exists: the client reports the OS's `Permission
+  denied`, not a policy refusal, and `doctor` lists each folder it can and
+  cannot read.
+- The LaunchAgent's `PATH` is launchd's, not a Terminal's. The packaged service
+  adds `/opt/homebrew/bin` and `/usr/local/bin` so `shell`, `git` and a
+  project's own tools see what the person's shell sees; a path outside those is
+  the person's own to add, which is the same rule as their shell profile.
+- **Blender is Linux-only** (D100). The app-bundle lookup a macOS Blender would
+  need is not implemented, so do not enable the package for Mac users.
+- A LaunchAgent runs inside a GUI login. A Mac used as an always-on machine with
+  nobody logged in needs a LaunchDaemon with `UserName`, which this package
+  does not install.
 
 ## What differs by platform
 
@@ -222,15 +252,18 @@ mechanisms underneath it are not:
 
 - POSIX file modes and ACLs differ. Path reach is a string check in the client,
   not a kernel confinement, on both hosts.
-- APFS is case-insensitive by default. A path with different casing can name the
-  same file; the macOS release must not claim a stricter reach check than it
-  implements.
+- APFS is case-insensitive by default. The reach check resolves symlinks and
+  compares strings, so a path spelled in a different case from its grant can be
+  refused; it cannot widen one, because `startswith` is case-sensitive. That is
+  a conservative refusal, not a weaker boundary.
 - `shell` is the host's shell. On Linux it is `sh`; on macOS it is `sh` as well,
   but the installed tools and defaults differ. The capability is the same; the
   commands are not.
-- The `python` tool's project-environment discovery is Nix/direnv-based today.
-  macOS support needs venv/uv/conda detection or an explicit fallback to the
-  bundled interpreter.
+- The `python` tool's project-environment discovery is Nix/direnv-based. A
+  directory with no such environment falls back to the client's bundled
+  interpreter and says so; venv/uv/conda detection is not built, so a project
+  that expects its own virtualenv gets the standard library until a flake (or
+  an explicit interpreter on `PATH`) gives it one.
 
 ## Windows
 

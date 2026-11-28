@@ -12,7 +12,7 @@ import json
 import pytest
 import websockets
 
-from neuman_client.transport import WebSocketTransport
+from neuman_client.transport import NoServer, NoSession, WebSocketTransport
 
 
 async def test_the_cookie_is_sent_and_a_message_round_trips():
@@ -40,5 +40,13 @@ async def test_the_cookie_is_sent_and_a_message_round_trips():
 
 async def test_no_session_is_an_error_not_a_connection():
     transport = WebSocketTransport(url="ws://127.0.0.1:1/client", cookie=lambda: None)
-    with pytest.raises(OSError):
+    with pytest.raises(NoSession):
+        await transport.connect()
+
+
+async def test_no_address_yet_is_not_a_connection_attempt():
+    """A `.pkg` install starts before anyone has named the appliance (D114)."""
+
+    transport = WebSocketTransport(url=lambda: None, cookie=lambda: "abc123")
+    with pytest.raises(NoServer):
         await transport.connect()
