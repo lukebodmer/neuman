@@ -532,9 +532,11 @@ Final until explicitly reversed here, with a new entry.
 
 - **D37 — A turn's cost is reported by the provider where possible, computed
   only where it is not, and the difference is carried to the surface.**
-  The caption above the context bar shows what the branch has spent today, in
+  The panel the context gauge opens shows what the branch has spent today, in
   USD, summed from the log rather than kept in a counter (see the last
-  paragraph).
+  paragraph). The gauge itself is a control now — a press opens the counts and
+  the prices together — because a caption above a 64px bar had to carry a scope
+  ("this branch, today, UTC") that would not fit.
   `decision/harness/pricing.py` is the only place that turns usage into money,
   and it prefers the provider's own figure to arithmetic of ours.
   **Reported beats computed, and it was already arriving.** OpenRouter returns
@@ -586,9 +588,9 @@ Final until explicitly reversed here, with a new entry.
     produced nothing was still read. Before this, compaction reached neither
     the ledger nor the event log, so no total could have included it.
   **A floor is marked.** A step with no price adds nothing and increments
-  `unpriced`; the client prints the figure with `+` and says in the title how
-  many steps it could not include. A branch with nothing priced today shows no
-  figure at all rather than `$0.00` — the local-model case, by the same rule as
+  `unpriced`; the client prints the figure with `+` and says in the panel's note
+  how many steps it could not include. A branch with nothing priced today shows
+  `unpriced` rather than `$0.00` — the local-model case, by the same rule as
   above.
   **The costs.** One aggregate over the branch's own rows per step, beside the
   projection read of the same rows, and one grouped query when a session is

@@ -148,7 +148,11 @@ def _pending_json(item: Any) -> dict[str, Any]:
     }
 
 
-def _branch_json(row: Any, cost: dict[str, Any] | None = None) -> dict[str, Any]:
+def _branch_json(
+    row: Any,
+    cost: dict[str, Any] | None = None,
+    last_usage: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     body = {
         "id": row.id,
         "session_id": row.session_id,
@@ -174,10 +178,15 @@ def _branch_json(row: Any, cost: dict[str, Any] | None = None) -> dict[str, Any]
     }
     # What the branch has spent since 00:00 UTC, when anything of it could be
     # priced. Carried with the branch rather than left to the live stream so
-    # the caption is there when a conversation is opened, not only after its
+    # the panel is there when a conversation is opened, not only after its
     # next step lands (D37). Absent, never zero, when nothing had a price.
     if cost is not None:
         body["cost_today"] = cost
+    # The last model call's own reading — the counts, the window, the point
+    # compaction fires — so the gauge is drawn on open. The `usage` frame says
+    # the same things, but a frame is only spoken while a turn runs.
+    if last_usage is not None:
+        body["last_usage"] = last_usage
     return body
 
 
@@ -490,6 +499,21 @@ async def _get_session(request: Request) -> Response:
         # switcher shows every branch, and each carries its own day's spend.
         spends = await store.spend_since([item.id for item in all_branches])
         costs = {branch_id: spend.to_json() for branch_id, spend in spends.items()}
+        # The branch's last model call, from the row that recorded it. The gauge
+        # has no other way to be there before the next turn: a `usage` frame is
+        # only emitted while one runs, and the projection draws messages rather
+        # than readings.
+        last = next(
+            (event for event in reversed(events) if event.kind == "response_final"), None
+        )
+        last_usage = None
+        if last is not None and isinstance((last.payload or {}).get("usage"), dict):
+            payload = last.payload
+            last_usage = {
+                "usage": payload["usage"],
+                "context_tokens": payload.get("context_tokens"),
+                "compacts_above": payload.get("compacts_above"),
+            }
         # The row this projection can be trusted through, and the one a socket
         # resuming this branch must be cut at (D113). Equal to `max(seq)` on an
         # idle branch; on a running one it is the last durable boundary, so the
@@ -507,7 +531,7 @@ async def _get_session(request: Request) -> Response:
         {
             **_session_json(row),
             "branches": [_branch_json(item, costs.get(item.id)) for item in all_branches],
-            "branch": _branch_json(branch, costs.get(branch.id)),
+            "branch": _branch_json(branch, costs.get(branch.id), last_usage),
             # Where the live stream picks up: a window draws the projection, then
             # applies the frames the socket resumes it with, and no row appears
             # twice because both halves are cut here.

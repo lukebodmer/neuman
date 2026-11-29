@@ -1364,10 +1364,14 @@ function makeView(session, branch) {
     // view, not the window: switching away leaves the bubble editable where it
     // was, and coming back returns to it.
     editing: null,
-    usageFrame: null,
-    // What this branch has spent today, from the session payload: the caption
-    // is painted from here until the next `usage` frame replaces it (D37).
-    costToday: branch.cost_today ?? null,
+    // The last model call's reading, from the session payload, so the gauge and
+    // its panel are there when a conversation is opened rather than only after
+    // its next step (D37). The spend rides with it: the same payload carries
+    // `cost_today` for this branch, and a frame is the only place the panel
+    // reads a price from.
+    usageFrame: branch.last_usage
+      ? { ...branch.last_usage, cost_today: branch.cost_today ?? null }
+      : null,
     scrollTop: 0,
     lastTool: null,
   };
@@ -1625,7 +1629,6 @@ function trackViewFrame(view, frame) {
 
     case "usage":
       view.usageFrame = frame;
-      view.costToday = frame.cost_today ?? null;
       if (view === currentView) paintUsage(view);
       break;
 
@@ -1667,19 +1670,17 @@ function paintViewChrome(view) {
 
 function paintUsage(view) {
   const frame = view && view.usageFrame;
-  // The day's spend comes from the branch payload when a conversation is
-  // opened, and from every `usage` frame after that, so the caption is there
-  // before the next step lands (D37). A frame is authoritative — it carries
-  // the whole day rather than a delta — so a frame with no figure clears the
-  // caption instead of leaving an older day's on screen.
-  const cost = frame ? frame.cost_today : view && view.costToday;
-  $("usage").textContent = costLine(cost);
-  $("usage").title = usageTitle(frame && frame.usage, cost);
-  if (!frame) {
-    $("context-bar").classList.add("hidden");
-    return;
+  showContext(
+    frame && frame.usage,
+    frame && frame.context_tokens,
+    frame && frame.compacts_above,
+  );
+  // The panel is a second view of the same reading, and it may be on screen
+  // while a turn runs: repaint it from the frame that just arrived rather than
+  // leave it showing the step before (D37).
+  if (view === currentView && !$("context-menu").classList.contains("hidden")) {
+    renderContextMenu(view);
   }
-  showContext(frame.usage, frame.context_tokens, frame.compacts_above);
 }
 
 // Move the live transcript into its holder, remembering where the reader was.
@@ -2600,11 +2601,10 @@ function renderApproval(policy) {
     host.appendChild(button);
   }
 
-  // One sentence for the mode in force, rather than three for the modes you are
-  // not on. `never` is the one name that does not read as its behaviour (it
-  // means "never auto-accept"), and this line is what disambiguates it.
+  // The mode in force is the pressed row, so the menu says nothing else about
+  // it; the chip's title is where the one name that does not read as its
+  // behaviour — `never` means "never auto-accept" — is disambiguated.
   const selected = APPROVAL_MODES.find((entry) => entry.mode === current) || APPROVAL_MODES[1];
-  $("approval-current").textContent = selected.detail;
 
   $("approval-ceiling").textContent =
     allowed >= 0 && allowed < APPROVAL_MODES.length - 1
@@ -4462,13 +4462,6 @@ function renderMachineMenu() {
   $("machine-count").textContent = choices.length
     ? `${choices.length} ${choices.length === 1 ? "machine" : "machines"}`
     : "";
-  // The sentence under the list belongs to an open branch, where choosing a
-  // machine can fork it and the earlier paths keep their meaning. A draft has
-  // none: the chip already says where the conversation will start, and saying
-  // it again only crowds the list. `hidden` rather than empty text, so the
-  // paragraph's margin leaves no gap.
-  const hint = $("machine-menu").querySelector(".hint");
-  if (hint) hint.classList.toggle("hidden", !currentView);
   if (!choices.length) {
     box.append(el("p", "hint", "No computer is available to this account yet."));
     return;
@@ -7334,8 +7327,8 @@ function showDraft() {
 
   followTail = true;
   promptCursor = null;
-  clearUsage();
-  $("context-bar").classList.add("hidden");
+  $("context-chip").classList.add("hidden");
+  $("context-menu").classList.add("hidden");
   paintHero();
   renderSessions();
   // No `paintComposerMode` here: `setBusy` above already calls it.
@@ -8102,92 +8095,179 @@ function handle(frame) {
 const CONTEXT_WARN = 0.7;
 const CONTEXT_BAD = 0.9;
 
-function showContext(usage, capacity, compactsAbove) {
-  const bar = $("context-bar");
+// What the gauge is measuring, or null when there is nothing to draw.
+//
+// **The denominator is where compaction happens, not the model's window.**
+//
+// Those are different numbers, and only one of them is a thing the user is
+// approaching. The window reserves room for the reply, a margin and the
+// compaction reserve before the conversation gets any — on a 65,536-token
+// model that leaves 30,311 — so a bar against the window sat a little under
+// half full at the moment history was summarized, which reads as a defect
+// rather than as the designed behaviour (N119, N120).
+//
+// Measuring against the window instead was also the mistake N116 and N117
+// were both about: believing the conversation may use all of it.
+//
+// Falls back to the window when the compaction point is unknown, which keeps a
+// bar for a model whose budget cannot be computed rather than hiding one.
+//
+// Both halves or nothing. A window the operator never recorded means there is
+// no denominator, and a bar against an invented one is precisely the failure
+// this exists to surface — budgeting against an unrecorded window is what
+// ended two sessions (N86). So it stays hidden rather than reassuring.
+//
+// One function for the gauge and the panel, so the fill and the figures cannot
+// describe different numbers.
+function contextReading(usage, capacity, compactsAbove) {
   const used = usage && usage.prompt_tokens;
+  const summarizes = Boolean(compactsAbove && compactsAbove > 0);
+  const ceiling = summarizes ? compactsAbove : capacity;
+  if (!ceiling || ceiling <= 0 || used == null) return null;
+  const fraction = Math.min(used / ceiling, 1);
+  return {
+    used,
+    ceiling,
+    summarizes,
+    // The model's own window, when it is a different number from the point the
+    // bar measures: the fact people compare models on, in the panel's detail.
+    capacity: capacity && capacity > 0 && capacity !== ceiling ? capacity : null,
+    fraction,
+    percent: Math.round(fraction * 100),
+  };
+}
 
-  // **The denominator is where compaction happens, not the model's window.**
-  //
-  // Those are different numbers, and only one of them is a thing the user is
-  // approaching. The window reserves room for the reply, a margin and the
-  // compaction reserve before the conversation gets any — on a 65,536-token
-  // model that leaves 30,311 — so a bar against the window sat a little under
-  // half full at the moment history was summarized, which reads as a defect
-  // rather than as the designed behaviour (N119, N120).
-  //
-  // Measuring against the window instead was also the mistake N116 and N117
-  // were both about: believing the conversation may use all of it.
-  //
-  // Falls back to the window when the compaction point is unknown, which keeps
-  // a bar for a model whose budget cannot be computed rather than hiding one.
-  const ceiling = compactsAbove && compactsAbove > 0 ? compactsAbove : capacity;
-
-  // Both halves or nothing. A window the operator never recorded means there is
-  // no denominator, and a bar against an invented one is precisely the failure
-  // this exists to surface — budgeting against an unrecorded window is what
-  // ended two sessions (N86). So it stays hidden rather than reassuring.
-  if (!ceiling || ceiling <= 0 || used == null) {
-    bar.classList.add("hidden");
+// The gauge on the status line. It says one thing — how close the context is to
+// being summarized — and everything else about it is in the panel it opens.
+function showContext(usage, capacity, compactsAbove) {
+  const chip = $("context-chip");
+  const reading = contextReading(usage, capacity, compactsAbove);
+  if (!reading) {
+    chip.classList.add("hidden");
+    $("context-menu").classList.add("hidden");
     return;
   }
-
-  const fraction = Math.min(used / ceiling, 1);
-  bar.classList.remove("hidden");
+  chip.classList.remove("hidden");
+  const bar = $("context-bar");
   // Capped at 100%: history can exceed the compaction point — that is what a
   // step which has just grown past it looks like, for the one step before the
   // summary lands — and a bar wider than its track would overflow the status
   // line rather than reporting it.
-  $("context-fill").style.width = `${(fraction * 100).toFixed(1)}%`;
-  bar.classList.toggle("warn", fraction >= CONTEXT_WARN && fraction < CONTEXT_BAD);
-  bar.classList.toggle("bad", fraction >= CONTEXT_BAD);
+  $("context-fill").style.width = `${(reading.fraction * 100).toFixed(1)}%`;
+  bar.classList.toggle(
+    "warn",
+    reading.fraction >= CONTEXT_WARN && reading.fraction < CONTEXT_BAD,
+  );
+  bar.classList.toggle("bad", reading.fraction >= CONTEXT_BAD);
 
-  // The exact figures, on hover. `prompt_tokens` is the provider's own count for
-  // the last request, so this is what the context actually held rather than an
-  // estimate — and it describes the turn that just happened, not the one being
-  // typed.
-  //
-  // Both numbers are named, because "48,000 of 30,311" would be nonsense
-  // without saying which ceiling is which: the model's window is the fact
-  // people compare models on, and the compaction point is what this bar is
-  // actually measuring.
-  const percent = Math.round(fraction * 100);
-  const window_ =
-    compactsAbove && compactsAbove > 0 && capacity && capacity > compactsAbove
-      ? `; model window ${capacity.toLocaleString()}`
-      : "";
-  bar.title =
-    `context: ${used.toLocaleString()} of ${ceiling.toLocaleString()} tokens ` +
-    `before summarizing (${percent}%)${window_}`;
+  // The exact figures are a press away, so the title only has to say what the
+  // control is — and it is also what a screen reader announces, the button
+  // having no text of its own. Both numbers are named, because "48,000 of
+  // 30,311" would be nonsense without saying which ceiling is which.
+  const title = reading.summarizes
+    ? `Context: ${reading.used.toLocaleString()} of ${reading.ceiling.toLocaleString()} ` +
+      `tokens before summarizing (${reading.percent}%)`
+    : `Context: ${reading.used.toLocaleString()} of ${reading.ceiling.toLocaleString()} ` +
+      `tokens (${reading.percent}%)`;
+  chip.title = title;
+  chip.setAttribute("aria-label", title);
 }
 
-// The caption above the context bar: the one figure the bar cannot show.
+// The panel behind the gauge: two questions on one card, how much room the
+// context has left and what today has cost. The spend is here because it used
+// to sit above the gauge as a caption, and a figure that needs a scope ("this
+// branch, today, UTC") does not fit in eight characters over a 64px bar (D37).
+function renderContextMenu(view) {
+  const frame = view && view.usageFrame;
+  const reading =
+    frame && contextReading(frame.usage, frame.context_tokens, frame.compacts_above);
+  if (!reading) return;
+  $("context-percent").textContent = `${reading.percent}%`;
+
+  const facts = $("context-facts");
+  facts.replaceChildren();
+  const fact = (label, value) => {
+    facts.append(el("dt", null, label));
+    facts.append(el("dd", null, value));
+  };
+  const remaining = Math.max(reading.ceiling - reading.used, 0);
+  fact(
+    reading.summarizes ? "until summarizing" : "room left",
+    `${remaining.toLocaleString()} tokens`,
+  );
+  fact(
+    "in context",
+    `${reading.used.toLocaleString()} of ${reading.ceiling.toLocaleString()}`,
+  );
+  if (reading.capacity) fact("model window", `${reading.capacity.toLocaleString()} tokens`);
+  const usage = frame.usage || {};
+  const call = [];
+  if (usage.prompt_tokens != null) call.push(`${usage.prompt_tokens.toLocaleString()} in`);
+  if (usage.completion_tokens != null) {
+    call.push(`${usage.completion_tokens.toLocaleString()} out`);
+  }
+  if (call.length) fact("last model call", call.join(" · "));
+
+  // The spend: this branch's day, and the session's when the two differ. The
+  // open branch's figure comes from the frame rather than the session list,
+  // which is only as fresh as the last open (D37).
+  const cost = frame.cost_today || null;
+  const branch = costLine(cost) || "unpriced";
+  $("context-today").textContent = branch;
+  const costs = $("context-costs");
+  costs.replaceChildren();
+  const session = sessionCostToday(view, cost);
+  const whole = session ? costLine(session) || "unpriced" : null;
+  // Two rows only when they say different things: with one branch, or with
+  // branches whose figures add up to this one's, the badge above is already the
+  // answer and a pair of identical rows would be noise.
+  if (whole !== null && whole !== branch) {
+    costs.append(el("dt", null, "this branch"));
+    costs.append(el("dd", null, branch));
+    costs.append(el("dt", null, "whole session"));
+    costs.append(el("dd", null, whole));
+  }
+
+  const notes = [];
+  if (!cost) notes.push("nothing today could be priced");
+  else {
+    if (cost.estimated) notes.push("estimated from declared rates");
+    if (cost.unpriced > 0) {
+      notes.push(
+        `${cost.unpriced} ${cost.unpriced === 1 ? "step" : "steps"} could not be priced`,
+      );
+    }
+  }
+  $("context-note").textContent = notes.join(" · ");
+}
+
+// The session's day, summed from the branches the client already holds. A fork
+// inherited its source's transcript and none of its spend, so the parts add up
+// without counting anything twice (D37).
+function sessionCostToday(view, current) {
+  const session = sessions.get(view.sessionId);
+  const branches = (session && session.branches) || [];
+  const total = { usd: 0, estimated: false, unpriced: 0 };
+  let counted = 0;
+  for (const branch of branches) {
+    const cost = branch.id === view.branch.id ? current : branch.cost_today;
+    if (!cost || typeof cost.usd !== "number") continue;
+    total.usd += cost.usd;
+    total.estimated = total.estimated || Boolean(cost.estimated);
+    total.unpriced += cost.unpriced || 0;
+    counted += 1;
+  }
+  return counted ? total : null;
+}
+
+// A figure in dollars, with the two marks its provenance needs.
 //
-// It was `↑92k ↓2.4k · $0.0142` first, and that was wrong twice. It is 120px of
-// text over an 80px gauge, so the caption dominated the thing it captions; and
-// `↑` is the bar's own numerator — the fill *is* `prompt_tokens` over the
-// compaction point — so the caption repeated in characters what the bar already
-// says in length.
-//
-// What is left is the figure with no other home: the spend, because that is the
-// number worth the space (it is why the total came off this line in the first
-// place).
-//
-// **A model with no price gets no caption at all.** `↓2.4k` stood here for a
-// while where there was no rate to price the turn, on the argument that output
-// tokens are the only cost a free model has. It answered a question nobody
-// asked: the gauge is the reading, and a lone count above it — sharing its line
-// with no other figure — read as another control on the status line rather than
-// as the bar's caption. What the bar measures is in the bar's own title.
-//
-// **The spend is this branch's day.** It is summed by the server from the
-// price each step recorded, since 00:00 UTC, over this branch's own rows only —
-// a fork inherits the transcript, not the bill (D37). It arrives on the `usage`
-// frame and on the branch in the session payload, so opening a conversation
-// shows it before the next step lands. Absent means nothing today could be
-// priced, which is the local-model case and not a zero.
-//
-// Where there *is* a caption, the turn's `in · out · total` reading and what
-// the figure includes are one hover away in `usageTitle`.
+// `~` means part of it was computed from the operator's declared rates rather
+// than billed by the provider — the distinction the `estimated` flag exists to
+// carry. `+` means a floor: some of today's steps could not be priced, and a
+// floor printed as a total is exactly the claim D37 refuses to make. Nothing
+// priced is no figure at all rather than `$0.00`, because "free" and "not
+// priced" are different claims and the zero is the one that gets believed.
 function costLine(cost) {
   if (!cost || typeof cost.usd !== "number") return "";
   if (!isFinite(cost.usd) || cost.usd <= 0) return "";
@@ -8201,47 +8281,6 @@ function costLine(cost) {
   // printed as a total is exactly the claim D37 refuses to make.
   const floor = cost.unpriced > 0 ? "+" : "";
   return `${cost.estimated ? "~" : ""}$${shown}${floor}`;
-}
-
-// What the caption means, on hover. The scope is the fact the number cannot
-// carry itself, so it is said in words: today, this branch, UTC — and what the
-// two marks above mean when they are there.
-function spendTitle(cost) {
-  if (!cost || typeof cost.usd !== "number") return "";
-  const parts = [
-    cost.estimated
-      ? "this branch today, 00:00 UTC, estimated from declared rates"
-      : "this branch today, 00:00 UTC, as charged by the provider",
-  ];
-  if (cost.unpriced > 0) {
-    parts.push(
-      `${cost.unpriced} ${cost.unpriced === 1 ? "step" : "steps"} could not be priced`,
-    );
-  }
-  return parts.join(" · ");
-}
-
-// The exact counts, on hover and for a screen reader. The caption carries the
-// spend, so these are the figures it is *not* showing rather than a sentence
-// repeated — and they stay one property read away rather than deleted. Set on
-// the caption, so on a local model, where there is no caption, there is nothing
-// to hover; the bar's own title is the reading there.
-function usageTitle(usage, cost) {
-  const parts = [];
-  if (usage) {
-    if (usage.prompt_tokens != null) parts.push(`${usage.prompt_tokens.toLocaleString()} in`);
-    if (usage.completion_tokens != null) parts.push(`${usage.completion_tokens.toLocaleString()} out`);
-    if (usage.total_tokens != null) parts.push(`${usage.total_tokens.toLocaleString()} total`);
-  }
-  const turn = parts.length ? `this turn: ${parts.join(" · ")} tokens` : "";
-  return [turn, spendTitle(cost)].filter(Boolean).join(" · ");
-}
-
-// The one writer of the status line's token text, so the value cleared on a new
-// session cannot leave a stale title behind.
-function clearUsage() {
-  $("usage").textContent = "";
-  $("usage").title = "";
 }
 
 // Markdown, as much of it as a chat window needs.
@@ -10113,6 +10152,7 @@ const CARDS = [
   ["branch-menu", ["branch-chip"]],
   ["machine-menu", ["machine-chip"]],
   ["tools-menu", ["tools-chip"]],
+  ["context-menu", ["context-chip"]],
   // The rail's own popover. It is inside the panel it orders rather than
   // parented to `body` like the row menu, so it scrolls with nothing and needs
   // no rect arithmetic — but it is still a card a control opens, so it belongs
@@ -10516,6 +10556,17 @@ $("approval-chip").onclick = () => {
 // the levels for the new model and hides the chip when it declares none.
 $("reasoning-chip").onclick = () => {
   $("reasoning-menu").classList.toggle("hidden");
+};
+
+// The context panel, opened from the gauge. Repainted on open because it is a
+// reading of the last model call and the branch's day, and the frame in hand is
+// the only copy of either; while it is open, `paintUsage` repaints it on every
+// frame so the panel and the gauge cannot disagree.
+$("context-chip").onclick = () => {
+  const menu = $("context-menu");
+  const opening = menu.classList.contains("hidden");
+  if (opening) renderContextMenu(currentView);
+  menu.classList.toggle("hidden");
 };
 
 // Which branch the next message runs in. The menu is rebuilt on open because a

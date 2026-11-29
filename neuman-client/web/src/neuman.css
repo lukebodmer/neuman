@@ -1740,22 +1740,6 @@
      as the chips at the other end and should breathe by the same amount. */
   #status-end { margin-left: auto; display: flex; align-items: center;
     gap: 10px; }
-  /* The numbers, stacked: the turn's tokens over the context bar they are about.
-     A column rather than a row because the count is the bar's caption, not a
-     second gauge beside it — side by side the two read as equal readings, and
-     three dim characters competed with the chips for the same glance.
-
-     `center`, not `flex-end`, is what puts the caption over the gauge it
-     captions: the block is as wide as its widest child, which is the 80px bar,
-     so centring the text in the block centres it on the bar. Right-aligned, a
-     42px caption lined up with the bar's right end and read as a label hanging
-     off its corner. The consequence, for the day a caption is wider than the
-     bar, is that the pair widens to the text and the bar shifts half the excess
-     — a caption that cannot fit is a bigger problem than a gauge two pixels
-     from where it was. */
-  #status-numbers { display: flex; flex-direction: column;
-    align-items: center; gap: 2px; }
-
   /* The model control, in the two shapes `applyAdmin` swaps: an operator's chip
      that opens the models card, and everyone else's plain dropdown. The chip is
      borderless at rest like the approval and reasoning chips beside it — the
@@ -1930,7 +1914,8 @@
      clamped to nothing is worse than one that overflows: on a window too short
      to hold the composer and a chooser both, the panel should still open and
      scroll a few rows rather than vanish and make its chip look broken. */
-  #cwd-menu, #attach-menu, #approval-menu, #reasoning-menu, #branch-menu, #tools-menu, #models {
+  #cwd-menu, #attach-menu, #approval-menu, #reasoning-menu, #branch-menu, #tools-menu,
+  #context-menu, #models {
     --headroom-cap: max(120px, var(--headroom, 100vh) - 64px);
   }
 
@@ -1963,8 +1948,6 @@
     background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
     box-shadow: 0 6px 24px rgb(var(--shadow) / 0.35); padding: 10px 12px; z-index: 20;
   }
-  #reasoning-menu .hint { margin: 8px 0 0; color: var(--dim); font-size: 12px;
-    font-family: ui-sans-serif, system-ui, sans-serif; }
   /* One button per declared level, each carrying its own place on the meter.
      The one in force is marked by border and colour rather than a fill, which
      reads as "press me" — the same rule the approval picker follows. The bars
@@ -1976,6 +1959,42 @@
     padding: 6px 11px; font-size: 12px; }
   #reasoning-choices button[aria-pressed="true"] { border-color: var(--accent);
     color: var(--accent); }
+
+  /* The context panel: what the gauge is measuring. Right-anchored like the
+     tools menu, because its chip sits at the same end of the line and a
+     left-anchored panel would hang off the composer's edge on a narrow window. */
+  #context-menu {
+    position: absolute; bottom: 100%; right: 0; margin-bottom: 8px;
+    width: min(320px, calc(100vw - 32px));
+    max-height: var(--headroom-cap); overflow-y: auto;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
+    box-shadow: 0 6px 24px rgb(var(--shadow) / 0.35); padding: 10px 12px; z-index: 20;
+  }
+  /* Two questions, one card: how much room the context has left, and what today
+     has cost. The rule between them is what keeps seven rows from reading as
+     one list. */
+  #context-menu .context-head { margin-top: 10px; padding-top: 10px;
+    border-top: 1px solid var(--line); }
+  /* Label left, figure right, monospace so the decimal points line up down the
+     column. The two-column shape `#trust` uses, for the same reason: these are
+     facts about one thing, not prose. */
+  .context-facts { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+    gap: 3px 12px; margin: 6px 4px 0; font-size: 12px; }
+  .context-facts dt { color: var(--dim); }
+  /* One line per row, and the backstop is an ellipsis rather than a wrap: a
+     figure is read as a figure, and a value that splits across two lines stops
+     being one. The values that reach here are short by construction. */
+  .context-facts dd { margin: 0; text-align: right; color: var(--text);
+    font-family: ui-monospace, monospace; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; }
+  /* The day's figure is the point of the second section, so it is a figure
+     rather than a count badge: a `~$0.0142+` in a 9.5px pill reads as a tally
+     of something, and the two marks are what say how much to trust it. */
+  #context-today { margin-left: auto; color: var(--text);
+    font: 12px ui-monospace, monospace; }
+  #context-menu .hint { margin: 8px 4px 0; color: var(--dim); font-size: 12px;
+    font-family: ui-sans-serif, system-ui, sans-serif; }
+  #context-menu .hint:empty { display: none; }
 
   /* The tool chooser. Right-anchored, unlike the approval and reasoning menus:
      its chip sits at the far end of the status line next to the context bar, and
@@ -2031,29 +2050,35 @@
   .tool-row.ungranted .tool-name { color: var(--dim);
     text-decoration: line-through; text-decoration-color: var(--line); }
 
-  /* How full the context is, under the session's spend (see `usageLine`).
-     Deliberately small and quiet: this is a gauge to notice out of the corner
-     of an eye, not a readout. The colour is the whole signal — the exact
-     numbers live in the title attribute, because anyone who wants them is
-     already hovering. */
-  /* The spend is a size down from the line's 11px, so the pair reads as one
-     reading with a big half and a small half rather than as two controls. */
-  #usage { font-size: 10px; line-height: 1.2; white-space: nowrap; }
-  /* Nothing to say costs no row. Without this the column's gap is still paid by
-     an empty span, and the bar sits two pixels lower than it should. This is
-     the ordinary state for a local model, which has no price to show — the bar
-     then stands alone rather than under a blank. */
-  #usage:empty { display: none; }
-  #context-bar { display: inline-block; width: 80px; height: 5px;
-    background: var(--line); border-radius: 3px; overflow: hidden;
-    flex: none; cursor: help; }
+  /* How full the context is (see `contextReading`). Deliberately small and
+     quiet: this is a gauge to notice out of the corner of an eye, not a
+     readout. The colour is the whole signal on the line — the figures are in
+     the panel it opens, a press away, because there are now too many of them
+     to sit above a bar this size (D37).
+
+     64px rather than 80: with nothing stacked above it the gauge reads as a
+     mark on the row rather than as a panel's caption, and the chips beside it
+     are what the line is for. */
+  #context-chip {
+    display: inline-flex; align-items: center;
+    border: 1px solid transparent; background: none; color: inherit;
+    padding: 5px 7px; border-radius: 999px; cursor: pointer;
+  }
+  /* The same rest-and-hover shape as approval, reasoning and tools: no border
+     until it is pressed or hovered, so at rest the row is marks rather than
+     boxes. The padding is the hit area — a 5px bar is not a target — and it is
+     what the pill is drawn around. */
+  #context-chip:hover, #context-chip[aria-expanded="true"] {
+    border-color: var(--line); background: var(--hover); }
+  #context-bar { display: block; width: 64px; height: 5px;
+    background: var(--line); border-radius: 3px; overflow: hidden; flex: none; }
   #context-fill { display: block; height: 100%; width: 0;
     background: var(--dim); border-radius: 3px;
     /* Eased, so a jump from a quarter to most-of-the-way reads as movement
        rather than as a different bar having appeared. */
     transition: width 200ms ease-out, background-color 200ms ease-out; }
   /* Two thresholds rather than a gradient: "fine", "getting full" and "about to
-     fail" are the three states worth distinguishing, and a continuous ramp
+     summarize" are the three states worth distinguishing, and a continuous ramp
      makes none of them legible. */
   #context-bar.warn #context-fill { background: var(--warn); }
   #context-bar.bad  #context-fill { background: var(--bad); }

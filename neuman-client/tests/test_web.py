@@ -1422,18 +1422,19 @@ def test_token_counts_are_not_in_the_transcript():
     Usage arrived as a `note` after every turn, so the log filled with lines that are
     only ever their latest value — and each one pushed the actual exchange further up,
     which made the scroll problem worse. It belongs in a status line below the
-    composer.
+    composer, and it is a reading rather than text: the gauge, and the panel a press
+    opens. Nothing prints a token count as a line of the transcript or of the status
+    line.
     """
 
     src = WEB
     script = (src / "neuman.js").read_text()
     markup = (src / "index.html").read_text()
 
-    assert 'id="usage"' in markup, "no status element for token counts"
     assert "note(usageLine" not in script, (
         "usage is still written into the transcript as a note"
     )
-    assert '$("usage").textContent = costLine' in script
+    assert 'id="usage"' not in markup, "a token count is back as status-line text"
 
 
 def test_the_transcript_does_not_shrink_to_fit_the_window():
@@ -3619,70 +3620,83 @@ def test_the_reasoning_preference_governs_unfolding_not_recording():
     )
 
 
-def test_the_caption_above_the_bar_is_the_branchs_day_and_nothing_else():
-    """A model with no price gets no caption, and the figure says what it covers.
+def test_the_gauge_opens_the_reading_instead_of_carrying_a_caption():
+    """The spend moved off the line and into the panel the gauge opens.
 
-    The status line is a footnote to the message box, and the caption over the
-    bar is the one figure the gauge cannot show: the spend. `92k in · 92k out ·
-    184k total tokens` put three labelled values above an 80px gauge and pushed
-    the spend off the end of the line, and `↓2.4k` answered a question nobody
-    asked for the same reason.
-
-    What the number *means* is the part that has to survive: it is this branch's
-    own spend since 00:00 UTC, summed by the server from the price each step
-    recorded — not a per-turn delta, not the session, and not a figure that dies
-    with the turn that produced it. So the client paints it from the branch
-    payload as well as from a live frame, and the two marks it can carry say what
-    they mean: `~` for a figure computed from declared rates, `+` for a floor
-    because some of today's steps could not be priced (D37).
+    The caption over the bar was one figure with a scope it could not state: a
+    10px `$0.0142` above a 64px gauge cannot say "this branch, today, UTC"
+    (D37). The gauge is now a control like the chips beside it, and the panel
+    behind it carries the prices and the token figures together — the window,
+    the compaction point, what is left of it, and what today has cost for this
+    branch and for the session.
     """
 
-    script = (WEB / "neuman.js").read_text()
+    src = WEB
+    script = (src / "neuman.js").read_text()
+    markup = (src / "index.html").read_text()
     code = re.sub(r"//.*", "", script)
 
-    line = re.search(r"function costLine\(cost\)\s*\{(.*?)\n\}", code, re.S)
-    assert line, "costLine is gone; this test would pass vacuously"
-    body = line.group(1)
-    assert "cost.usd" in body, "the caption is not the spend"
-    assert "toFixed(4)" in body and "toFixed(2)" in body, "a sub-cent total rounds to free"
-    assert "cost.unpriced" in body and '"+"' in body, "a floor is printed as a total"
-    assert "cost.estimated" in body and "~" in body, "an estimate is not marked"
-    assert "↑" not in body and "↓" not in body, "a token count is back over the gauge"
-    assert "total" not in body, "the redundant total is back on the status line"
+    # No caption element, and no paint path for one.
+    assert 'id="usage"' not in markup, "the caption is still in the markup"
+    assert "clearUsage" not in code and "usageTitle" not in code, (
+        "the caption's paint path outlived the caption"
+    )
     assert "compactTokens" not in code, (
         "the arrow helper outlived its only caller; dead code is not a reading"
     )
 
-    # The exact counts are not deleted — they are on the caption's title, where
-    # `usageTitle` has always put them, now beside what the spend covers.
-    title = re.search(r"function usageTitle\(usage, cost\)\s*\{(.*?)\n\}", code, re.S)
-    assert title, "usageTitle is gone; the numbers were deleted rather than moved"
-    assert "toLocaleString" in title.group(1), "the title is not the exact count"
-    assert "spendTitle" in title.group(1), "the caption's title does not say what it is"
-
-    # Opened from history, with no live frame yet: the figure still has to be
-    # there, because it is the branch's day and not something the socket saw.
-    paint = re.search(r"function paintUsage\(view\)\s*\{(.*?)\n\}", code, re.S)
-    assert paint, "paintUsage is gone"
-    assert "view.costToday" in paint.group(1), (
-        "the spend is not painted when a conversation is opened"
+    # The gauge is a button, in the one list that dismisses the cards and keeps
+    # `aria-expanded` in step: a control, not a reading with a title attribute.
+    assert re.search(r'<button id="context-chip"[^>]*aria-haspopup="dialog"', markup), (
+        "the gauge is not a control"
+    )
+    assert '["context-menu", ["context-chip"]]' in script, (
+        "the panel is not in the list that dismisses and labels the cards"
     )
 
-    # A frame carries the whole day, so one without a figure means there is
-    # nothing priced today — not that yesterday's total may stay on screen.
-    frame = re.search(r'case "usage":(.*?)break;', code, re.S)
-    assert frame, "the usage frame handler is gone"
-    assert "frame.cost_today ?? null" in frame.group(1), (
-        "a frame without a price leaves an older day's figure on screen"
+    # A `usage` frame is only spoken while a turn runs, so a view opened from
+    # history seeds the same frame from the branch payload — otherwise the gauge
+    # (and with it the spend) is absent until the next message.
+    assert "branch.last_usage" in script, (
+        "a conversation opened from history has no reading to draw"
     )
 
-    # Clearing the line on a new session has to clear the title with it, or the
-    # exact figures of the last session sit on an empty status line.
-    clear = re.search(r"function clearUsage\(\)\s*\{(.*?)\n\}", code, re.S)
-    assert clear, "clearUsage is gone; the text and title can drift apart"
-    assert '"usage"' in clear.group(1) and ".title" in clear.group(1), (
-        "clearUsage leaves the title behind"
+    # One reading, two renderers: the fill and the panel must compute the same
+    # numbers, or the gauge says 41% while the panel says something else.
+    reading = re.search(
+        r"function contextReading\(usage, capacity, compactsAbove\)\s*\{(.*?)\n\}",
+        code,
+        re.S,
     )
+    assert reading, "contextReading is gone"
+    assert "summarizes ? compactsAbove : capacity" in reading.group(1), (
+        "the reading does not measure against the compaction point"
+    )
+    assert "if (!ceiling || ceiling <= 0 || used == null) return null;" in reading.group(1), (
+        "the gauge draws without a denominator"
+    )
+    gauge = re.search(r"function showContext\(.*?\)\s*\{(.*?)\n\}", code, re.S)
+    assert gauge and "contextReading(" in gauge.group(1), "the gauge does not use the reading"
+    panel = re.search(r"function renderContextMenu\(view\)\s*\{(.*?)\n\}", code, re.S)
+    assert panel, "the panel renderer is gone"
+    body = panel.group(1)
+    assert "contextReading(" in body, "the panel computes its numbers separately"
+
+    # What the panel has to show: the figures the gauge cannot, and both prices.
+    for fragment in ("until summarizing", "in context", "model window", "last model call"):
+        assert fragment in body, f"the panel does not show {fragment!r}"
+    assert "costLine(cost)" in body, "the panel does not show the branch's day"
+    assert "whole session" in body, "the panel does not show the session's day"
+
+    line = re.search(r"function costLine\(cost\)\s*\{(.*?)\n\}", code, re.S)
+    assert line, "costLine is gone; this test would pass vacuously"
+    figures = line.group(1)
+    assert "cost.usd" in figures, "the figure is not the spend"
+    assert "toFixed(4)" in figures and "toFixed(2)" in figures, (
+        "a sub-cent total rounds to free"
+    )
+    assert "cost.unpriced" in figures and '"+"' in figures, "a floor is printed as a total"
+    assert "cost.estimated" in figures and "~" in figures, "an estimate is not marked"
 
 
 def test_the_context_bar_reads_the_field_the_server_sends():
@@ -3704,8 +3718,12 @@ def test_the_context_bar_reads_the_field_the_server_sends():
     styles = (src / "neuman.css").read_text()
 
     # The client must take the capacity from the frame, not from a constant.
-    assert "showContext(frame.usage, frame.context_tokens, frame.compacts_above)" in script, (
-        "the usage handler does not pass the window and the compaction point to the bar"
+    assert "showContext(" in script, "the usage handler no longer paints the gauge"
+    assert "frame && frame.context_tokens" in script, (
+        "the usage handler does not pass the window to the gauge"
+    )
+    assert "frame && frame.compacts_above" in script, (
+        "the usage handler does not pass the compaction point to the gauge"
     )
 
     # The bar and its fill exist, and the fill is what gets sized.
@@ -3718,7 +3736,7 @@ def test_the_context_bar_reads_the_field_the_server_sends():
     # reserves the reply ceiling, a margin and the compaction reserve before the
     # conversation gets any, so a bar against it sat a little under half full at
     # the moment history was summarized (N119, N120).
-    assert "compactsAbove && compactsAbove > 0 ? compactsAbove : capacity" in script, (
+    assert "summarizes ? compactsAbove : capacity" in script, (
         "the bar does not measure against the compaction point"
     )
     assert "used / ceiling" in script
@@ -3746,7 +3764,7 @@ def test_the_context_bar_hides_without_a_window():
     # function would still be present with the guard deleted. It tests
     # `ceiling`, which is the compaction point where one is known and the
     # window otherwise — so a model with neither still draws nothing.
-    assert "if (!ceiling || ceiling <= 0 || used == null) {" in script, (
+    assert "if (!ceiling || ceiling <= 0 || used == null) return null;" in script, (
         "the bar does not refuse to draw without a denominator"
     )
 

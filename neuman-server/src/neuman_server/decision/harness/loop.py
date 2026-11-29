@@ -1246,6 +1246,15 @@ class Harness:
                 cached_input_cost_per_m=target.cached_input_cost_per_m,
                 output_cost_per_m=target.output_cost_per_m,
             )
+            # The window, and the point compaction fires, are facts of the step
+            # as much as the counts are — so they are recorded with it, not only
+            # sent on the frame. A conversation opened later draws its gauge from
+            # the last of these rows; without them it would have no denominator
+            # until its next model call (D37).
+            context_tokens = target.context_tokens if target.context_tokens > 0 else None
+            compacts_above = self._compaction_budget(target)
+            if compacts_above is not None and compacts_above <= 0:
+                compacts_above = None
             await self._log(
                 branch_id,
                 "response_final",
@@ -1258,6 +1267,8 @@ class Harness:
                     # unpriced, not free of cost to someone.
                     "cost_usd": step_cost.usd,
                     "cost_estimated": step_cost.estimated,
+                    "context_tokens": context_tokens,
+                    "compacts_above": compacts_above,
                 },
             )
             # The window goes out beside the counts, because a token total with
@@ -1265,8 +1276,8 @@ class Harness:
             # and fatal on another. Omitted when unrecorded, so the client draws
             # no capacity bar rather than one against a guessed ceiling.
             usage_frame: dict[str, Any] = {"type": "usage", "usage": outcome.usage}
-            if target.context_tokens > 0:
-                usage_frame["context_tokens"] = target.context_tokens
+            if context_tokens is not None:
+                usage_frame["context_tokens"] = context_tokens
                 # What a capacity bar should measure against. The window reserves
                 # the reply ceiling, a margin and the compaction reserve before
                 # the conversation gets any, so on a 65,536-token model
@@ -1275,8 +1286,7 @@ class Harness:
                 # which is the one number a user cannot act on. The window is
                 # still sent beside it: it is the fact models are compared on,
                 # and it belongs in the detail rather than in the gauge.
-                compacts_above = self._compaction_budget(target)
-                if compacts_above is not None and compacts_above > 0:
+                if compacts_above is not None:
                     usage_frame["compacts_above"] = compacts_above
 
             # This turn's own total, for the caller that records one per turn

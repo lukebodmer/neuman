@@ -979,6 +979,44 @@ def test_a_branch_carries_what_it_spent_today_and_a_fork_starts_at_zero(surface,
     assert "cost_today" not in reopened["branch"], reopened["branch"]
 
 
+def test_a_branch_carries_its_last_reading_so_the_gauge_is_there_on_open(surface, client):
+    """A `usage` frame is only spoken while a turn runs (D37).
+
+    Opening a conversation would otherwise show no gauge until the next message
+    — and the spend now lives behind that gauge, so a conversation's cost would
+    be unreachable on open. The row that recorded the last call carries the
+    same facts the frame did: the counts, the window and the compaction point.
+    """
+
+    authenticate(surface, client, "alice")
+    row = surface.agent_sessions.seed(account_id="acct-alice")
+    asyncio.run(
+        surface.events.append(
+            branch_id=row.branch_id,
+            kind="response_final",
+            payload={
+                "message": {"role": "assistant", "content": "done"},
+                "usage": {"prompt_tokens": 1200, "completion_tokens": 30},
+                "cost_usd": 0.01,
+                "cost_estimated": False,
+                "context_tokens": 32768,
+                "compacts_above": 15000,
+            },
+        )
+    )
+
+    opened = client.get(f"/api/sessions/{row.id}").json()
+    assert opened["branch"]["last_usage"] == {
+        "usage": {"prompt_tokens": 1200, "completion_tokens": 30},
+        "context_tokens": 32768,
+        "compacts_above": 15000,
+    }
+
+    # A conversation that has not had a call yet has nothing to draw.
+    blank = surface.agent_sessions.seed(account_id="acct-alice")
+    assert "last_usage" not in client.get(f"/api/sessions/{blank.id}").json()["branch"]
+
+
 def test_the_projection_keeps_tool_calls_paired_with_their_results():
     """The pairing the transcript renders, asserted on the projection directly.
 

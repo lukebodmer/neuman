@@ -894,10 +894,11 @@
       <button id="cwd-current" title="Change the working directory" aria-expanded="false">no working directory</button>
     </span>
 
-    <!-- The far end of the line: the last turn's numbers, then the chip that
-         narrows the tool set. The gauge sits inside the last mark on the line
-         rather than at its edge, because the chip is the control and the gauge
-         is a reading.
+    <!-- The far end of the line: the context gauge, then the chip that narrows
+         the tool set. The gauge is a control like the chips beside it — a press
+         opens the reading it stands for — because the numbers behind it (the
+         window, the compaction point, the branch's spend today) no longer fit
+         above a 64px bar as a caption (D37).
 
          One group, because the auto margin that pushes this end as far right as
          it goes has to belong to something that is always present. The chip is
@@ -906,20 +907,12 @@
          unpinned for that whole account, and the footer would end in empty space.
          Held here, the group is pinned whatever the chip is doing. -->
     <span id="status-end">
-      <!-- The spend and the gauge, stacked: what this branch has spent today,
-           over the bar that says how close the context is to being summarized.
-
-           The count used to sit to the *right* of the bar, at the same size as
-           the chips beside it — so the three quietest characters on the line
-           read as another control rather than as the gauge's caption. Above it
-           and a size down, the pairing is unmistakable: the figure is what the
-           branch has spent, and the bar is how full its context is. -->
-      <span id="status-numbers">
-        <span id="usage"></span>
-        <span id="context-bar" class="hidden" title="">
+      <button id="context-chip" class="hidden" aria-haspopup="dialog"
+              aria-expanded="false" title="How full the context is">
+        <span id="context-bar">
           <span id="context-fill"></span>
         </span>
-      </span>
+      </button>
 
       <!-- Which tools this conversation may use. The one per-turn scope choice
            that is subtractive, so it sits beside the context bar it protects:
@@ -950,25 +943,56 @@
       <span class="fork-menu-count" id="machine-count"></span>
     </div>
     <div id="machine-choices"></div>
-    <p class="hint">A conversation runs on one computer at a time. Moving a branch that has already run tools continues it on a new branch, so the earlier paths still mean what they meant.</p>
+  </div>
+
+  <!-- What the gauge is measuring, in figures rather than in a hover. It opens
+       from the gauge itself: the fill is the one reading a status line can
+       carry, and everything that makes it mean something — the window, the
+       point compaction fires, what the branch and the session have spent today
+       — is a press away. Two sections because they are two questions: how much
+       room is left, and what today has cost (D37). -->
+  <div id="context-menu" class="hidden" role="dialog" aria-label="Context">
+    <div class="fork-menu-head">
+      <span class="fork-menu-title">Context</span>
+      <span class="fork-menu-count" id="context-percent"></span>
+    </div>
+    <dl id="context-facts" class="context-facts"></dl>
+    <div class="fork-menu-head context-head">
+      <span class="fork-menu-title">Today</span>
+      <span id="context-today"></span>
+    </div>
+    <dl id="context-costs" class="context-facts"></dl>
+    <p class="hint" id="context-note"></p>
   </div>
 
   <!-- The three modes, opened from the chip. Rendered by `renderApproval`, the
        same function that drew the settings row — one renderer, so the mode in
-       force and the ceiling cannot be stated two ways. -->
-  <div id="approval-menu" class="hidden" role="menu" aria-label="Approval mode">
+       force and the ceiling cannot be stated two ways.
+
+       Titled like the machine and branch menus rather than explained: the three
+       rows are the modes and the dot beside each is its state, so a sentence
+       summarising the mode in force restated what the pressed row already says.
+       The ceiling stays, because that one is not on screen anywhere else — a
+       disabled row without it reads as a missing option. -->
+  <div id="approval-menu" class="hidden" role="menu" aria-label="Approval Level">
+    <div class="fork-menu-head">
+      <span class="fork-menu-title">Approval Level</span>
+    </div>
     <div id="approval-choices"></div>
-    <p class="hint" id="approval-current"></p>
     <p class="hint" id="approval-ceiling"></p>
   </div>
 
   <!-- The reasoning levels the current model declares, one button each. A menu
        rather than a segmented row on the status line: the levels change per
        model, and a row that grows and shrinks with the model is the layout
-       shift the status line was built to avoid. -->
-  <div id="reasoning-menu" class="hidden" role="menu" aria-label="Reasoning level">
+       shift the status line was built to avoid. Titled like the menus beside
+       it; the meter on every row already says what the list is a ramp of, so
+       the sentence explaining it was a caption the rows had outgrown. -->
+  <div id="reasoning-menu" class="hidden" role="menu" aria-label="Reasoning Level">
+    <div class="fork-menu-head">
+      <span class="fork-menu-title">Reasoning Level</span>
+    </div>
     <div id="reasoning-choices"></div>
-    <p class="hint">How hard the model thinks on the next message.</p>
   </div>
 
   <!-- The tools this conversation may use, one checkbox each.

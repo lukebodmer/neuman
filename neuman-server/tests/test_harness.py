@@ -2327,6 +2327,51 @@ async def test_the_usage_frame_carries_the_window():
     assert usage[0]["context_tokens"] == 32768
 
 
+async def test_the_recorded_step_carries_the_numbers_the_gauge_needs():
+    """The gauge has to be drawable on open, from the row and not only a frame.
+
+    A `usage` frame is only spoken while a turn runs, so a conversation opened
+    afterwards would have no denominator until its next model call — and the
+    spend that used to be a caption now lives behind that gauge (D37). The row
+    records what the frame says: the counts, the window and the compaction
+    point.
+    """
+
+    emitted: list[dict] = []
+    events = FakeEvents()
+
+    async def emit(frame):
+        emitted.append(frame)
+
+    async def resolve(_name):
+        return ModelTarget(name="local", provider_model="m", context_tokens=32768)
+
+    harness = _harness(
+        gateway=FakeGateway(
+            [
+                [
+                    Chunk("content", {"text": "ok"}),
+                    Chunk("usage", {"prompt_tokens": 1200}),
+                ]
+            ]
+        ),
+        resolve_model=resolve,
+        event_repository=events,
+        emit=emit,
+    )
+
+    await harness.run_turn(
+        branch_id="s1", actor=ACTOR, message="hi", model="local", inbox=Inbox("s1")
+    )
+
+    frame = next(f for f in emitted if f["type"] == "usage")
+    row = next(event for event in events.rows["s1"] if event.kind == "response_final")
+    assert frame["context_tokens"] == 32768
+    assert frame.get("compacts_above"), "the fixture no longer exercises the point"
+    assert row.payload["context_tokens"] == frame["context_tokens"]
+    assert row.payload["compacts_above"] == frame["compacts_above"]
+
+
 async def test_the_usage_frame_omits_an_unrecorded_window():
     """Absent rather than zero, so the client has nothing to draw against."""
 
