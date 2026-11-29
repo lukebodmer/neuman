@@ -1499,9 +1499,9 @@ branch whose turn ended there) and the branches that continue from it, with the
 current branch and the path through it marked. The footer branch chip's menu is
 the whole session's tree, drawn with the same dots and rails. A child forked at
 a branch's first prompt is drawn as a sibling at the branch's own origin, because
-the two share every word above it. The footer branch menu's hint names the files
-and messages that already happened; the UI does not call a fork a rewind. The branch the rail
-opens is the one with the newest activity; there is no branch pointer to go stale
+the two share every word above it. The UI does not call a fork a rewind: the new
+branch's transcript carries everything above the fork. The branch the rail opens
+is the one with the newest activity; there is no branch pointer to go stale
 (D83).
 
 The rail still lists **sessions**, because that is the thing a person means by

@@ -2204,10 +2204,10 @@ Final until explicitly reversed here, with a new entry.
   The source branch is never rewritten, and the reader does not have to retype
   the message in the composer: the text being corrected is the text being sent.
   The node marks the boundary; the local menu shows the parent and the branches.
-  The footer branch menu's hint names the files and messages that already
-  happened; the UI does not call a fork a rewind. The client's only fork-creation
-  gesture is editing a prompt; the API's `after` and omitted-at-seq forms remain
-  for other callers.
+  The UI does not call a fork a rewind: the new branch's transcript carries
+  everything above the fork, and the tree draws it under the branch it left. The
+  client's only fork-creation gesture is editing a prompt; the API's `after` and
+  omitted-at-seq forms remain for other callers.
 
   **The boundary is a completed turn.** `turn_complete` is written on every
   exit path, after the last tool result and the reply, so a boundary that
@@ -2249,8 +2249,9 @@ Final until explicitly reversed here, with a new entry.
 
   **A fork does not roll back effects.** It branches the conversation; the
   files, messages and approvals before the fork already happened. The UI does
-  not call it a rewind; the footer branch menu's hint names the files and
-  messages that already happened.
+  not call it a rewind: what came before is still in the transcript, and the
+  tree shows where the branch left from. The cost: nothing in the menu states
+  that in words, so a person who has never forked has to read it off the tree.
 
 - **D84 — The roster's search is fuzzy, where the session filter's is not.** D52
   declined `fzf`-style matching because a scattered subsequence cannot use an

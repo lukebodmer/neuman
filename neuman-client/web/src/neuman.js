@@ -4453,12 +4453,13 @@ function renderMachineMenu() {
   $("machine-count").textContent = choices.length
     ? `${choices.length} ${choices.length === 1 ? "machine" : "machines"}`
     : "";
+  // The sentence under the list belongs to an open branch, where choosing a
+  // machine can fork it and the earlier paths keep their meaning. A draft has
+  // none: the chip already says where the conversation will start, and saying
+  // it again only crowds the list. `hidden` rather than empty text, so the
+  // paragraph's margin leaves no gap.
   const hint = $("machine-menu").querySelector(".hint");
-  if (hint) {
-    hint.textContent = currentView
-      ? "A conversation runs on one computer at a time. Moving a branch that has already run tools continues it on a new branch, so the earlier paths still mean what they meant."
-      : "A new conversation starts on the computer chosen here, and runs its tools there. Changing it later continues on a new branch.";
-  }
+  if (hint) hint.classList.toggle("hidden", !currentView);
   if (!choices.length) {
     box.append(el("p", "hint", "No computer is available to this account yet."));
     return;
