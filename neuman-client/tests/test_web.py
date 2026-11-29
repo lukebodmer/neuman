@@ -243,8 +243,7 @@ def test_every_card_a_button_opens_says_whether_it_is_open():
     match = re.search(r"const CARDS = \[(.*?)\];", script, re.S)
     assert match, "CARDS is gone; this test would pass vacuously"
     # Each entry is [panel, [opener, ...]]. A card may have more than one control
-    # that opens it — the working directory is stated on the status line and
-    # changed from the folder button — and every one of them is a disclosure.
+    # that opens it, and every one of them is a disclosure.
     cards = [
         (panel, re.findall(r'"([\w-]+)"', openers))
         for panel, openers in re.findall(
@@ -284,14 +283,14 @@ def test_every_card_a_button_opens_says_whether_it_is_open():
             )
 
 
-def test_the_working_directory_path_is_the_same_control_as_the_folder_button():
-    """The path on the status line opens the chooser, like the folder button.
+def test_the_working_directory_chip_is_the_only_control_that_opens_the_chooser():
+    """The status chip opens the chooser; the composer has no folder button.
 
-    The working directory is stated on the status line and changed from the
-    composer's folder button. Two controls that mean the same thing have to share
-    one handler and be one entry in `CARDS`: separate handlers drift apart, and an
-    opener missing from `CARDS` is hidden by click-away on the way down and
-    reopened by its own handler on the way up, so it can never close the menu.
+    The chip is always on the line, so it is a disclosure in every state: with a
+    directory it states the path, with none it is the folder icon. One opener
+    means one handler and one entry in `CARDS`; an opener missing from `CARDS` is
+    hidden by click-away on the way down and reopened by its own handler on the
+    way up, so it can never close the menu.
     """
 
     src = WEB
@@ -299,23 +298,91 @@ def test_the_working_directory_path_is_the_same_control_as_the_folder_button():
     markup = (src / "index.html").read_text()
 
     tag = re.search(r'<button[^>]*id="cwd-current"[^>]*>', markup, re.S)
-    assert tag, "the working directory path is not a control"
+    assert tag, "the working directory chip is not a control"
     assert "aria-expanded" in tag.group(0), (
-        "the path opens the chooser and never says whether it is open"
+        "the chip opens the chooser and never says whether it is open"
     )
-
-    assert '$("cwd-pick").onclick = toggleWorkingDirMenu' in script
-    assert '$("cwd-current").onclick = toggleWorkingDirMenu' in script, (
-        "the path and the folder button have different handlers, or one has none"
+    assert 'id="cwd-pick"' not in markup, (
+        "the composer still has a folder button; the status chip is the only control"
     )
+    assert '$("cwd-current").onclick = toggleWorkingDirMenu' in script
+    assert "cwd-pick" not in script, "a removed folder button is still wired in the script"
 
     cards = re.search(r"const CARDS = \[(.*?)\];", script, re.S)
     assert cards, "CARDS is gone; this test would pass vacuously"
     cwd = re.search(r'\["cwd-menu", \[([^\]]*)\]\]', cards.group(1))
     assert cwd, "the working directory chooser is not in CARDS"
     assert "cwd-current" in cwd.group(1), (
-        "a press on the path would be treated as a press away and close the menu"
+        "a press on the chip would be treated as a press away and close the menu"
     )
+
+
+def test_the_working_directory_chip_is_a_20_character_abbreviation():
+    """The chip shows at most 20 characters, with long segments cut mid-name.
+
+    The status line is shared with the model, approval, reasoning, machine,
+    branch, context and tools chips; a 40-character path pushed the gauge and the
+    wrench onto a second row. The cap is here rather than in CSS because the
+    browser's ellipsis cuts the tail, which is the part that says where you are.
+    A long folder is cut at the middle so its start and end survive.
+    """
+
+    script = (WEB / "neuman.js").read_text()
+    markup = (WEB / "index.html").read_text()
+
+    assert "const CWD_MAX = 20;" in script
+    assert "const ANCESTOR_MAX = 14;" in script
+    assert "function shortenMiddle(" in script
+    path = re.search(
+        r"function abbreviatePath\(path, max = CWD_MAX\) \{(.*?)\n\}", script, re.S
+    )
+    assert path, "abbreviatePath is gone; this test would pass vacuously"
+    body = path.group(1)
+    assert "shortenMiddle(part, ANCESTOR_MAX)" in body, (
+        "a long ancestor is no longer cut at the middle"
+    )
+    assert "segments.shift()" in body, "the tail-first drop is gone"
+    assert "…/" in body, "the shortened path lost its leading marker"
+    assert 'label.textContent = value ? abbreviatePath(value) : "";' in script, (
+        "the chip still prints the path without the 20-character rule"
+    )
+    assert ">no working directory<" not in markup, (
+        "the empty state still states a default nobody chose"
+    )
+    assert '<span id="cwd-label"></span>' in markup
+    assert 'class="folder"' in markup, "the chip has no folder glyph"
+    # The bar is always present: the icon-only state is the unset state, not a
+    # hidden row.
+    bar = re.search(r'<span id="cwd-bar"[^>]*>', markup)
+    assert bar and "hidden" not in bar.group(0), (
+        "the working-directory chip is hidden when nothing is set"
+    )
+    # The full path is on the title/accessible name, not in the visible label.
+    assert "${value}${where}" in script and "change the working directory" in script
+
+
+def test_the_clear_action_is_the_circled_x_in_the_crumb_row():
+    """Clearing is inside the chooser, behind the press that opened it.
+
+    The menu's footer row cost a line of the panels and was one small act in a
+    row of empty space. The ✕ is at the right of the path it clears, drawn only
+    while the branch has a directory, and only in the directory chooser — the
+    attachment chooser has no working directory to clear.
+    """
+
+    script = (WEB / "neuman.js").read_text()
+    markup = (WEB / "index.html").read_text()
+
+    assert 'id="cwd-clear"' not in markup, "the menu still has a clear footer row"
+    assert "chooser-clear" not in (WEB / "neuman.css").read_text()
+    assert 'el("button", "crumb-clear", "✕")' in script
+    crumbs = re.search(r"function paintCrumbs\(.*?\n\}", script, re.S)
+    assert crumbs, "paintCrumbs is gone; this test would pass vacuously"
+    body = crumbs.group(0)
+    assert 'menuId === "cwd-menu" && currentWorkingDir' in body, (
+        "the ✕ is drawn for the wrong menu or with nothing to clear"
+    )
+    assert "saveWorkingDir(null)" in body, "the ✕ does not take the same path as the old row"
 
 
 def test_a_press_in_a_chooser_opens_and_the_row_button_takes():
@@ -509,7 +576,7 @@ def test_the_card_is_one_height_and_the_chip_belongs_to_one_row():
 
     menu = re.search(r"#cwd-menu, #attach-menu \{(.*?)\n  \}", css, re.S)
     assert menu, "the chooser's box is gone; this test would pass vacuously"
-    assert "height: min(340px, 38vh, var(--headroom-cap));" in menu.group(1), (
+    assert "height: min(340px, var(--headroom-cap));" in menu.group(1), (
         "the card is still sized by its contents, so it will jerk as panels change"
     )
     assert "max-height" not in menu.group(1), (
@@ -551,9 +618,9 @@ def test_a_selection_is_kept_on_screen():
     )
 
 
-def test_both_choosers_wear_the_accent_and_not_the_warning_hue():
+def test_the_choosers_wear_the_accent_and_not_the_warning_hue():
     """Amber on a file picker read as a warning light; it is the composer's own
-    surface, opened from the field it configures.
+    surface, opened from the control it configures.
 
     `--warn` keeps its job where it means "careful, and reversible" — the waiting
     note, the approval's safe dot, the context meter. It just no longer paints the
@@ -565,8 +632,11 @@ def test_both_choosers_wear_the_accent_and_not_the_warning_hue():
     assert "#cwd-menu, #attach-menu { --hue: var(--accent); }" in css, (
         "the chooser still wears the warning hue"
     )
-    assert "#cwd-pick, #attach { --hue: var(--accent); }" in css, (
-        "the composer's two chooser buttons still wear the warning hue"
+    assert "#attach { --hue: var(--accent); }" in css, (
+        "the composer's attach button still wears the warning hue"
+    )
+    assert "#cwd-current.set .folder { color: var(--accent); }" in css, (
+        "the working-directory glyph does not say when a directory is set"
     )
 
 
@@ -879,8 +949,8 @@ def test_the_stylesheets_comments_are_closed_exactly_once():
     assert expected == "/*", "neuman.css ends inside an unclosed comment"
 
 
-def test_upward_panels_are_bounded_by_the_room_above_the_composer():
-    """A card opening upward must be capped by measured headroom, not by `vh`.
+def test_upward_panels_are_placed_and_bounded_by_their_opener():
+    """A card opening upward is placed above its control and capped by measured room.
 
     This guarded two full-height side columns once, then the `vh` caps on the
     cards that replaced them. A fraction of the viewport is the wrong bound and
@@ -888,58 +958,97 @@ def test_upward_panels_are_bounded_by_the_room_above_the_composer():
     window, and in the draft it is centred, so a panel allowed 60vh of a ~50vh
     gap ran off the top with its first rows unreachable.
 
-    So the assertion is on the bound itself. Every panel positioned off
-    `#context`'s top edge has to consult `--headroom-cap`, which the client
-    measures; a new one that reaches for a `vh` number instead is the regression,
-    and it is invisible until someone opens it on the new-session screen.
+    The cards now open from their chips, not from the card's top edge, so the
+    bound is the room above the *opener* and the position is measured from it.
+    A new card that reaches for a `vh` number, or that is left on the CSS
+    fallback because nobody added it to `POPOVERS`, is the regression.
     """
 
     css = (WEB / "neuman.css").read_text()
     script = (WEB / "neuman.js").read_text()
 
-    # The cap is derived from the measurement, and floored so that a window too
+    # The cap is derived from the opener's measured top, with the composer's
+    # room as the fallback before placement, and floored so that a window too
     # short to satisfy it opens a scrollable sliver rather than nothing: a
     # `max-height` cannot go negative, it clamps to zero, and a panel clamped to
     # zero reads as a dead chip.
     cap = re.search(r"--headroom-cap:\s*([^;]+);", css)
     assert cap, "no --headroom-cap; the upward panels have no measured bound"
+    assert "var(--anchor-headroom" in cap.group(1), (
+        "--headroom-cap ignores the opener's measured top"
+    )
     assert "var(--headroom" in cap.group(1), (
-        "--headroom-cap ignores the measurement it exists to carry"
+        "--headroom-cap has no fallback for the frame before a card is placed"
     )
     assert "max(" in cap.group(1), (
         "--headroom-cap has no floor, so a short window collapses the panels"
     )
 
-    # The measurement itself. A `resize` listener would miss the case that
-    # produced N134 — in the draft the card is centred, so the window getting
-    # shorter moves its top edge without changing its own box.
-    assert "--headroom" in script and "ResizeObserver" in script, (
-        "nothing publishes --headroom, so the cap falls back to its default"
+    # The position and the measurement are one function: a card's bottom edge is
+    # its opener's top less the gap, and the cap is the room above that top.
+    place = re.search(r"function placeAbove\(panel, opener, align\) \{(.*?)\n\}", script, re.S)
+    assert place, "placeAbove is gone; nothing measures a card from its opener"
+    body = place.group(1)
+    assert "panel.style.bottom" in body, "the card's bottom is not written from the opener"
+    assert "ctx.bottom - at.top" in body, "the bottom edge does not use the opener's top"
+    assert "--anchor-headroom" in body, "the measured cap is not published on the card"
+    assert "getBoundingClientRect()" in body, "the opener is not measured"
+
+    # Every card that opens from a control is in the mapping. A card missing
+    # from it stays at the CSS fallback (the card's top edge) and looks like the
+    # old surface; the two choosers keep the full measure, the chips take an edge.
+    popovers = re.search(r"const POPOVERS = \[(.*?)\];", script, re.S)
+    assert popovers, "POPOVERS is gone; nothing says which control opens which card"
+    for panel, opener, align in [
+        ("cwd-menu", "cwd-current", "card"),
+        ("attach-menu", "attach", "card"),
+        ("approval-menu", "approval-chip", "left"),
+        ("reasoning-menu", "reasoning-chip", "left"),
+        ("machine-menu", "machine-chip", "left"),
+        ("branch-menu", "branch-chip", "left"),
+        ("models", "gpu-toggle", "left"),
+        ("context-menu", "context-chip", "right"),
+        ("tools-menu", "tools-chip", "right"),
+    ]:
+        assert f'["{panel}", "{opener}", "{align}"]' in popovers.group(1), (
+            f"{panel} does not open above {opener}"
+        )
+
+    # Placement is asked for on every open and on every move. The panel observer
+    # is the one open path; `measureHeadroom` is the move path.
+    observer = re.search(
+        r"const panelObserver = new MutationObserver\(\(\) => \{(.*?)\n\}\);",
+        script,
+        re.S,
     )
-    assert "getBoundingClientRect" in script, (
-        "--headroom is not measured from the composer's actual top edge"
+    assert observer, "the panel observer is gone"
+    assert "placeOpenPopovers()" in observer.group(1), (
+        "a card opens without being placed from its opener"
+    )
+    measure = re.search(r"function measureHeadroom\(\) \{(.*?)\n\}", script, re.S)
+    assert measure, "the measurement is anonymous, so nothing can re-place on a move"
+    assert "placeOpenPopovers()" in measure.group(1), (
+        "an open card is not re-placed when the composer or the window moves"
     )
 
     # A `ResizeObserver` fires on size and not position, so toggling `drafting` —
     # the composer moving from the floor of the window to the middle of it —
-    # changes no box anywhere and leaves `--headroom` at the previous layout's
-    # value. That is the N138 case, and it looks exactly like N134: the tools
-    # panel opens past the top with its first rows unreachable. The two places
-    # that toggle the class ask for the measurement directly.
-    assert "function measureHeadroom(" in script, (
-        "the measurement is anonymous, so nothing can ask for it on a move"
+    # changes no box anywhere and leaves the measurement at the previous layout's
+    # value. That is the N138 case; the two places that toggle the class ask for
+    # the measurement directly.
+    assert "--headroom" in script and "ResizeObserver" in script, (
+        "nothing publishes --headroom, so the cap falls back to its default"
     )
     for fn in ("paintHero", "leaveDraft"):
-        body = re.search(rf"function {fn}\([^)]*\)\s*\{{(.*?)\n\}}", script, re.S)
-        assert body, f"{fn} is gone; this test would pass vacuously"
-        assert "measureHeadroom()" in body.group(1), (
+        fn_body = re.search(rf"function {fn}\([^)]*\)\s*\{{(.*?)\n\}}", script, re.S)
+        assert fn_body, f"{fn} is gone; this test would pass vacuously"
+        assert "measureHeadroom()" in fn_body.group(1), (
             f"{fn} moves the composer without re-measuring the room above it"
         )
 
-    # Every rule that opens off `#context`'s top edge, and the bound each one
-    # applies. `bottom: 100%` is the shared tell: it is what puts a box above the
-    # composer and into the space this cap describes. Comments go first, or a
-    # prose mention of the anchor is read as a selector.
+    # Every rule that opens upward still carries a measured cap. `bottom: 100%`
+    # is the fallback tell; comments go first, or a prose mention of the anchor
+    # is read as a selector.
     bare = re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)
     upward = [
         (selector.strip(), body)

@@ -1996,9 +1996,9 @@ function showChat(account) {
   setRailCollapsed(true);
   $("log").classList.remove("hidden");
   $("context").classList.remove("hidden");
-  // Not `#cwd-bar`: it is a status line that shows only when there is a
-  // directory to state, and `showWorkingDir` owns that. Revealing it here would
-  // put "no working directory" above every fresh composer again.
+  // The working-directory chip is part of the status line and is always present:
+  // `showWorkingDir` owns whether it carries a path or only the folder icon.
+  // Revealing it here would be a second writer of the same state.
   $("composer").classList.remove("hidden");
   // The face of the account circle: initials, because the face has to stay one
   // size for every account name. `title` and `aria-label` carry the whole name, so
@@ -2760,70 +2760,85 @@ async function saveWorkingDir(next) {
   $("cwd-menu").classList.add("hidden");
 }
 
-// How much of a path the footer shows. The status line has room for about 55
-// characters beside the chips in a comfortable window; 40 leaves the line room
-// to breathe and still names the last two segments of a deep path.
-const CWD_MAX = 40;
+// The visible path is at most 20 characters, including the leading `…/`. The
+// status line shares its room with the model, approval, reasoning, machine,
+// branch, context and tools chips; a 40-character path pushed the context gauge
+// and the wrench onto a second row, which made the card taller and the picker
+// shorter. Twenty keeps the line one row and still names the tail.
+const CWD_MAX = 20;
 
-// A path at a glance, shortened from the **left**, because the tail is the part
-// that says where you are: every deep path in an organisation shares its head,
-// so `/home/alice/projects/…` says nothing that `/home/` does not, while
-// `…/web/src` is the answer to "where am I".
+// A long ancestor is cut at the middle first, at 14 characters: the start and
+// the end identify a folder, and dropping the whole segment would make a deep
+// path unreadable. The last segment — the directory you are actually in —
+// keeps its whole name until the budget is known, because it is the part that
+// says where you are; if it is still too long it is cut at the middle with
+// whatever is left after the leading `…/`.
+const ANCESTOR_MAX = 14;
+
+function shortenMiddle(text, max) {
+  if (text.length <= max) return text;
+  const head = Math.ceil((max - 1) / 2);
+  const tail = Math.floor((max - 1) / 2);
+  return `${text.slice(0, head)}…${text.slice(-tail)}`;
+}
+
+// A path at a glance. The tail is the part that says where you are: every deep
+// path in an organisation shares its head, so `/home/alice/projects/…` says
+// nothing that `/home/` does not, while `…/web/src` is the answer to "where am
+// I". The old function shortened from the left and stopped there; this one also
+// shortens a long segment in the middle, so a project called
+// `a-really-long-project-name` can stay in the chip as `a-reall…t-name` instead
+// of being dropped whole.
 //
-// This is why the cap is applied here rather than in CSS: `text-overflow:
-// ellipsis` shortens from the other end, and it is kept only as a backstop for
-// a window too narrow for `CWD_MAX`, where the tail does go — the title carries
-// the whole path in both cases, and so does the folder button's.
-function shortPath(path, max = CWD_MAX) {
-  if (path.length <= max) return path;
-  // One character of the budget is the ellipsis itself.
-  const tail = path.slice(-(max - 1));
-  // Land on a segment boundary when one is close to the cut, so this reads
-  // `…/web/src` rather than `…ient/web/src`.
-  const slash = tail.indexOf("/");
-  return `…${slash > 0 && slash <= 8 ? tail.slice(slash) : tail}`;
+// The cap is applied here rather than in CSS: `text-overflow: ellipsis`
+// shortens from the other end, and it is kept only as a backstop for a window
+// too narrow for `CWD_MAX`, where the tail does go. The title carries the whole
+// path in both cases, and so does the accessible name.
+function abbreviatePath(path, max = CWD_MAX) {
+  if (!path) return "";
+  const parts = path.split("/").filter(Boolean);
+  if (!parts.length) return "/";
+  let segments = parts.map((part, i) =>
+    i === parts.length - 1 ? part : shortenMiddle(part, ANCESTOR_MAX));
+  let dropped = 0;
+  const lead = () => (dropped ? "…/" : path.startsWith("/") ? "/" : "");
+  while (segments.length > 1
+         && segments.join("/").length + lead().length > max) {
+    segments.shift();
+    dropped++;
+  }
+  let text = segments.join("/");
+  const budget = max - lead().length;
+  if (text.length > budget) text = shortenMiddle(text, budget);
+  return lead() + text;
 }
 
 function showWorkingDir(value) {
   currentWorkingDir = value || null;
-  const label = $("cwd-current");
-  // The path the branch runs from, shortened to fit the line. The title keeps
-  // the whole of it, and `currentWorkingDir` above is untouched: this is the
-  // display of the path, not the path.
-  label.textContent = value ? shortPath(value) : "no working directory";
+  const chip = $("cwd-current");
+  const label = $("cwd-label");
+  // The path the branch runs from, shortened to the chip's 20-character budget.
+  // The title keeps the whole of it, and `currentWorkingDir` above is untouched:
+  // this is the display of the path, not the path.
+  label.textContent = value ? abbreviatePath(value) : "";
   // The computer as well as the path. A path on its own was the whole of a
   // failure: `/data/study` exists on two computers and is two different
   // directories, and the window used to say neither (D112). In the draft the
   // machine is the one a new conversation would start on (D118).
   const machine = chooserMachineNow();
   const where = machine ? ` on ${machine}` : "";
-  label.title = value
-    ? `${value}${where}`
-    : `The agent runs from the client's own directory${where}.`;
+  chip.title = value
+    ? `${value}${where} — change the working directory`
+    : "Choose a working directory";
   // Named in full for assistive tech, which does not announce the ellipsis: the
-  // shortened text would otherwise be the whole of what the control is called,
-  // and the head of the path — the part that was cut — is not on screen to read.
-  label.setAttribute("aria-label", value || "no working directory");
-  label.classList.toggle("unset", !value);
-  // The whole label goes when there is nothing to state. It used to also hide
-  // the clear button, which sat inside the bar; the clear action now lives in
-  // the chooser, so it is told separately — same condition, one writer for each
-  // element that has to obey it.
-  $("cwd-bar").classList.toggle("hidden", !value);
-  // There is nothing to clear when nothing is set, and a footer that says so
-  // would be a dead control in the one state where the chooser is opened to
-  // *set* a directory. `hidden`, not removed: the row is built once in
-  // `index.html` and this is the only writer of whether it is on screen.
-  $("cwd-clear").classList.toggle("hidden", !value);
-  // The glyph alone; the title carries the verb. The label that was here
-  // competed with the path beside it — the path is the thing being changed, and
-  // a folder icon next to it already reads as "the folder control".
-  const pick = $("cwd-pick");
-  const verb = value ? "Change the working directory" : "Choose a working directory";
-  pick.title = value ? `${verb} (${value})` : verb;
-  pick.setAttribute("aria-label", verb);
-  // Lit only when set, so the resting composer has one accent rather than two.
-  pick.classList.toggle("set", Boolean(value));
+  // shortened text would otherwise be the whole of what the control is called.
+  chip.setAttribute("aria-label", value
+    ? `${value}${where} — change the working directory`
+    : "Choose a working directory");
+  // The icon wears the accent only when a directory is set, so the resting
+  // status line has one less lit mark. The bar itself is always present: the
+  // folder is the only working-directory control now.
+  chip.classList.toggle("set", Boolean(value));
   // The environment belongs to the directory, so a new directory invalidates
   // what was known about the old one before anything is drawn. Painting the
   // previous answer against a new path is the one wrong state available here.
@@ -2864,10 +2879,18 @@ function paintEnvironment() {
   }
   if (!currentWorkingDir) return;
   const label = $("cwd-current");
-  label.title = state ? `${currentWorkingDir} — ${state.text}` : currentWorkingDir;
+  // The machine belongs in both, for the same reason `showWorkingDir` puts it
+  // there: a path is a path on one computer (D112). The verb is repeated
+  // because this is still the only control that changes the directory.
+  const machine = chooserMachineNow();
+  const where = machine ? ` on ${machine}` : "";
+  const action = " — change the working directory";
+  label.title = state
+    ? `${currentWorkingDir}${where} — ${state.text}${action}`
+    : `${currentWorkingDir}${where}${action}`;
   label.setAttribute("aria-label", state
-    ? `${currentWorkingDir}, ${state.text}`
-    : currentWorkingDir);
+    ? `${currentWorkingDir}${where}, ${state.text}${action}`
+    : `${currentWorkingDir}${where}${action}`);
 }
 
 // Ask what the directory is. Fire-and-forget: the control is already drawn and
@@ -3023,9 +3046,11 @@ async function openChooser(menuId) {
     }
   }
   const other = menuId === "cwd-menu" ? "attach-menu" : "cwd-menu";
-  // The two choosers occupy the same place above the context card, so only one
-  // can be open: stacked, the second would simply hide the first and closing it
-  // would reveal a menu nobody remembers opening.
+  // The two choosers are both cards a control opens, so only one can be open:
+  // stacked, the second would simply hide the first and closing it would reveal
+  // a menu nobody remembers opening. They no longer share an anchor — the
+  // directory opens from the status chip, the attachment from the plus — but
+  // they still share one surface.
   $(other).classList.add("hidden");
   $(menuId).classList.remove("hidden");
   chooserViews.set(menuId, newChooserView(
@@ -3523,10 +3548,16 @@ function navButton(glyph, name, onPress, enabled, className = "crumb-nav") {
   return button;
 }
 
-// Where you are, the way back out, and the one button that takes what you have.
-// The button is the menu's OK: it takes the highlighted row, or the directory the
-// crumb names when nothing is highlighted. That is what lets a press on a row mean
-// "go there" without also meaning "and choose it".
+// Where you are, the way back out, the one button that takes what you have, and
+// — in the directory chooser only — the one act that is not a choice of
+// directory. The button is the menu's OK: it takes the highlighted row, or the
+// directory the crumb names when nothing is highlighted. That is what lets a
+// press on a row mean "go there" without also meaning "and choose it".
+//
+// Clearing is the circled ✕ at the right of the path, not a footer row: it is
+// the one destructive act here, so it sits behind the press that opened the
+// chooser rather than beside the path on the status line, and it takes no row
+// from the panels. It is drawn only while the branch has a directory to clear.
 function paintCrumbs(menuId, parts, view) {
   const bar = parts.crumbs;
   const centre = view.centre;
@@ -3562,6 +3593,15 @@ function paintCrumbs(menuId, parts, view) {
     : centre;
   path.appendChild(text);
   bar.appendChild(path);
+
+  if (menuId === "cwd-menu" && currentWorkingDir) {
+    const clear = el("button", "crumb-clear", "✕");
+    clear.type = "button";
+    clear.title = "Clear the working directory";
+    clear.setAttribute("aria-label", "Clear the working directory");
+    clear.onclick = () => saveWorkingDir(null);
+    bar.appendChild(clear);
+  }
 
   const use = el("button", "crumb-use");
   use.type = "button";
@@ -3796,7 +3836,7 @@ function chooserKeydown(event) {
     return;
   } else if (event.key === "Escape") {
     menu.classList.add("hidden");
-    (menu.id === "cwd-menu" ? $("cwd-pick") : $("attach")).focus();
+    (menu.id === "cwd-menu" ? $("cwd-current") : $("attach")).focus();
   } else if (!inField && event.key.length === 1
              && !event.ctrlKey && !event.metaKey && !event.altKey
              && !activates(target)) {
@@ -9034,6 +9074,16 @@ function shellDirectory(args) {
   return (view && view.workingDir) || "";
 }
 
+// The shell prompt's path, shortened from the left to 40 characters. The status
+// chip uses `abbreviatePath`; this one is a terminal prompt with a fixed budget,
+// and the tail is still the part that says where the command runs.
+function shortPath(path, max) {
+  if (path.length <= max) return path;
+  const tail = path.slice(-(max - 1));
+  const slash = tail.indexOf("/");
+  return `…${slash > 0 && slash <= 8 ? tail.slice(slash) : tail}`;
+}
+
 // The shell, drawn as a shell.
 //
 // A `shell` call used to show nothing at all until its result arrived: the
@@ -10091,9 +10141,8 @@ for (const menuId of ["cwd-menu", "attach-menu"]) {
   heads.right.onclick = () => openSelected(menuId);
 }
 
-// The two openers — the folder button in the composer and the path on the status
-// line — do the same thing, so they share one handler rather than two that must
-// be kept saying the same thing.
+// The status chip is the only opener now: the composer's folder button is gone,
+// and the chip states the directory in the one place that is always on screen.
 async function toggleWorkingDirMenu() {
   const menu = $("cwd-menu");
   if (menu.classList.contains("hidden")) {
@@ -10106,13 +10155,7 @@ async function toggleWorkingDirMenu() {
   }
 }
 
-$("cwd-pick").onclick = toggleWorkingDirMenu;
 $("cwd-current").onclick = toggleWorkingDirMenu;
-
-// The chooser's footer: the one act here that is not a choice of directory.
-// `saveWorkingDir` stages it before a session exists and PATCHes it after, so
-// this is the same path a chosen directory takes, with null for the value.
-$("cwd-clear").onclick = () => saveWorkingDir(null);
 
 $("attach").onclick = async () => {
   const menu = $("attach-menu");
@@ -10127,10 +10170,11 @@ $("attach").onclick = async () => {
 // it] — and, for the ones whose opener is not in the bar, the element a press
 // inside which must count as a press inside the panel.
 //
-// A list of openers, not one: the working directory is stated on the status line
-// and changed from the folder button in the composer, and both presses must count
-// as presses on the card — otherwise click-away hides the menu on the way down
-// and the second opener's own handler reopens it, so the control never closes.
+// A list of openers, not one: a card can be opened by more than one control, and
+// every one of those presses must count as a press on the card — otherwise
+// click-away hides the menu on the way down and the opener's own handler reopens
+// it, so the control never closes. The working-directory card has a single
+// opener now (the status chip); the attachment card has the plus.
 //
 // One list, because three things need to agree about it: click-away dismissal,
 // Escape, and `aria-expanded`. They had a copy each, which is the shape of every
@@ -10144,7 +10188,7 @@ $("attach").onclick = async () => {
 // rather than by the `.hidden` class these cards use, so its dismissal lives with
 // the rail (`setRailCollapsed`) rather than in this loop.
 const CARDS = [
-  ["cwd-menu", ["cwd-pick", "cwd-current"]],
+  ["cwd-menu", ["cwd-current"]],
   ["attach-menu", ["attach"]],
   ["models", ["gpu-toggle"]],
   ["approval-menu", ["approval-chip"]],
@@ -10165,6 +10209,63 @@ const CARDS = [
   // leave the scrim up, since the loop only knows how to hide one element.
   // `closeSettings` hides both, and Escape routes to it below.
 ];
+
+// Which control each floating card opens from, and which edge it aligns to.
+//
+// `card` is the two choosers, which keep the composer's full measure; `left`
+// and `right` are the chip menus, aligned to the edge of the chip with room.
+// The mapping is here rather than in `CARDS` because it answers a different
+// question: `CARDS` says what closes a card, this says what it opens from.
+const POPOVERS = [
+  ["cwd-menu", "cwd-current", "card"],
+  ["attach-menu", "attach", "card"],
+  ["approval-menu", "approval-chip", "left"],
+  ["reasoning-menu", "reasoning-chip", "left"],
+  ["machine-menu", "machine-chip", "left"],
+  ["branch-menu", "branch-chip", "left"],
+  ["models", "gpu-toggle", "left"],
+  ["context-menu", "context-chip", "right"],
+  ["tools-menu", "tools-chip", "right"],
+];
+
+// Put one card directly above the control that opened it.
+//
+// The bottom edge is the opener's top less the stylesheet's 8px margin, and
+// `--anchor-headroom` is the room above that top, which `--headroom-cap` in the
+// stylesheet turns into the card's measured cap. The left/right edge is the
+// opener's on the side with room: the approval chip is at the left of the line
+// and its menu extends right; the context chip is at the right and its menu
+// extends left. The two choosers keep the composer's full measure, so they take
+// no horizontal edge from here.
+//
+// The clamp is not cosmetic: `#models` is 560px wide and the model chip is not
+// at the edge, so on a narrow window a left-anchored card would run off the
+// right. It still reads as above the chip; it just cannot be flush with it.
+function placeAbove(panel, opener, align) {
+  if (!panel || !opener || panel.classList.contains("hidden")) return;
+  const ctx = $("context").getBoundingClientRect();
+  const at = opener.getBoundingClientRect();
+  panel.style.bottom = `${Math.round(ctx.bottom - at.top)}px`;
+  panel.style.setProperty("--anchor-headroom", `${Math.max(0, Math.round(at.top))}px`);
+  if (align === "card") return;
+  const width = panel.getBoundingClientRect().width;
+  if (align === "right") {
+    const right = Math.max(8, Math.min(ctx.right - at.right, ctx.right - width - 12));
+    panel.style.right = `${Math.round(right)}px`;
+    panel.style.left = "auto";
+  } else {
+    const maxLeft = window.innerWidth - width - 12 - ctx.left;
+    const left = Math.max(8, Math.min(at.left - ctx.left, maxLeft));
+    panel.style.left = `${Math.round(left)}px`;
+    panel.style.right = "auto";
+  }
+}
+
+function placeOpenPopovers() {
+  for (const [panelId, openerId, align] of POPOVERS) {
+    placeAbove($(panelId), $(openerId), align);
+  }
+}
 
 // A press anywhere outside the bubble being edited abandons the edit. Capture,
 // because the target may be a control that switches the view on pointerdown;
@@ -10258,20 +10359,32 @@ const panelObserver = new MutationObserver(() => {
         "aria-expanded", String(!$(panelId).classList.contains("hidden")));
     }
   }
+  // Every open path ends in a class change on the panel, so this is the one
+  // place placement has to be asked for. The callback runs before paint, so a
+  // card is never drawn at the previous opener's position.
+  placeOpenPopovers();
 });
 for (const [panelId] of EXPANDING) {
   panelObserver.observe($(panelId), { attributes: true, attributeFilter: ["class"] });
 }
 
-// How much room there is above the composer, published for the popovers that
-// open upward into it (`--headroom` in the stylesheet, where the geometry is).
+// How much room there is above the composer, and how much above each chip.
 //
-// Measured rather than assumed, because the composer is not always at the bottom
-// of the window: in the draft it is centred, which leaves about half as much room
-// as the `vh` caps those panels used to carry. The tool chooser was the visible
-// casualty — allowed 60vh above a box at the middle of the window, it grew past
-// the top edge, and because the panel is the scrolling element its first rows
-// landed somewhere no scroll or click could reach.
+// `--headroom` is the card-relative fallback the stylesheet uses before a card
+// has been placed; `placeAbove` publishes `--anchor-headroom` on each card from
+// the control that opened it. Measured rather than assumed, because the composer
+// is not always at the bottom of the window: in the draft it is centred, which
+// leaves about half as much room as the `vh` caps those panels used to carry.
+// The tool chooser was the visible casualty — allowed 60vh above a box at the
+// middle of the window, it grew past the top edge, and because the panel is the
+// scrolling element its first rows landed somewhere no scroll or click could
+// reach.
+//
+// The same size-vs-position problem applies one level down now that a card is
+// anchored to a chip: a chip moves when the status line wraps, when the model
+// name changes, or when the cwd label grows, and the status line's own box may
+// not change size at all. The panel observer asks for placement on open; this
+// function asks for it again whenever the card or the window moves.
 //
 // A `ResizeObserver` rather than a window `resize` listener, because the card's
 // own height is half the question and it changes without the window changing at
@@ -10297,6 +10410,9 @@ function measureHeadroom() {
   // above the viewport, and "headroom" is a distance, not a signed coordinate.
   // What keeps a panel openable at that size is the floor on `--headroom-cap`.
   document.documentElement.style.setProperty("--headroom", `${Math.max(0, top)}px`);
+  // A card already open has to follow the chip it opens from: the draft moves
+  // the card under its chips, and every extra line of text moves them with it.
+  placeOpenPopovers();
 }
 
 const headroom = new ResizeObserver(measureHeadroom);

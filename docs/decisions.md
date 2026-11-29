@@ -929,25 +929,30 @@ Final until explicitly reversed here, with a new entry.
   control moved to the composer's status line, beside approval and reasoning: the
   model is a per-turn scope choice, and reasoning levels are the model's own
   declaration, so the two belong adjacent. Settings, once a resizable full-height
-  column for one read-only section, is a card opened from the account menu —
-  approval had already moved to the composer and Sign out to the menu, so what
-  remained was a reading.
+  column for one read-only section, is a modal opened from the account chip —
+  approval had already moved to the composer and Sign out into the dialog, so
+  what remained was a reading.
 
   **The account is the exception**, and the exception is the point of the rule:
   nothing in the transcript, the rail or the composer owns "who am I", so the
   account has no region to be emitted by. It is a fixed circular avatar in the
   window's top-right corner — the one piece of chrome the corner keeps — opening
-  its menu downward. It carries initials rather than the name, because the face
+  Settings. It carries initials rather than the name, because the face
   has to stay one size for every account, with the whole name in `title` and
   `aria-label`. The header's version was a rounded rectangle carrying the name,
   which was a button among buttons; a circle reads as an identity.
 
-  The transient surfaces — the models card, the account menu, both choosers, and
-  the approval and reasoning popovers — are all anchored to their opener and
-  dismissed by one click-away/Escape loop, and the rail joins them: it is an
-  overlay, so a press outside it or Escape puts it away. Because the cards no
-  longer share a corner, the hand-written mutual exclusion and the top-right
-  special case are gone: the generic loop closes what the press was not inside.
+  The transient surfaces — the models card, both choosers, and every chip
+  popover on the status line — are all anchored to their opener and dismissed
+  by one click-away/Escape loop, and the rail joins them: it is an overlay, so a
+  press outside it or Escape puts it away. Settings is the modal exception, with
+  a scrim rather than click-away. The status-line cards are anchored to the
+  control that opens them — its top edge, and its edge with room on the line,
+  measured by `placeAbove`; a card that opens from the composer's top edge while
+  its chip sits at the bottom of the card is the same surface stating two
+  different places. Because the cards no longer share a corner, the hand-written
+  mutual exclusion and the top-right special case are gone: the generic loop
+  closes what the press was not inside.
 
 - **D50 — A user's tool selection narrows the advertisement, and a deselected
   tool is absent rather than forbidden.** A branch carries `tool_selection`:

@@ -1136,18 +1136,20 @@
   }
 
 
-  /* Both selectors live at the bottom of the window, so their menus open
+  /* Both choosers live at the bottom of the window, so their menus open
      *upward*: rendered in flow they would push the composer off-screen, and
      positioned downward they would be below the viewport.
-     A card detached from the context panel rather than a strip across the
-     window — same measure, same radius and shadow, because a chooser and the
-     box it configures are the same kind of object. `bottom: 100%` puts it on the
-     panel's top edge and the margin is the gap that makes it read as separate;
-     being absolute, opening one no longer moves the message box under the
-     cursor. It scrolls within a bounded height so a deep directory cannot grow
-     the card past the transcript. */
+     A card detached from the control that opens it rather than a strip across
+     the window — same measure, same radius and shadow, because a chooser and
+     the control it configures are the same kind of object. `placeAbove` writes
+     the bottom edge from the control's top and the margin is the gap that makes
+     it read as separate; being absolute, opening one no longer moves the
+     message box under the cursor. It scrolls within a bounded height so a deep
+     directory cannot grow the card past the transcript. */
   #cwd-menu, #attach-menu {
     position: absolute;
+    /* The fallback before `placeAbove` writes the measured edge: the card's
+       bottom is its opener's top, which is a number CSS cannot know. */
     bottom: 100%;
     left: 0;
     right: 0;
@@ -1156,8 +1158,9 @@
     border: 1px solid var(--line);
     border-radius: 9px;
     box-shadow: 0 6px 24px rgb(var(--shadow) / 0.35);
-    /* No padding of its own: the field and the footer carry theirs, so the
-       strip of panels can run to the card's edges and be clipped by its radius. */
+    /* No padding of its own: the filter field and the crumb row carry theirs,
+       so the strip of panels can run to the card's edges and be clipped by its
+       radius. */
     padding: 0;
     /* **A fixed height, not a maximum.** The card used to grow and shrink with
        whichever panel had the most rows in it, so a two-row folder followed by a
@@ -1165,7 +1168,9 @@
        reading — up and down under the pointer. The height is now the same at
        every level and every selection, and each panel scrolls its own rows
        inside it. */
-    height: min(340px, 38vh, var(--headroom-cap));
+    /* The 340px maximum is the taste limit; the measured cap is the room
+       above the control that opened the chooser. */
+    height: min(340px, var(--headroom-cap));
     /* The *rows* scroll, not the menu. The filter field is the first child and
        scrolling the menu would carry it off the top — a field that disappears
        as you look down the list it filters. */
@@ -1332,9 +1337,11 @@
 
   /* The Models window. A floating card, the same family as the chooser menus:
      something opened to change a setting and dismissed, not a strip welded to the
-     top of the conversation. It opens *upward* from the model control on the
-     status line — the control it belongs to — and click-away/Escape close it (see
-     the document handlers in neuman.js). */
+     top of the conversation. It opens *upward* from the model chip on the status
+     line — `placeAbove` aligns its left edge to the chip and caps it to the room
+     above — and click-away/Escape close it (see the document handlers in
+     neuman.js). The 72vh/760px taste limit stays; the measured cap is the room
+     above the chip. */
   #models { position: absolute; bottom: 100%; right: 0; margin-bottom: 8px;
     width: min(560px, calc(100vw - 32px));
     max-height: min(72vh, 760px, var(--headroom-cap));
@@ -1829,15 +1836,28 @@
 
   /* The working directory, on the same line and shaped like the chips beside
      it: quiet at rest, a bordered tag on hover, and a press opens the chooser.
-     The path is shortened from the left by `shortPath` before it is ever drawn
-     — the tail is the part that says where you are — so `min-width: 0` and the
-     ellipsis here are the backstop for a window narrower than that cap, where
-     the tail does go and the title has to carry the rest. */
+     It is always drawn — the folder icon alone when nothing is set — because it
+     is the only working-directory control now. The path is shortened to 20
+     characters by `abbreviatePath` before it is ever drawn, so `min-width: 0`
+     and the ellipsis here are the backstop for a window narrower than that cap,
+     where the tail does go and the title has to carry the rest. */
   #cwd-bar { display: inline-flex; align-items: center; min-width: 0; }
-  #cwd-current { overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    min-width: 0; border: 1px solid transparent; background: none;
-    color: var(--dim); font: inherit; font-family: ui-monospace, monospace;
-    font-size: 11px; padding: 1px 6px; border-radius: 999px; cursor: pointer; }
+  #cwd-current { display: inline-flex; align-items: center; gap: 5px;
+    overflow: hidden; min-width: 0; border: 1px solid transparent;
+    background: none; color: var(--dim);
+    font: inherit; font-family: ui-monospace, monospace; font-size: 11px;
+    padding: 1px 6px; border-radius: 999px; cursor: pointer; }
+  /* The folder icon is the state: dim when nothing is set, accent when a
+     directory is. The path stays the line's ordinary ink, because recolouring
+     eleven-pixel monospace to carry a status is how a path stops reading as a
+     path. */
+  #cwd-current .folder { width: 14px; height: 14px; flex: none;
+    fill: none; stroke: currentColor; stroke-width: 1.75;
+    stroke-linecap: round; stroke-linejoin: round; }
+  #cwd-current.set .folder { color: var(--accent); }
+  #cwd-label { min-width: 0; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; }
+  #cwd-label:empty { display: none; }
   #cwd-current:hover, #cwd-current[aria-expanded="true"] {
     border-color: var(--line); color: var(--text); background: var(--hover); }
   /* The working directory's development environment, as a border on the chip.
@@ -1864,37 +1884,43 @@
   #cwd-bar.env-untrusted #cwd-current:hover,
   #cwd-bar.env-untrusted #cwd-current[aria-expanded="true"] {
     color: var(--text); background: var(--hover); }
-  /* Clearing the directory, at the foot of the chooser rather than beside the
-     path. Full-bleed under the rows and separated by the same hairline as the
-     filter, so it reads as the menu's footer and not as another directory.
-     Quiet at rest and ink on hover, not the accent: the accent on the chip
-     already means "a directory is set", and this is the act of unsetting it. */
-  /* Clearing is the menu's only act that is not a choice of directory, so it is
-     a quiet line at the foot of the card rather than a bar across it: small, at
-     the end of the row it belongs to, and out of the way of the panels. */
-  #cwd-menu .chooser-clear { flex: none; align-self: flex-end; margin: 2px 8px 6px;
-    border: 0; background: none; color: var(--dim); font: inherit; font-size: 11px;
-    padding: 3px 6px; border-radius: 4px; cursor: pointer; }
-  #cwd-menu .chooser-clear:hover,
-  #cwd-menu .chooser-clear:focus-visible {
-    color: var(--text); background: var(--hover); }
+  /* Clearing the directory: the one destructive act in the chooser, at the
+     right of the path it clears and behind the press that opened the menu. A
+     circle because it is a hit target rather than a word, 18px because that is
+     the smallest circle that still reads as one at this size, and neutral on
+     hover because the accent belongs to the affirmative `use` button a few
+     pixels away. */
+  #cwd-menu .crumb-clear {
+    flex: none; width: 18px; height: 18px; padding: 0; margin-left: 2px;
+    border: 1px solid var(--line); border-radius: 50%; background: transparent;
+    color: var(--dim); font: inherit; font-size: 11px; line-height: 1;
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; align-self: center;
+  }
+  #cwd-menu .crumb-clear:hover,
+  #cwd-menu .crumb-clear:focus-visible {
+    color: var(--text); background: var(--hover); border-color: var(--line); }
 
-  /* **Every upward popover is bounded by the room above the composer**, which is
-     not a fraction of the window.
+  /* **Every upward popover is bounded by the room above the control it opens
+     from**, which is not a fraction of the window.
 
-     Each of these opened off `#context`'s top edge with a `vh` cap — 38vh for the
-     choosers, 60vh for the tools panel, 72vh for the models card — which assumed
-     the composer sits on the floor of the window. In the draft it does not: the
-     box is centred (`body.drafting`), so the space above it is about half the
-     window, and a panel allowed 60vh of it grew past the top edge. The overflow
-     was unreachable rather than merely ugly — the card is `overflow-y: auto`, so
-     its scrollbar begins at a top that is off-screen and the first rows could not
-     be scrolled to or clicked.
+     Each of these used to open off `#context`'s top edge with a `vh` cap — 38vh
+     for the choosers, 60vh for the tools panel, 72vh for the models card — which
+     assumed the composer sits on the floor of the window. In the draft it does
+     not: the box is centred (`body.drafting`), so the space above it is about
+     half the window, and a panel allowed 60vh of it grew past the top edge. The
+     overflow was unreachable rather than merely ugly — the card is
+     `overflow-y: auto`, so its scrollbar begins at a top that is off-screen and
+     the first rows could not be scrolled to or clicked.
 
-     `--headroom` is the measured distance from the top of the viewport to the top
-     of `#context`, published by a `ResizeObserver` (see `neuman.js`). It is a
-     measurement, not a position: the geometry stays here, in CSS, and the panels
-     stay plain show/hide with no layout code on open.
+     Every chip on the status line now opens its card from that chip, and each
+     chooser opens from its own control: `placeAbove` (see `neuman.js`) writes
+     the panel's `bottom` edge from the opener's top and publishes
+     `--anchor-headroom`, the distance from the top of the viewport to that top.
+     The measurement is of the *opener*, because the panel is anchored to it;
+     `--headroom` — the room above `#context` — stays as the fallback for the
+     frame before a panel is placed, and for anything that still opens from the
+     card's edge.
 
      The subtrahend is the 8px gap each popover leaves below itself plus 56px of
      clearance, and the 56 is the account circle rather than a round number for
@@ -1905,24 +1931,27 @@
      The same clearance is what keeps the left-anchored menus off the window's
      top edge instead of butting against it.
 
-     The fallback matters: `--headroom` is unset until the observer first fires,
-     and a popover opened in that frame must still be bounded. 100vh is the right
-     fallback precisely *because* each rule still carries its own cap — the `min()`
-     falls back to the old behaviour rather than to no limit at all.
+     The fallback matters: `--anchor-headroom` is unset until the panel is
+     placed, and a popover opened in that frame must still be bounded. Falling
+     back through `--headroom` to 100vh is right precisely *because* each rule
+     still carries its own cap — the `min()`/`max()` falls back to the old
+     behaviour rather than to no limit at all. The bottom edge is the one
+     position that cannot be expressed without the measurement; it is written by
+     `placeAbove`, and the rest of the geometry stays here.
 
      Floored at 120px, because a `max-height` cannot go below zero and a panel
      clamped to nothing is worse than one that overflows: on a window too short
      to hold the composer and a chooser both, the panel should still open and
      scroll a few rows rather than vanish and make its chip look broken. */
-  #cwd-menu, #attach-menu, #approval-menu, #reasoning-menu, #branch-menu, #tools-menu,
-  #context-menu, #models {
-    --headroom-cap: max(120px, var(--headroom, 100vh) - 64px);
+  #cwd-menu, #attach-menu, #approval-menu, #reasoning-menu, #branch-menu,
+  #machine-menu, #tools-menu, #context-menu, #models {
+    --headroom-cap: max(120px, var(--anchor-headroom, var(--headroom, 100vh)) - 64px);
   }
 
   /* The approval menu, opening *upward* from the chip: the chip is at the bottom
-     of the card, so a menu below it would be off the bottom of the window. Same
-     reason the path choosers open upward, and the same geometry — anchored to
-     `#context`, which is the positioned ancestor.
+     of the card, so a menu below it would be off the bottom of the window.
+     `placeAbove` writes its bottom edge from the chip's top and its left edge
+     from the chip's left.
 
      It has no cap of its own: three fixed rows and two hints are short at every
      window size, so the headroom bound is the only one it needs — and it needs
@@ -1938,9 +1967,10 @@
     font-family: ui-sans-serif, system-ui, sans-serif; }
   #approval-menu .hint:empty { display: none; }
 
-  /* The reasoning picker: the same upward popover as approval, anchored to the
-     same `#context`. The two chips sit a few pixels apart on the status line, so
-     the shared left edge reads as deliberate rather than as a misplaced menu. */
+  /* The reasoning picker: the same upward popover as approval, above its own
+     chip. `placeAbove` aligns its left edge to the reasoning chip; the shared
+     left edge it had with approval was a consequence of both opening from the
+     card, not a relationship between the two settings. */
   #reasoning-menu {
     position: absolute; bottom: 100%; left: 0; margin-bottom: 8px;
     min-width: 180px;
@@ -1960,9 +1990,9 @@
   #reasoning-choices button[aria-pressed="true"] { border-color: var(--accent);
     color: var(--accent); }
 
-  /* The context panel: what the gauge is measuring. Right-anchored like the
-     tools menu, because its chip sits at the same end of the line and a
-     left-anchored panel would hang off the composer's edge on a narrow window. */
+  /* The context panel: what the gauge is measuring. Right-anchored to the
+     context chip by `placeAbove`, because a panel centred on a chip at the end
+     of the line would hang off the composer's edge on a narrow window. */
   #context-menu {
     position: absolute; bottom: 100%; right: 0; margin-bottom: 8px;
     width: min(320px, calc(100vw - 32px));
@@ -1996,10 +2026,11 @@
     font-family: ui-sans-serif, system-ui, sans-serif; }
   #context-menu .hint:empty { display: none; }
 
-  /* The tool chooser. Right-anchored, unlike the approval and reasoning menus:
-     its chip sits at the far end of the status line next to the context bar, and
-     a left-anchored panel would hang off the composer's edge. Scrolls, because
-     the list is as long as the registry and an appliance can install more. */
+  /* The tool chooser. Right-anchored to its chip by `placeAbove`, for the same
+     reason as the context panel: the chip is at the far end of the status line.
+     Scrolls, because the list is as long as the registry and an appliance can
+     install more. The 60vh/520px taste limit stays; the measured cap is the room
+     above the chip. */
   #tools-menu {
     position: absolute; bottom: 100%; right: 0; margin-bottom: 8px;
     width: min(420px, calc(100vw - 32px));
@@ -2129,7 +2160,6 @@
      to stop, even while its earlier prompt is being corrected. */
   #composer.editing #input,
   #composer.editing #attach,
-  #composer.editing #cwd-pick,
   #composer.editing #send {
     opacity: 0.45;
   }
@@ -2145,20 +2175,16 @@
      edges in the composer are the field's and the send button's.
      Aligned to the bottom with Send so they stay put as the textarea grows,
      rather than riding up with the first line. */
-  #attach, #cwd-pick, #interrupt {
+  #attach, #interrupt {
     background: transparent; border: 1px solid transparent; border-radius: 7px;
     color: var(--dim); line-height: 0; padding: 7px; cursor: pointer;
   }
   /* Hover is a lift of the surface, not a change of colour: each of these
      carries a meaning in its colour already (attach wears its menu's hue, Stop
      is red), and swapping that on hover would say the control had changed. */
-  #attach:hover, #cwd-pick:hover, #interrupt:hover:not(:disabled) {
+  #attach:hover, #interrupt:hover:not(:disabled) {
     background: var(--hover); border-color: transparent;
   }
-  /* Set, so it says so: the folder wears its hue only once there is a directory
-     to wear it about. Unset it is a dim glyph like any other affordance, which
-     keeps the resting composer to one accent (Send) rather than two. */
-  #cwd-pick.set { color: var(--hue); }
   #interrupt, #interrupt:hover:not(:disabled) { color: var(--bad); }
   #interrupt:hover:not(:disabled) { background: var(--tint-bad); }
   /* A little air before the primary action, so Stop and Send are not one block
@@ -2293,17 +2319,18 @@
      under the pointer too.) */
   #account-toggle { --hue: var(--ok); }
   #gpu-toggle { --hue: var(--violet); }
-  #cwd-pick, #attach { --hue: var(--accent); }
-  /* The composer's two choosers wear their hue on the edge. The model chip does
-     not: it is one of the status line's quiet chips, so its hue lives on the
-     model name and the border appears on hover only.
+  #attach { --hue: var(--accent); }
+  /* The attach button wears its menu's hue on the edge. The working-directory
+     chip does not: it is one of the status line's quiet chips, and its accent
+     lives on the folder icon only when a directory is set. The model chip
+     follows the same rule, with its hue on the model name.
 
-     The account chip follows the model chip's rule rather than these two. It is
-     36px of fixed chrome in the corner — the most prominent control in the
-     window — and a hue-tinted edge there read as a lit-up badge rather than as
-     an avatar, so its hue lives on the initials and its edge stays the ordinary
-     `--line` until hovered (see `#account-toggle`). */
-  #cwd-pick, #attach {
+     The account chip follows the status-line chips' rule rather than the attach
+     button's. It is 36px of fixed chrome in the corner — the most prominent
+     control in the window — and a hue-tinted edge there read as a lit-up badge
+     rather than as an avatar, so its hue lives on the initials and its edge
+     stays the ordinary `--line` until hovered (see `#account-toggle`). */
+  #attach {
     color: var(--hue);
     border-color: color-mix(in srgb, var(--line) 45%, var(--hue) 55%);
   }
@@ -2313,11 +2340,7 @@
      chip sitting inside the input is the boxed-widget look the composer is built
      to avoid. Colour says which menu this opens; the border said "separate
      control", which it no longer is. */
-  #composer #attach, #composer #cwd-pick { border-color: transparent; }
-  /* The hue is carried by `.set` on the folder (see the composer rules), not at
-     rest: an always-warm glyph on an empty field claimed a directory was chosen
-     when none was. */
-  #composer #cwd-pick:not(.set) { color: var(--dim); }
+  #composer #attach { border-color: transparent; }
   /* The GPU chip's own text is set to `--text`/`--dim`, so the button's colour
      never reaches it; the model name is the chip's "glyph" and wears the hue. */
   #gpu-model { color: var(--hue); }
@@ -2372,6 +2395,9 @@
   #machine-chip.foreign { color: var(--warn); }
   #machine-chip.foreign .where { opacity: 1; }
 
+  /* The machine and branch menus open upward from their chips, left-aligned to
+     them by `placeAbove`; the measured cap keeps them off the top of the
+     window. */
   #machine-menu {
     position: absolute; bottom: 100%; left: 0; margin-bottom: 8px;
     min-width: 220px; max-width: 340px;

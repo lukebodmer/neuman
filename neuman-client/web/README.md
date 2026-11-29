@@ -914,16 +914,13 @@ Send dims (`.ready`) until there is something to send. The word used to carry
 that by changing; a lone arrow at full contrast over an empty box invites a
 click that does nothing.
 
-The **folder** sits beside the plus, because both say what this message carries
-with it. The working directory used to have its own strip above the composer,
-which separated "the file I am attaching" from "the directory I am working in"
-by a horizontal rule neither of them asks for. What remains above the field is a
-*status line* — the path, which is itself a control opening the same chooser as
-the folder button — and it is hidden entirely when nothing is set, rather than
-stating a default nobody chose. Clearing the directory is the chooser's footer,
-not a ✕ beside the path: see **The working directory** below.
-The folder wears its hue only once a directory exists, so a resting composer has
-one accent (Send) rather than two.
+The **plus** is the only control on the field. The working directory moved to
+the status line: it is a chip beside the machine and branch chips, always
+present — the folder icon alone when nothing is set, the icon and a 20-character
+path when one is — and it opens the chooser from there. Its folder glyph, not
+the field, wears the accent once a directory is set, so a resting composer has
+one accent (Send) rather than two. Clearing the directory is the circled ✕ in
+the chooser's crumb row: see **The working directory** below.
 
 ## Typing goes to the composer
 
@@ -1033,10 +1030,25 @@ for the row highlighted beside it.
 **The card is one height.** It used to be `max-height`, so it grew and shrank
 with whichever panel held the most rows: a folder of two entries next to a
 preview of a ten-entry one dragged the whole box — and the path you were reading
-— up and down under the pointer. The height is fixed at `min(340px, 38vh,
---headroom-cap)` at every depth and every selection, and each panel scrolls its
-own rows inside it. The cost is empty space in a short directory, which is much
-cheaper than a window that moves while you aim at it.
+— up and down under the pointer. The height is fixed at `min(340px,
+--headroom-cap)`, where the cap is the room above the control that opened the
+chooser, at every depth and every selection, and each panel scrolls its own rows
+inside it. The 340px maximum is the taste limit; the `38vh` term is gone because
+the card is no longer anchored to the composer's top edge. The cost is empty
+space in a short directory, which is much cheaper than a window that moves while
+you aim at it.
+
+**Each chooser opens from its own control.** The working-directory chooser's
+bottom edge is the status chip's top; the attachment chooser's is the plus's.
+The chip menus do the same: `placeAbove` measures the opener and writes the
+card's bottom edge, and publishes `--anchor-headroom`, the room above that
+control, which the stylesheet turns into the card's cap. The two choosers keep
+the composer's full measure; a chip menu takes the edge of its chip with room —
+left for approval, reasoning, machine, branch and the models card, right for the
+context gauge and the tools chip. The `bottom: 100%` in each rule is only the
+fallback for the frame before the measurement. The cost: every card now sits
+lower than it did, so it covers more of the message box than it used to; the
+chip it opened from stays visible below it.
 
 **The pointer is what previews.** With a press committed to opening, something
 else has to fill the right-hand panel or the third column is decoration for mouse
@@ -1170,14 +1182,17 @@ Centring the composer is also what made the upward popovers wrong, and the fix
 belongs to this state rather than to them. Each had a `vh` cap, which bounds the
 room above the composer only if the composer is at the bottom of the window;
 here it is at the middle, and the tool chooser ran off the top with its first
-rows unreachable (N134). A `ResizeObserver` now publishes `--headroom` — the
-measured distance from the top of the viewport to the top of `#context` — and
-every panel anchored to that edge caps itself against it. The observer watches
-`body` as well as the card, because a shorter window moves a centred card's top
-edge without changing the card's own box. It cannot see the *mode* change,
-though — entering the draft moves the card with every box the same size — so the
-two places that toggle `drafting` re-measure directly, or the cap stays at the
-room a session had and the tools panel opens past the top (N138).
+rows unreachable (N134). The cards now open from the chip or button that opened
+them, so `placeAbove` publishes `--anchor-headroom` from that control's top and
+each card caps itself against it; `--headroom` — the measured distance from the
+top of the viewport to the top of `#context` — is the fallback for the frame
+before a card is placed. The observer watches `body` as well as the card,
+because a shorter window moves a centred card's top edge without changing the
+card's own box. It cannot see the *mode* change, though — entering the draft
+moves the card with every box the same size — so the two places that toggle
+`drafting` re-measure directly, and `measureHeadroom` re-places any open card,
+or the cap stays at the room a session had and the tools panel opens past the
+top (N138).
 
 Spanning the composer across both grid rows was the first attempt and does not
 work — `grid-row: log / composer` ends at the composer row's *start* line, so
@@ -1516,12 +1531,11 @@ close of its own.
 
 ## The working directory
 
-A field above the transcript, per branch. It tells the agent where the work is —
-and it is a **hint, not a grant**: the server refuses a path outside what policy
-already grants for reading, so typing one cannot widen what the account
-reaches. The refusal
-is named (`outside_policy`, 403) rather than a generic 400, because the user
-picked a real directory and the fix is an operator changing configuration.
+A per-branch setting. It tells the agent where the work is — and it is a
+**hint, not a grant**: the server refuses a path outside what policy already
+grants for reading, so typing one cannot widen what the account reaches. The
+refusal is named (`outside_policy`, 403) rather than a generic 400, because the
+user picked a real directory and the fix is an operator changing configuration.
 
 Setting it also gives the model something it never had: the *list of paths it may
 read at all*. Before this the system prompt said who the agent acts for and which
@@ -1532,36 +1546,43 @@ sentence.
 Read per turn rather than cached, so changing it mid-session takes effect on the
 next message — the same way policy does.
 
-It is a **chip in the footer**, shaped like the approval and reasoning chips
-beside it: quiet until hovered, and a press on the path opens the same chooser
-the folder button in the field opens, so the directory can be changed from where
-it is stated. It is hidden entirely when nothing is set, rather than saying "no
-working directory" on every new conversation about a default nobody chose.
+**It is a chip on the status line**, beside the machine and branch chips, and
+it is the only control that opens the chooser: the folder button that used to
+sit in the message field is gone, and the plus is the only control left on the
+field. The chip is always drawn. With a directory it is the folder icon and at
+most 20 characters of the path; with nothing set it is the folder icon alone,
+not the words "no working directory" — a line stating a default nobody chose
+costs the line room and says nothing.
 
-A deep path is shortened **from the left** before it is drawn, to about 40
-characters (`…/web/src`), because the tail is the part that says where you are
-and `text-overflow: ellipsis` hides exactly that. The stylesheet keeps the
-ellipsis as a backstop for a window narrower than the cap, and the whole path is
-on the chip's `title` in both cases. Without the cap a 73-character path took
-497px, wrapped the token count onto a second row and doubled the footer's height.
+The path is shortened in `abbreviatePath` before it is drawn. The rule is
+tail-first: the last segment is the directory you are in, and every deep path in
+an organisation shares its head, so the head is what goes when the budget is
+short. A long segment is cut at the **middle** — `a-really-long-project-name`
+reads `a-reall…t-name` — because its start and end identify it and dropping it
+whole would make a deep path unreadable. The total is **20 characters including
+the leading `…/`**. The full path, the machine and any environment state are on
+the chip's `title` and accessible name; the 20 characters are the glance.
 
-**Clearing it is the chooser's footer, not a ✕ beside the path.** The ✕ was a
-destructive target one stray click from the path it destroys, for an act that
-belongs where you have already gone on purpose, and it was the only thing on the
-status line that was shaped like a second control on one setting. So the path is
-now the chip's whole surface, and `Clear working directory` sits at the foot of
-the chooser — full-bleed under the rows, behind a hairline, dim at rest and ink
-on hover rather than accented, since the chip's accent already means "a
-directory is set" and this is the act of unsetting it. It is hidden while
-nothing is set, because a control that clears nothing is a dead one.
+Twenty is the cap rather than a taste for short text: the status line also
+carries the model, approval, reasoning, machine, branch, context and tools
+chips. A 40-character path pushed the context gauge and the wrench onto a second
+row, which made the card taller and the working-directory chooser shorter. The
+stylesheet keeps `text-overflow: ellipsis` as a backstop for a window narrower
+than the cap.
 
-A footer rather than a row, for two reasons. A row among directories reads as
-another directory, and it would have to live inside `#cwd-rows` — a
-`role="listbox"` whose children are all `role="option"`, where a button is not
-allowed. And it has to be in the same place in both states of the menu, while
-the crumb bar's button appears only when there is something to take — the
-granted roots have no directory of their own to stand in, and nothing is
-highlighted when the menu opens.
+**Clearing it is a circled ✕ in the chooser's crumb row**, at the right of the
+path it clears. It was a ✕ beside the path on the status line once; that was a
+destructive target one stray click from the path it destroys, and a second
+control on one setting. Behind the press that opened the chooser it is where you
+have already gone on purpose, and it is drawn only while the branch has a
+directory to clear. The ✕ is 18px, dim at rest and ink on hover rather than
+accented: the accent already means "a directory is set", and this is the act of
+unsetting it. It sits before `use this folder` because the use button is the
+menu's one affirmative action; the ✕ must not compete with it.
+
+The menu's footer row is gone. It cost a line of the panels and was one small act
+in a row of empty space; the crumb row is present in every state of the chooser,
+including the granted roots, where its path reads `granted on nemo`.
 
 That button is the way to take the directory you are standing in without
 climbing out to its parent, and since the panels arrived it also takes the row
@@ -1579,6 +1600,10 @@ states, from `/api/environment`:
 | `--ok` | the environment resolved | `python` and `shell` run inside it |
 | `--edge-warn` | unbuilt, stale, or garbage-collected | a project whose environment needs the user to re-enter the directory |
 | `--bad` | the cache was not written by nix | reported rather than used |
+
+The folder icon's accent is a separate signal: it is lit when a directory is
+set at all, whether or not it has an environment. The border says what the
+directory is; the icon says that there is one.
 
 A directory with **no** environment gets no border at all. Most directories are
 not projects — they hold the data a script is pointed at — and a folder of DICOM
@@ -1621,12 +1646,14 @@ Three layers, which is the whole of "what will this turn carry":
   qualify. They were a bar of their own with the panel's background, which said
   the files belonged to the window; a chip on the field says they belong to the
   message.
-- **The message**, with the two controls that add context to it — attach and the
-  working directory — on the same field.
-- **The footer**: what is standing on the left (approval, working directory) and
-  what the last turn cost on the right. Two kinds of fact, two ends of one line,
-  with the right-hand group — the token count and its gauge, then the tools chip
-  — taking an auto margin rather than a spacer element between two groups.
+- **The message**, with the one control that adds context to it — attach — on
+  the field. The working directory is a chip on the status line below, where it
+  is always on screen and states the scope the message is sent in.
+- **The footer**: the per-turn chips on the left — approval, model, reasoning,
+  machine, branch and the working directory — and what the last turn cost on the
+  right. Two kinds of fact, two ends of one line, with the right-hand group — the
+  token count and its gauge, then the tools chip — taking an auto margin rather
+  than a spacer element between two groups.
 
 The footer paints no background of its own. `--panel` there over the card's own
 `--panel` was invisible until the composer's darker field landed between them —

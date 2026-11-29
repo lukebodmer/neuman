@@ -2892,6 +2892,11 @@ added later. That is N132 again — a value set in one place and the
 geometry it depends on decided in another — differing only in that here the two
 places are a stylesheet rule and a state class rather than two stylesheet rules.
 
+**Later.** The cards now open from the chip or button that opened them, so the
+measurement is taken from that control's top (`--anchor-headroom`); `--headroom`
+survives as the fallback before a card is placed. The two choosers dropped their
+`38vh` taste limit for a 340px maximum; the tools and models panels keep theirs.
+
 
 ### N136 — The session list was a different width in each browser, and one kept shrinking
 
@@ -2988,6 +2993,9 @@ size) standing in for the property the rule actually depends on (its position).
 It is N134 one layer down: N134 replaced a constant with a measurement, and this
 replaced a measurement of the wrong thing with one of the right thing — and the
 second only surfaced on the one screen the first was written for.
+
+**Later.** The same direct calls now re-place any open card, because a chip's
+move is the same size-vs-position problem one level down.
 
 
 ### N139 — The resumption of a truncated thought was in the wrong role

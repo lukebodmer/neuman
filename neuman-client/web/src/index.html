@@ -571,8 +571,9 @@
      message being typed, in that order — so the context a turn carries reads
      bottom-up as one group rather than being split across the window.
 
-     Both selectors open *upward* as cards floating above the context panel (see
-     the CSS): a menu below them would be off the bottom of the viewport.
+     Both selectors open *upward* — the working directory from its chip on the
+     status line, the attachment from the plus in the field — because a menu
+     below them would be off the bottom of the viewport.
 
      Neither is a grant. A working directory outside what policy grants for
      reading is refused by the server, and an attachment is a path the agent reads
@@ -599,12 +600,13 @@
        actually reaches — which has a property a browser lacks, in that it cannot
        offer something the server will refuse.
 
-       Inside `#context` and absolutely positioned off its top edge, so a chooser
-       is a card floating above the thing it configures rather than a strip across
-       the window. In flow they were full-bleed bars at the bottom of the screen —
-       furniture belonging to the browser, pushing the composer down as they grew.
-       Anchoring them to the card means they inherit its measure and alignment for
-       free, and opening one no longer moves the message box. -->
+       Inside `#context` and absolutely positioned, so a chooser is a card
+       floating above the control that opens it rather than a strip across the
+       window. In flow they were full-bleed bars at the bottom of the screen —
+       furniture belonging to the browser, pushing the composer down as they
+       grew. Anchoring the working-directory chooser to its status-line chip and
+       the attachment chooser to the plus means each opens from the control that
+       names it, and opening one no longer moves the message box. -->
   <!-- Each chooser is a type-ahead field over a list of rows.
        The field is a *sibling* of the row list, not inside it: both render
        functions clear their list with `innerHTML = ""` on every navigation, and
@@ -653,14 +655,6 @@
              aria-label="Contents of the highlighted folder"></div>
       </div>
     </div>
-    <!-- Clearing the directory is the one act here that is not a choice of
-         directory, so it is the menu's footer rather than a row in the list: a
-         row would be read as another directory, and it would have to live inside
-         the `listbox`, where a button is not allowed. Hidden by default and
-         shown by `showWorkingDir` only while a directory is set — a control that
-         clears what is not set is a dead one, and `hidden` in the markup keeps
-         it off screen in the moment before any session has been read. -->
-    <button id="cwd-clear" class="chooser-clear hidden">Clear working directory</button>
   </div>
   <div id="attach-menu" class="hidden" aria-label="Attach a file">
     <input id="attach-filter" class="chooser-filter" type="text" spellcheck="false"
@@ -719,26 +713,18 @@
     <div id="attachments" class="hidden"></div>
 
     <div id="composer-row">
-    <!-- The working directory comes first: it is the *scope* a message is sent
-         in, and an attachment is a thing added to the message within it. The
-         broader fact reads first, and the directory is also the one of the two
-         that persists across a whole conversation.
-
-         Still not a native dialog, and that is not a UI choice (gotcha N57): a
-         browser never hands a page an absolute path — `<input type="file">`
-         gives bytes and a bare filename — and a working directory *is* an
-         absolute path the server stores. The chooser produces real paths
-         because the listing runs in the runner as the user. -->
-    <button id="cwd-pick" title="Choose a working directory" aria-label="Choose a working directory" aria-expanded="false">
-      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.75 15.25V5.5a1 1 0 0 1 1-1h3.4a1 1 0 0 1 .78.37l.92 1.13h7.4a1 1 0 0 1 1 1v8.25a1 1 0 0 1-1 1h-12.5a1 1 0 0 1-1-1Z" /></svg>
-    </button>
     <!-- Attaching is "add something to this message", which is what a plus
          says. The paperclip was a picture of a physical act nobody performs;
-         this is the same affordance every current chat surface uses. Beside the
-         directory because they are the same kind of act: both say what this
-         message carries with it. They used to sit in a strip above the
-         composer, which separated "the file I am attaching" from "the directory
-         I am working in" by a horizontal rule for no reason either states. -->
+         this is the same affordance every current chat surface uses. It is the
+         only control on the field now: the working directory moved to its chip
+         on the status line, where it is always on screen and states the scope
+         the message is sent in.
+
+         The chooser is not a native dialog, and that is not a UI choice (gotcha
+         N57): a browser never hands a page an absolute path — `<input
+         type="file">` gives bytes and a bare filename — and an attachment
+         *is* an absolute path the server stores. The chooser produces real
+         paths because the listing runs in the runner as the user. -->
     <button id="attach" title="Attach a file" aria-label="Attach a file" aria-expanded="false">
       <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11" /></svg>
     </button>
@@ -877,21 +863,28 @@
       <span class="fork-glyph" aria-hidden="true">⑂</span>
     </button>
 
-    <!-- The path, and the action that belongs to it. Hidden entirely when none
-         is set: a line saying "no working directory" states a default nobody
-         chose, and the folder button in the field is visible either way.
+    <!-- The working directory, always on the status line beside the machine and
+         branch chips. It is the only control that opens the chooser now: the
+         folder button that used to sit in the field is gone.
 
-         The path is a button rather than the label it was: it is shaped like
-         the chips beside it and opens the same chooser the folder button opens,
-         so the directory can be changed from where it is stated rather than
-         only from the field below. -->
-    <!-- The path is the control: a press opens the chooser, which is also where
-         the directory is cleared. That used to be a ✕ beside the path — a small
-         destructive target, one stray click from the path and from the setting
-         itself, for an act that belongs where you have already gone on
-         purpose. -->
-    <span id="cwd-bar" class="hidden">
-      <button id="cwd-current" title="Change the working directory" aria-expanded="false">no working directory</button>
+         Nothing set is the folder icon alone, not the words "no working
+         directory": a line stating a default nobody chose costs the status line
+         room and says nothing. With a directory it is the icon and a path of at
+         most 20 characters, shortened from the left and with long segments cut
+         at the middle (`abbreviatePath`), because the tail is what says where
+         you are and a 20-character chip keeps the line one row even with the
+         context gauge and the tools chip on it.
+
+         The path is a button: a press opens the chooser. Clearing it is the
+         circled ✕ in the chooser's crumb row, not a second control here — the
+         stray-click problem the old ✕ beside the path had belongs behind the
+         press you have already made to open the chooser. -->
+    <span id="cwd-bar">
+      <button id="cwd-current" title="Choose a working directory"
+              aria-label="Choose a working directory" aria-expanded="false">
+        <svg class="folder" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.75 15.25V5.5a1 1 0 0 1 1-1h3.4a1 1 0 0 1 .78.37l.92 1.13h7.4a1 1 0 0 1 1 1v8.25a1 1 0 0 1-1 1h-12.5a1 1 0 0 1-1-1Z" /></svg>
+        <span id="cwd-label"></span>
+      </button>
     </span>
 
     <!-- The far end of the line: the context gauge, then the chip that narrows
