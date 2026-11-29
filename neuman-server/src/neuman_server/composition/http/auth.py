@@ -278,6 +278,24 @@ async def _change_password(request: Request) -> Response:
     return JSONResponse({"ok": True})
 
 
+def _defaults_json(row: Any) -> dict[str, Any]:
+    """The three things a new branch starts with, as the client reads them.
+
+    One helper for the identity payload and the write's reply: a field added to
+    one and forgotten in the other is a preference that applies on sign-in and
+    reverts on reload.
+    """
+
+    return {
+        "model": row.default_model,
+        "reasoning": row.default_reasoning,
+        # A tuple from the row, a list over the wire. `None` is every granted
+        # tool and `[]` is a deliberate "no tools" (D50, D120), so the
+        # distinction has to survive this conversion.
+        "tools": None if row.default_tools is None else list(row.default_tools),
+    }
+
+
 async def _preferences(conn: Any, name: str) -> dict[str, Any]:
     """This account's own settings, for `/api/login` and `/api/me`.
 
@@ -304,7 +322,7 @@ async def _preferences(conn: Any, name: str) -> dict[str, Any]:
         return {
             "interface": {"palette": "dark", "collapse_reasoning": False, "active_minutes": 30},
             "instructions": "",
-            "defaults": {"model": None, "reasoning": None},
+            "defaults": {"model": None, "reasoning": None, "tools": None},
         }
     return {
         "interface": {
@@ -313,7 +331,7 @@ async def _preferences(conn: Any, name: str) -> dict[str, Any]:
             "active_minutes": row.active_minutes,
         },
         "instructions": row.instructions,
-        "defaults": {"model": row.default_model, "reasoning": row.default_reasoning},
+        "defaults": _defaults_json(row),
     }
 
 
@@ -409,17 +427,25 @@ async def _set_interface(request: Request) -> Response:
 
 
 async def _set_defaults(request: Request) -> Response:
-    """Set the model and reasoning a new branch starts with.
+    """Set what a new branch starts with: its model, reasoning level and tools.
 
-    Validated against the live catalog and the account's own grants, because a
-    default that cannot be selected is worse than none: it would make every new
-    conversation start in a state the composer has to correct. A later
-    revocation is not repaired here — the client shows "no model" and says why.
+    Every field is validated against the live catalog and the account's own
+    grants, because a default that cannot be selected is worse than none: it
+    would make every new conversation start in a state the composer has to
+    correct. A later revocation is not repaired here — the client shows the
+    missing model, or drops a tool the gate no longer allows, and says why.
+
+    Partial by *key* rather than by value: the client sends the control the
+    person touched, so a PATCH naming only `tools` must not clear the model
+    pair, and one naming only the model must not clear the tools. For a key
+    that is present, `null` still means clear — `tools: null` is "every granted
+    tool", distinct from `tools: []` (D50, D120).
     """
 
     from starlette.responses import JSONResponse
 
     from ...adapters.persistence import GrantStore
+    from ...decision.policy import gate
     from ...decision.policy.ops import preview_policy
 
     services = services_of(request)
@@ -431,14 +457,25 @@ async def _set_defaults(request: Request) -> Response:
     if not isinstance(body, dict):
         return JSONResponse({"error": "invalid_request"}, status_code=400)
 
+    has_model = "model" in body or "reasoning" in body
+    has_tools = "tools" in body
     model = body.get("model")
     reasoning = body.get("reasoning")
-    if model is not None and (not isinstance(model, str) or not model):
-        return JSONResponse({"error": "invalid_model"}, status_code=400)
-    if reasoning is not None and (not isinstance(reasoning, str) or not reasoning):
-        return JSONResponse({"error": "invalid_reasoning"}, status_code=400)
-    if model is None and reasoning is not None:
-        return JSONResponse({"error": "invalid_reasoning"}, status_code=400)
+    tools = body.get("tools")
+
+    if has_model:
+        if model is not None and (not isinstance(model, str) or not model):
+            return JSONResponse({"error": "invalid_model"}, status_code=400)
+        if reasoning is not None and (not isinstance(reasoning, str) or not reasoning):
+            return JSONResponse({"error": "invalid_reasoning"}, status_code=400)
+        if model is None and reasoning is not None:
+            return JSONResponse({"error": "invalid_reasoning"}, status_code=400)
+
+    if has_tools and tools is not None:
+        if not isinstance(tools, list) or not all(
+            isinstance(entry, str) and entry for entry in tools
+        ):
+            return JSONResponse({"error": "invalid_tools"}, status_code=400)
 
     async with connection(request) as conn:
         try:
@@ -447,7 +484,9 @@ async def _set_defaults(request: Request) -> Response:
         except Unauthorized as exc:
             return JSONResponse({"error": exc.reason}, status_code=exc.status)
 
-        if model is not None:
+        accounts = AccountStore(conn)
+        policy = None
+        if has_model and model is not None:
             policy = await preview_policy(
                 principal.name,
                 source=services.policy_source(),
@@ -465,18 +504,51 @@ async def _set_defaults(request: Request) -> Response:
                     {"error": "invalid_reasoning", "allowed": list(levels)},
                     status_code=400,
                 )
-        elif reasoning is not None:
+        elif has_model and reasoning is not None:
             return JSONResponse({"error": "invalid_reasoning"}, status_code=400)
 
-        row = await AccountStore(conn).set_defaults(
-            name=principal.name, model=model, reasoning=reasoning
-        )
-        if row is None:
-            return JSONResponse({"error": "no_such_account"}, status_code=404)
+        if has_tools and tools is not None:
+            if policy is None:
+                policy = await preview_policy(
+                    principal.name,
+                    source=services.policy_source(),
+                    directory=services.directory,
+                    grants=GrantStore(conn),
+                )
+            # Intersected rather than refused, exactly like a branch's
+            # `tool_selection`: an ungranted name is a stale checkbox from
+            # before a revocation, and a default that names a tool policy later
+            # stops granting is narrowed on use either way.
+            allowed = set(gate.grantable(policy, services.registry))
+            seen: dict[str, None] = {}
+            for name in tools:
+                if name in allowed:
+                    seen.setdefault(name, None)
+            tools = list(seen)
 
-    return JSONResponse(
-        {"defaults": {"model": row.default_model, "reasoning": row.default_reasoning}}
-    )
+        row = None
+        if has_model:
+            row = await accounts.set_defaults(
+                name=principal.name, model=model, reasoning=reasoning
+            )
+            if row is None:
+                return JSONResponse({"error": "no_such_account"}, status_code=404)
+        if has_tools:
+            row = await accounts.set_default_tools(
+                name=principal.name,
+                tools=None if tools is None else tools,
+            )
+            if row is None:
+                return JSONResponse({"error": "no_such_account"}, status_code=404)
+        if row is None:
+            # A PATCH that names nothing is a read of what is stored, not an
+            # instruction to clear the pair. The interface route answers the
+            # same way, so the two self-scoped writes behave alike.
+            row = await accounts.by_name(principal.name)
+            if row is None:
+                return JSONResponse({"error": "no_such_account"}, status_code=404)
+
+    return JSONResponse({"defaults": _defaults_json(row)})
 
 
 async def _set_instructions(request: Request) -> Response:

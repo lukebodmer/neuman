@@ -73,6 +73,11 @@ class AccountRow:
     # shows "no model" and says why, rather than quietly choosing another.
     default_model: str | None = None
     default_reasoning: str | None = None
+    # The tools a new conversation starts with, as a narrowing of what policy
+    # grants (D50, D120). None is "every granted tool"; an empty tuple is a
+    # deliberate "no tools". Stored as JSONB, kept as a tuple like a branch's
+    # `tool_selection` so the two read the same way.
+    default_tools: tuple[str, ...] | None = None
 
     @classmethod
     def of(cls, row: dict[str, Any]) -> AccountRow:
@@ -90,6 +95,9 @@ class AccountRow:
             instructions=row.get("instructions", ""),
             default_model=row.get("default_model"),
             default_reasoning=row.get("default_reasoning"),
+            default_tools=(
+                None if row.get("default_tools") is None else tuple(row["default_tools"])
+            ),
         )
 
     @property
@@ -520,6 +528,25 @@ class AccountStore:
             "UPDATE accounts SET default_model = %s, default_reasoning = %s"
             " WHERE lower(name) = lower(%s) RETURNING *",
             (model, reasoning, name),
+        )
+        row = await cursor.fetchone()
+        return AccountRow.of(row) if row else None
+
+    async def set_default_tools(
+        self, *, name: str, tools: Sequence[str] | None
+    ) -> AccountRow | None:
+        """Set the tools a new conversation starts with.
+
+        `None` is every granted tool and `()` is a deliberate "no tools"; the
+        route intersects a list against the live grant before it reaches here,
+        so this layer stores the decision rather than deciding what is allowed.
+        """
+
+        from psycopg.types.json import Jsonb
+
+        cursor = await self._conn.execute(
+            "UPDATE accounts SET default_tools = %s WHERE lower(name) = lower(%s) RETURNING *",
+            (None if tools is None else Jsonb(list(tools)), name),
         )
         row = await cursor.fetchone()
         return AccountRow.of(row) if row else None

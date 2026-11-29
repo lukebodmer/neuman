@@ -313,6 +313,11 @@
             aria-selected="false">Sessions</button>
     <button role="tab" id="tab-assistant" aria-controls="pane-assistant"
             aria-selected="false">Assistant</button>
+    <!-- The one tool control outside the composer's chip. It is the account's
+         *default* for new conversations, not a second place to choose this
+         conversation's tools — that remains the chip (D50, D120). -->
+    <button role="tab" id="tab-tools" aria-controls="pane-tools"
+            aria-selected="false">Tools</button>
     <button role="tab" id="tab-permissions" aria-controls="pane-permissions"
             aria-selected="false">Permissions</button>
     <button role="tab" id="tab-usage" aria-controls="pane-usage"
@@ -498,12 +503,36 @@
         </div>
       </section>
 
-      <!-- Permissions: a reading, never a control. Tools are deliberately gone
-           from here — the composer's tool chip is where a person sees and
-           chooses them (D50), and two renderings of one grant is the drift this
-           file keeps warning about. What is left is the reach itself: where
-           this account can read and write, what it can reach on the network,
-           and the guardrails around a turn. -->
+      <!-- Tools: the account's default for new conversations. The
+           per-conversation choice stays on the composer's chip (D50); this is
+           the value a new draft starts from (D120). The chooser is painted by
+           `paintToolChooser`, the same painter as the popup, so the two cannot
+           disagree about which package holds which tool. -->
+      <section id="pane-tools" role="tabpanel" aria-labelledby="tab-tools"
+               class="hidden">
+        <div class="pref pref-block">
+          <span>
+            <span class="pref-name">Default tools</span>
+            <span class="pref-what">What a new conversation starts with. This
+              narrows what policy grants; an administrator grants the tools
+              themselves. A conversation keeps the tools it was given, so this
+              only decides where the next one begins.</span>
+          </span>
+          <div class="pref-row">
+            <span class="pref-what" id="pref-tools-state"></span>
+            <button type="button" id="pref-tools-all"></button>
+          </div>
+          <div id="pref-tools-rows"></div>
+          <p class="hint" id="pref-tools-note" role="status"></p>
+        </div>
+      </section>
+
+      <!-- Permissions: a reading, never a control. The composer's chip chooses
+           this conversation's tools (D50) and Settings › Tools sets the
+           default for the next one (D120); repeating either here would be the
+           drift this file keeps warning about. What is left is the reach
+           itself: where this account can read and write, what it can reach on
+           the network, and the guardrails around a turn. -->
       <section id="pane-permissions" role="tabpanel" aria-labelledby="tab-permissions"
                class="hidden"></section>
 
@@ -988,7 +1017,10 @@
     <div id="reasoning-choices"></div>
   </div>
 
-  <!-- The tools this conversation may use, one checkbox each.
+  <!-- The tools this conversation may use. Built-in tools are one checkbox
+       each; an enabled package is its own card, with the package's mark and
+       its tools as toggle buttons — the same visual language as the Tools page
+       in the administration panel (D101, D120).
        A dialog rather than a menu: a menu's items each do a thing and close,
        and this is a set of independent toggles the user works through before
        going back to typing. Tools policy does not grant are listed too, shown

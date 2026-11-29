@@ -110,8 +110,10 @@ const views = new Map();
 // branch is the log and the socket; a session may have several.
 const sessions = new Map();
 // What a new branch starts with, from `/api/me`. The model/reasoning controls
-// read this when their own branch has no choice yet.
-let accountDefaults = { model: null, reasoning: null };
+// read this when their own branch has no choice yet, and `tools` seeds the
+// draft's tool selection (D120). `tools: null` is every granted tool; `[]` is a
+// deliberate "no tools".
+let accountDefaults = { model: null, reasoning: null, tools: null };
 // The last `/api/policy` payload, the model inventory, and the approval mode of
 // the branch on screen. Approval is per branch, so the chip cannot read it off
 // the policy alone.
@@ -1922,8 +1924,15 @@ function showLogin(message) {
   // account's grant, and the next person to sign in must not be shown which
   // tools the last one had.
   toolCatalog = [];
+  toolPackages = [];
   toolSelection = null;
   draftToolSelection = null;
+  draftToolsTouched = false;
+  // The defaults as well: the settings dialog is hidden, but its tool chooser
+  // must not still be holding the last account's selection when the next one
+  // opens it.
+  accountDefaults = { model: null, reasoning: null, tools: null };
+  paintDefaultTools();
   $("tools-chip").classList.add("hidden");
   // The login card has its own layout (`body:has(#login:not(.hidden))` opts out
   // of the grid entirely), so a draft class left on would apply its grid rules
@@ -2297,14 +2306,27 @@ function paintInterfacePrefs() {
   }
 }
 
-// The model and reasoning a new branch starts with. They arrive with the
-// identity like the interface preferences, because the composer needs them on
-// the first paint: selecting a model after the page has settled is the visible
-// correction this exists to remove.
+// The model, reasoning level and tools a new branch starts with. They arrive
+// with the identity like the interface preferences, because the composer needs
+// them on the first paint: selecting a model, or reselecting the tools, after
+// the page has settled is the visible correction this exists to remove.
 function applyDefaults(payload) {
   const d = (payload && payload.defaults) || {};
-  accountDefaults = { model: d.model || null, reasoning: d.reasoning || null };
+  accountDefaults = {
+    model: d.model || null,
+    reasoning: d.reasoning || null,
+    // An array is a narrowing; null is every granted tool. `[]` is a real
+    // answer and must not fall back to null here (D50, D120).
+    tools: Array.isArray(d.tools) ? d.tools : null,
+  };
+  // An open draft follows a newly saved default only while it holds no choice
+  // of its own. A draft that has been touched keeps it: changing a preference
+  // in Settings is not a request to rewrite the conversation on screen.
+  if (drafting() && !draftToolsTouched) {
+    draftToolSelection = accountDefaults.tools;
+  }
   paintDefaults();
+  paintTools();
   applyCurrentChoices();
 }
 
@@ -2422,6 +2444,7 @@ const SETTINGS_TABS = [
   "account",
   "sessions",
   "assistant",
+  "tools",
   "permissions",
   "usage",
   "this-mac",
@@ -2440,6 +2463,10 @@ function showSettingsTab(name) {
   // Only these need a fetch, and only when they are actually looked at.
   if (name === "usage") renderUsage();
   if (name === "this-mac") loadThisMac();
+  // The chooser reads the catalog and the account's default, both of which can
+  // have changed since the dialog was last open. It is cheap: no request, just
+  // a repaint of what is already in hand.
+  if (name === "tools") paintDefaultTools();
 }
 
 // Settings › This Mac: the same facts `doctor` prints, without asking a person
@@ -5352,8 +5379,14 @@ function jobDuration(ms) {
 // switched everything off. A selection naming every tool currently installed
 // would look identical to the default today and diverge from it tomorrow.
 let toolCatalog = [];       // every tool, granted or not, from `/api/tools`
+let toolPackages = [];      // the enabled packages those tools belong to
 let toolSelection = null;   // null = all granted
 let draftToolSelection = null;
+// Whether the draft's tool selection is the person's own choice yet. The
+// default is reseeded into an untouched draft when Settings saves a new one;
+// an explicit "Select all" in the draft stores `null`, which must not be read
+// as "no choice", so this is state rather than a `null` test (D120).
+let draftToolsTouched = false;
 
 // Loaded once per sign-in rather than per open: the registry is fixed for the
 // life of the appliance's build, and the *grant* can change under it — which is
@@ -5361,7 +5394,9 @@ let draftToolSelection = null;
 // pay a round trip to redraw a list that almost never changes.
 async function loadTools() {
   try {
-    toolCatalog = (await api("GET", "/api/tools")).tools || [];
+    const data = await api("GET", "/api/tools");
+    toolCatalog = data.tools || [];
+    toolPackages = data.packages || [];
   } catch (error) {
     // The *previous* catalog is kept rather than cleared, which matters on a
     // re-read: a narrowing already stored on the server stays in force whether
@@ -5407,6 +5442,12 @@ function paintTools() {
   const chip = $("tools-chip");
   const granted = grantedTools();
 
+  // Both choosers are painted here because both depend on the same catalog and
+  // the same grant: a package enabled or a role changed since the last read
+  // must reach Settings › Tools as well as the popup. The chip's own visibility
+  // is decided afterwards, because Settings is still useful with one tool.
+  paintDefaultTools();
+
   // Nothing to choose between: an account granted one tool or none has no use
   // for a chooser, and a control that opens onto a single fixed row is noise on
   // a status line.
@@ -5433,24 +5474,267 @@ function paintTools() {
       : "No tools enabled for this conversation";
   }
 
-  // The button says which way the press goes rather than naming the state it is
-  // already in: at anything short of everything it selects all, and only at
-  // exactly everything does it offer the opposite.
-  const all = $("tools-all");
-  all.textContent = active.size === granted.length ? "Select none" : "Select all";
-  all.onclick = () =>
-    saveToolSelection(active.size === granted.length ? [] : null);
-
-  const host = $("tools-rows");
-  host.innerHTML = "";
-  for (const tool of toolCatalog) {
-    host.appendChild(toolRow(tool, active));
-  }
+  paintToolAll($("tools-all"), active, saveToolSelection);
+  paintToolChooser($("tools-rows"), active, {
+    toggle: toggleTool,
+    package: togglePackage,
+  });
 
   const hint = $("tools-hint");
   hint.textContent = active.size
-    ? "Unchecked tools are not offered to the model at all."
+    ? "Tools that are off are not offered to the model at all."
     : "The model will have no tools and must answer from the conversation.";
+}
+
+// The "Select all" / "Select none" control, one control with two states. The
+// label says which way the press goes rather than naming the state it is
+// already in: at anything short of everything it selects all, and only at
+// exactly everything does it offer the opposite.
+function paintToolAll(button, active, save) {
+  const granted = grantedTools();
+  button.textContent = active.size === granted.length ? "Select none" : "Select all";
+  button.disabled = !granted.length;
+  button.onclick = () => save(active.size === granted.length ? [] : null);
+}
+
+// The stored value for a set of active tools. `null` when every granted tool is
+// on, so the selection keeps meaning "all of them" as the registry grows; the
+// registry-ordered list otherwise (D50).
+function selectionValue(next) {
+  const granted = grantedTools();
+  return next.size === granted.length ? null : granted.filter((name) => next.has(name));
+}
+
+// The chooser, in both places it appears: the composer's popup, where it
+// narrows this conversation, and Settings › Tools, where it decides what a new
+// one starts with. One painter because two renderings of one catalog is how the
+// two come to disagree about which tools a package holds (D50, D120).
+//
+// Built-in tools stay one checkbox each. A package is a card with its mark and
+// its tools as buttons, mirroring the Tools page in the administration panel;
+// `change.package` switches the whole package, `change.toggle` one tool.
+function paintToolChooser(host, active, change) {
+  host.replaceChildren();
+
+  const described = new Set(toolPackages.map((pkg) => pkg.id));
+  const packages = toolPackages
+    .map((pkg) => ({ pkg, tools: packageTools(pkg.id) }))
+    .filter((entry) => entry.tools.length);
+  if (packages.length) {
+    host.appendChild(el("div", "tool-section-head", "Packages"));
+    const grid = el("div", "tool-package-grid");
+    for (const entry of packages) {
+      grid.appendChild(toolPackageCard(entry.pkg, entry.tools, active, change));
+    }
+    host.appendChild(grid);
+  }
+
+  // A tool whose package the server did not describe is still a tool that can
+  // run; it falls back to the built-in list rather than disappearing from a
+  // chooser whose job is to show the whole surface.
+  const builtins = toolCatalog.filter(
+    (tool) => !tool.package || !described.has(tool.package));
+  if (builtins.length) {
+    host.appendChild(el("div", "tool-section-head", "Built in"));
+    for (const tool of builtins) {
+      host.appendChild(toolRow(tool, active, change.toggle));
+    }
+  }
+}
+
+function packageTools(packageId) {
+  return toolCatalog.filter((tool) => tool.package === packageId);
+}
+
+// One package, drawn like a Tools-page tile that kept its tools: the mark and
+// name identify the capability, the header switches all of its granted tools,
+// and the buttons beneath keep the per-tool split the package was made for —
+// `blender_view` without `blender` is a real choice (D100).
+function toolPackageCard(pkg, tools, active, change) {
+  const card = el("div", "tool-package");
+  const granted = tools.filter((tool) => tool.allowed);
+  const on = granted.filter((tool) => active.has(tool.name));
+  const allOn = granted.length > 0 && on.length === granted.length;
+  card.classList.toggle("added", allOn);
+  card.classList.toggle("ungranted", granted.length === 0);
+
+  const head = el("button", "tool-package-head");
+  head.type = "button";
+  head.disabled = granted.length === 0;
+  // The summary says what the package is; the first line says what the press
+  // does, because a header that toggles everything is not obvious from the
+  // mark alone.
+  head.title = granted.length
+    ? `${allOn ? "Turn all off" : "Turn all on"}\n${packageTitle(pkg, tools)}`
+    : packageTitle(pkg, tools);
+  head.appendChild(packageLogo(pkg));
+  const text = el("span", "tool-package-text");
+  text.appendChild(el("span", "tool-package-title", pkg.title));
+  if (pkg.publisher === "community") {
+    text.appendChild(el("span", "tool-package-badge", "community"));
+  }
+  head.appendChild(text);
+  head.appendChild(el("span", "tool-package-state", packageState(granted.length, on.length)));
+  head.onclick = () => change.package(pkg.id, !allOn);
+  card.appendChild(head);
+
+  const row = el("div", "tool-package-tools");
+  for (const tool of tools) {
+    row.appendChild(toolPackageButton(tool, active, change.toggle));
+  }
+  card.appendChild(row);
+  return card;
+}
+
+// A package tool as a toggle button. It carries the same facts the built-in row
+// does — on or off, whether it writes, whether it is a diagnostic — because a
+// tool does not stop having those properties by being in a package.
+function toolPackageButton(tool, active, toggle) {
+  const button = el("button", "tool-toggle");
+  button.type = "button";
+  button.setAttribute("aria-pressed", String(tool.allowed && active.has(tool.name)));
+  button.disabled = !tool.allowed;
+  button.appendChild(el("span", "tool-toggle-name", tool.name));
+  if (tool.allowed && tool.mutating) {
+    button.appendChild(el("span", "tool-tag", "writes"));
+  }
+  if (tool.diagnostic) {
+    button.appendChild(el("span", "tool-tag diag", "diagnostic"));
+  }
+  button.title = tool.allowed
+    ? (tool.description || "").replace(/\s+/g, " ").trim()
+    : ungrantedReason(tool);
+  if (tool.allowed) {
+    button.onclick = () => toggle(tool.name, !active.has(tool.name));
+  } else {
+    // A disabled button's `title` is not reliably announced; put the reason in
+    // the name so the one thing this row exists to say is read out.
+    button.setAttribute("aria-label", `${tool.name}: ${ungrantedReason(tool)}`);
+  }
+  return button;
+}
+
+// "All 3 on", "1 of 3 on", "Off", or "Not granted". The figure is the
+// selection, not the package's health: a package can be enabled and granted to
+// nobody, which is the state an operator fixes on the Roles page.
+function packageState(total, on) {
+  if (!total) return "Not granted";
+  if (!on) return "Off";
+  if (on === total) return total === 1 ? "On" : `All ${total} on`;
+  return `${on} of ${total} on`;
+}
+
+function packageTitle(pkg, tools) {
+  const parts = [pkg.summary || pkg.title];
+  const ungranted = tools.filter((tool) => !tool.allowed).length;
+  if (ungranted) {
+    parts.push(
+      `${ungranted} of ${tools.length} tools not granted to this account. ` +
+        "An administrator grants tools in a role, on the Roles page.",
+    );
+  }
+  return parts.join("\n");
+}
+
+// The package's mark, from `logos/` beside the model marks. An SVG is preferred
+// because it scales; the supplied Blender mark is a PNG, so the same stem is
+// tried with that extension second. The winner is remembered per package, so a
+// repaint does not re-request a file that is not there. A package with neither
+// gets its initial, as the Tools page's tiles do.
+const packageLogoFiles = new Map();
+function packageLogo(pkg) {
+  const monogram = el(
+    "span",
+    "tool-package-mono",
+    (pkg.title || pkg.id || "?").slice(0, 1).toUpperCase(),
+  );
+  if (!pkg.id || packageLogoFiles.get(pkg.id) === null) return monogram;
+
+  const image = document.createElement("img");
+  image.alt = "";
+  image.className = "tool-package-logo";
+  const known = packageLogoFiles.get(pkg.id);
+  const types = known ? [known] : ["svg", "png"];
+  let attempt = 0;
+  const next = () => {
+    if (attempt >= types.length) {
+      packageLogoFiles.set(pkg.id, null);
+      if (image.parentNode) image.replaceWith(monogram);
+      return;
+    }
+    image.src = `logos/${pkg.id}.${types[attempt]}`;
+    attempt += 1;
+  };
+  image.onload = () => packageLogoFiles.set(pkg.id, types[attempt - 1]);
+  image.onerror = next;
+  next();
+  return image;
+}
+
+// Settings › Tools: the same chooser over the account's default rather than
+// this conversation's selection (D120). The two are painted from one function
+// so a package's tools cannot be grouped one way in the popup and another way
+// in Settings.
+function defaultActiveTools() {
+  const granted = grantedTools();
+  if (accountDefaults.tools === null) return new Set(granted);
+  const wanted = new Set(accountDefaults.tools || []);
+  return new Set(granted.filter((name) => wanted.has(name)));
+}
+
+function paintDefaultTools() {
+  const host = $("pref-tools-rows");
+  if (!host) return;
+  const granted = grantedTools();
+  const active = defaultActiveTools();
+
+  host.replaceChildren();
+  if (!toolCatalog.length) {
+    host.appendChild(el("p", "none", "The tool list could not be read."));
+  } else {
+    paintToolChooser(host, active, {
+      toggle: toggleDefaultTool,
+      package: toggleDefaultPackage,
+    });
+  }
+
+  $("pref-tools-state").textContent = !granted.length
+    ? "No tools are granted to this account."
+    : active.size === granted.length
+      ? `All ${granted.length} tools on.`
+      : `${active.size} of ${granted.length} tools on.`;
+  paintToolAll($("pref-tools-all"), active, saveDefaultToolSelection);
+}
+
+function toggleDefaultTool(name, on) {
+  const next = defaultActiveTools();
+  if (on) next.add(name);
+  else next.delete(name);
+  saveDefaultToolSelection(selectionValue(next));
+}
+
+function toggleDefaultPackage(packageId, on) {
+  const next = defaultActiveTools();
+  for (const tool of packageTools(packageId)) {
+    if (!tool.allowed) continue;
+    if (on) next.add(tool.name);
+    else next.delete(tool.name);
+  }
+  saveDefaultToolSelection(selectionValue(next));
+}
+
+// The account's default, written through the same route as its default model.
+// The reply is the authority: the server intersects the list against the live
+// grant, so the buttons are repainted from what was actually stored.
+async function saveDefaultToolSelection(next) {
+  const note = $("pref-tools-note");
+  try {
+    applyDefaults(await api("PATCH", "/api/me/defaults", { tools: next }));
+    note.textContent = "Saved. New conversations start with these tools.";
+  } catch (error) {
+    note.textContent = `Could not save: ${error.message}`;
+    paintDefaultTools();
+  }
 }
 
 // One row: a checkbox, the name, and what the tool does.
@@ -5458,7 +5742,7 @@ function paintTools() {
 // A `<label>` so the description is inside the hit area, and the checkbox is a
 // real input so it arrives in the tab order and reads correctly to a screen
 // reader without any aria of ours.
-function toolRow(tool, active) {
+function toolRow(tool, active, onToggle) {
   const row = el("label", "tool-row");
   const box = el("input");
   box.type = "checkbox";
@@ -5498,7 +5782,7 @@ function toolRow(tool, active) {
   // On `change` rather than on the label's click: a label forwards the click to
   // its input, so handling both would toggle twice and land back where it
   // started.
-  box.onchange = () => toggleTool(tool.name, box.checked);
+  box.onchange = () => onToggle(tool.name, box.checked);
   row.append(box, text);
   return row;
 }
@@ -5544,13 +5828,20 @@ function toggleTool(name, on) {
   const next = activeTools();
   if (on) next.add(name);
   else next.delete(name);
+  saveToolSelection(selectionValue(next));
+}
 
-  // Back to the default when everything is on, rather than storing a list that
-  // names every tool. The two look the same today and diverge the moment the
-  // appliance installs another tool — one keeps meaning "all of them".
-  const granted = grantedTools();
-  const all = next.size === granted.length;
-  saveToolSelection(all ? null : granted.filter((tool) => next.has(tool)));
+// A package's header switches all of its granted tools at once. The ungranted
+// ones are ignored: a selection is a narrowing of the grant, so there is no
+// state in which one of them could be "on" here.
+function togglePackage(packageId, on) {
+  const next = activeTools();
+  for (const tool of packageTools(packageId)) {
+    if (!tool.allowed) continue;
+    if (on) next.add(tool.name);
+    else next.delete(tool.name);
+  }
+  saveToolSelection(selectionValue(next));
 }
 
 // The server states the result, so the panel shows what was actually stored
@@ -5558,6 +5849,10 @@ function toggleTool(name, on) {
 async function saveToolSelection(next) {
   if (drafting()) {
     draftToolSelection = next;
+    // The draft now holds a choice of its own, so a later default saved in
+    // Settings must not overwrite it. `null` is itself a choice here — Select
+    // all — which is why this is a flag rather than a test of the value.
+    draftToolsTouched = true;
     paintTools();
     return;
   }
@@ -6839,6 +7134,7 @@ async function openSession(id, branchId = null) {
     draftWorkingDir = null;
     draftAttachments = [];
     draftToolSelection = null;
+    draftToolsTouched = false;
     draftModel = null;
     draftReasoning = null;
     draftApproval = null;
@@ -7341,10 +7637,13 @@ function showDraft() {
   // A new conversation starts on this window's machine unless the role withholds
   // it. The previous draft's choice is not a preference for the next one (D118).
   draftMachine = "";
-  // Back to the defaults for a new conversation: every granted tool, and the
-  // account's own model and reasoning. A narrowing chosen for one conversation
-  // is not a preference stated for the next.
-  draftToolSelection = null;
+  // Back to the defaults for a new conversation: the account's own model,
+  // reasoning level and tool selection (D120). A narrowing chosen for one
+  // conversation is not a preference stated for the next, and an explicit
+  // "Select all" in a draft must not be mistaken for "no choice" here —
+  // hence the flag rather than a `null` test.
+  draftToolSelection = accountDefaults.tools;
+  draftToolsTouched = false;
   draftModel = null;
   draftReasoning = null;
   draftApproval = null;
@@ -7496,6 +7795,7 @@ async function startSession() {
   draftWorkingDir = null;
   draftAttachments = [];
   draftToolSelection = null;
+  draftToolsTouched = false;
   draftModel = null;
   draftReasoning = null;
   draftApproval = null;

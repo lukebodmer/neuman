@@ -18,12 +18,15 @@ import asyncio
 import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from fakes import FakeRuntime
 from surface import CATALOG, ORIGIN, PASSWORD, build_surface
+
+from neuman_server.adapters.registry import load_registry
 
 COOKIE = "neuman_session"
 
@@ -2676,6 +2679,84 @@ def test_a_granted_diagnostic_is_listed_and_marked(surface, client):
     assert tools["hog"]["diagnostic"] is True
 
 
+def test_the_tool_list_carries_the_package_a_tool_belongs_to(surface, client):
+    """The chooser groups package tools as the Tools page does (D101, D120).
+
+    `package` is `null` for a built-in, and the package entry carries only the
+    facts a person needs to recognise the capability: its title, summary and
+    publisher. A package is present only when one of its tools is in the list,
+    so a disabled package cannot become a chooser row with nothing behind it.
+    """
+
+    tools_dir = Path(__file__).resolve().parents[2] / "tools"
+    surface.services.registry = load_registry(tools_dir).installed(lambda: ["blender"])
+    surface.services.baseline = {
+        "schema_version": 2,
+        "defaults": {
+            "tools": ["fs_read", "blender", "blender_scene", "blender_view"],
+            "files_read": ["/srv/eng"],
+            "files_write": ["/srv/eng/work"],
+            "auto_accept": "safe",
+            "models": ["m"],
+        },
+        "packages": ["blender"],
+        "roles": {},
+        "users": [{"name": "alice"}],
+        **CATALOG,
+    }
+    surface.store_baseline()
+
+    authenticate(surface, client)
+    body = client.get("/api/tools").json()
+    tools = {tool["name"]: tool for tool in body["tools"]}
+    assert tools["fs_read"]["package"] is None
+    assert tools["blender"]["package"] == "blender"
+
+    packages = {package["id"]: package for package in body["packages"]}
+    assert set(packages) == {"blender"}
+    assert packages["blender"]["title"] == "Blender"
+    assert packages["blender"]["publisher"] == "neuman"
+    assert packages["blender"]["tools"] == [
+        "blender",
+        "blender_scene",
+        "blender_view",
+    ]
+
+
+def test_a_disabled_package_is_not_a_chooser_row(surface, client):
+    """Installed is the registry's answer, and that is what the chooser draws.
+
+    The baseline may still name a package that is switched off (a role keeps
+    the grant so enabling it again restores what it said), so the packages in
+    the payload are derived from the tools actually present rather than from
+    the baseline. A disabled package's tools cannot be selected, and a row for
+    it would only say so twice.
+    """
+
+    tools_dir = Path(__file__).resolve().parents[2] / "tools"
+    surface.services.registry = load_registry(tools_dir).installed(lambda: [])
+    surface.services.baseline = {
+        "schema_version": 2,
+        "defaults": {
+            "tools": ["fs_read"],
+            "files_read": ["/srv/eng"],
+            "files_write": [],
+            "auto_accept": "safe",
+            "models": ["m"],
+        },
+        "packages": ["blender"],
+        "roles": {},
+        "users": [{"name": "alice"}],
+        **CATALOG,
+    }
+    surface.store_baseline()
+
+    authenticate(surface, client)
+    body = client.get("/api/tools").json()
+    assert body["packages"] == []
+    assert all(tool["package"] is None for tool in body["tools"])
+
+
 def test_a_new_session_selects_no_tools_in_particular(surface, client):
     """`None`, not a list of everything installed (D50).
 
@@ -3235,13 +3316,21 @@ def test_an_account_can_set_a_default_model(surface, client):
     """
 
     csrf = authenticate(surface, client)
-    assert client.get("/api/me").json()["defaults"] == {"model": None, "reasoning": None}
+    assert client.get("/api/me").json()["defaults"] == {
+        "model": None,
+        "reasoning": None,
+        "tools": None,
+    }
 
     response = client.patch(
         "/api/me/defaults", json={"model": "m"}, headers={"x-csrf-token": csrf}
     )
     assert response.status_code == 200, response.text
-    assert response.json()["defaults"] == {"model": "m", "reasoning": None}
+    assert response.json()["defaults"] == {
+        "model": "m",
+        "reasoning": None,
+        "tools": None,
+    }
 
     assert client.get("/api/me").json()["defaults"]["model"] == "m"
 
@@ -3255,6 +3344,118 @@ def test_a_default_model_must_be_granted(surface, client):
     )
     assert response.status_code == 403, response.text
     assert response.json()["error"] == "model_not_granted"
+
+
+def test_an_account_can_set_default_tools(surface, client):
+    """The default is an account preference, and `null` still means every tool.
+
+    The distinction D50 makes on a branch is the one D120 makes here: a stored
+    list is a narrowing, and clearing it is `null` rather than a list naming
+    everything installed today. The value rides back with the identity so the
+    draft can paint it before the first request.
+    """
+
+    csrf = authenticate(surface, client)
+    response = client.patch(
+        "/api/me/defaults",
+        json={"tools": ["fs_read"]},
+        headers={"x-csrf-token": csrf},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["defaults"] == {
+        "model": None,
+        "reasoning": None,
+        "tools": ["fs_read"],
+    }
+    assert client.get("/api/me").json()["defaults"]["tools"] == ["fs_read"]
+
+    cleared = client.patch(
+        "/api/me/defaults",
+        json={"tools": None},
+        headers={"x-csrf-token": csrf},
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["defaults"]["tools"] is None
+
+
+def test_setting_default_tools_leaves_the_model_default_alone(surface, client):
+    """One key at a time: a tools write is not a reason to clear the model pair.
+
+    `PATCH` means what it says: the client sends the control the person
+    touched. Treating an absent `model` as `None` would have made every tool
+    save silently clear the default model, which is the kind of drift the two
+    halves of D53 warn about.
+    """
+
+    csrf = authenticate(surface, client)
+    client.patch("/api/me/defaults", json={"model": "m"}, headers={"x-csrf-token": csrf})
+    response = client.patch(
+        "/api/me/defaults",
+        json={"tools": []},
+        headers={"x-csrf-token": csrf},
+    )
+    assert response.status_code == 200, response.text
+    defaults = response.json()["defaults"]
+    assert defaults["model"] == "m", defaults
+    assert defaults["tools"] == [], "an empty list is not the same as no default"
+
+
+def test_the_model_pair_and_the_tools_can_be_set_together(surface, client):
+    """One request, one policy read, and both fields written.
+
+    The two are separate store calls because the model pair is one choice and
+    the tool list is another, but the route composes policy once and the reply
+    is the row both writes left behind.
+    """
+
+    csrf = authenticate(surface, client)
+    response = client.patch(
+        "/api/me/defaults",
+        json={"model": "m", "reasoning": None, "tools": ["fs_read"]},
+        headers={"x-csrf-token": csrf},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["defaults"] == {
+        "model": "m",
+        "reasoning": None,
+        "tools": ["fs_read"],
+    }
+
+
+def test_a_default_tool_selection_is_narrowed_to_the_grant(surface, client):
+    """A stale checkbox is dropped, not refused — the branch rule, applied here.
+
+    `fs_list` is installed on this appliance and granted to nobody. A default
+    that names it is a selection made before a revocation; refusing the whole
+    write would leave the user unable to save anything until they reloaded.
+    """
+
+    csrf = authenticate(surface, client)
+    response = client.patch(
+        "/api/me/defaults",
+        json={"tools": ["fs_read", "fs_list", "fs_read"]},
+        headers={"x-csrf-token": csrf},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["defaults"]["tools"] == ["fs_read"]
+
+
+def test_default_tools_must_be_a_list_of_names(surface, client):
+    """Typed before the store sees them, like every other self-scoped write."""
+
+    csrf = authenticate(surface, client)
+    for body in ({"tools": "fs_read"}, {"tools": [1]}, {"tools": [""]}):
+        response = client.patch("/api/me/defaults", json=body, headers={"x-csrf-token": csrf})
+        assert response.status_code == 400, (body, response.text)
+        assert response.json()["error"] == "invalid_tools"
+
+
+def test_a_default_tool_selection_needs_the_csrf_token(surface, client):
+    """A state-changing self-scoped route carries the same guard as the rest."""
+
+    authenticate(surface, client)
+    response = client.patch("/api/me/defaults", json={"tools": []})
+    assert response.status_code in (401, 403), response.text
 
 
 def test_the_module_passes_the_reply_budget_to_the_server():
@@ -4323,6 +4524,30 @@ def test_the_identity_response_carries_the_accounts_instructions(surface, client
     login = client.post("/api/login", json={"username": "alice", "password": PASSWORD})
     assert login.status_code == 200, login.text
     assert login.json()["instructions"] == "Keep replies short."
+
+
+def test_the_identity_response_carries_the_default_tools(surface, client):
+    """Both routes, for the reason the instructions are on both.
+
+    A preference present on sign-in and absent on reload would give a draft the
+    right tools once and every-tool afterwards. The row stores a tuple and the
+    wire carries a list; this is the seam where that conversion could drop the
+    value or turn `[]` into `None`.
+    """
+
+    authenticate(surface, client)
+    surface.accounts.rows["alice"].default_tools = ("fs_read", "fs_write")
+
+    me = client.get("/api/me")
+    assert me.status_code == 200, me.text
+    assert me.json()["defaults"]["tools"] == ["fs_read", "fs_write"]
+
+    login = client.post("/api/login", json={"username": "alice", "password": PASSWORD})
+    assert login.status_code == 200, login.text
+    assert login.json()["defaults"]["tools"] == ["fs_read", "fs_write"]
+
+    surface.accounts.rows["alice"].default_tools = ()
+    assert client.get("/api/me").json()["defaults"]["tools"] == []
 
 
 def test_the_accounts_instructions_are_stored_and_returned(surface, client):

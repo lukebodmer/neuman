@@ -92,6 +92,7 @@ class FakeAccountRecord:
     instructions: str = ""
     default_model: str | None = None
     default_reasoning: str | None = None
+    default_tools: tuple[str, ...] | None = None
 
     @property
     def disabled(self) -> bool:
@@ -156,6 +157,15 @@ class FakeAccounts:
             return None
         row.default_model = model
         row.default_reasoning = reasoning
+        return row
+
+    async def set_default_tools(
+        self, *, name: str, tools: Sequence[str] | None
+    ) -> FakeAccountRecord | None:
+        row = await self.by_name(name)
+        if row is None:
+            return None
+        row.default_tools = None if tools is None else tuple(tools)
         return row
 
     async def set_disabled(self, *, name: str, disabled: bool) -> FakeAccountRecord | None:

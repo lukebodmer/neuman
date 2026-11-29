@@ -990,7 +990,9 @@ Final until explicitly reversed here, with a new entry.
   tool, silently withholding it from every branch created before it. The client
   keeps the same distinction: `null` is Select all, `[]` is a user who switched
   everything off, and toggling the last tool back on stores `null` rather than a
-  complete list.
+  complete list. *Extended by D120:* an account may name the value a new branch
+  starts with, so a branch need not begin at `null`; that value is a narrowing
+  under the same rule, and `null` still means every granted tool.
 
   Per branch and not policy. It is state on the branch row, like `working_dir`
   and `attachments` (current state, not history), and deliberately not an
@@ -1035,14 +1037,17 @@ Final until explicitly reversed here, with a new entry.
   early when the dialog is open, which is the same rule D49 states for the row
   menu and Escape — one press, one dismissal.
 
-  **Tools are not in Permissions.** The composer's tool chip is where tools are
-  seen and chosen (D50), so the old `#policy` list rendered the same grant
-  twice. What is left is reach stated in a user's terms rather than policy's
-  field names — where you can read and write, which hosts `web_fetch` can
-  reach, and what bounds a turn — with provenance beside each value, because
-  "why can I do this" is the follow-up. It remains a *reading*: the one policy
-  field a user authors is `auto_accept`, and that is a chip beside the decision
-  it governs.
+  **Tools are not in Permissions.** The composer's tool chip is where a
+  conversation's tools are seen and chosen (D50), so the old `#policy` list
+  rendered the same grant twice. What is left is reach stated in a user's terms
+  rather than policy's field names — where you can read and write, which hosts
+  `web_fetch` can reach, and what bounds a turn — with provenance beside each
+  value, because "why can I do this" is the follow-up. It remains a *reading*:
+  the one policy field a user authors is `auto_accept`, and that is a chip beside
+  the decision it governs. Settings › Tools is not a second rendering of that
+  grant: it sets the account's default for new conversations, and the branch it
+  seeds is still narrowed by the same chip and intersected by the same gate
+  (D120).
 
   Usage is **today only**, from a new self-scoped `GET /api/usage`. `usage_daily`
   keeps a row per day, so history is there — but the cap it is measured against
@@ -3720,6 +3725,56 @@ Final until explicitly reversed here, with a new entry.
   socket. **Rejected: asking the closing window to confirm.** The failure is the
   close, not an intent to stop, and a dialog on a lid closing cannot be
   answered.
+
+- **D120 — An account sets the tools a new conversation starts with, and the
+  chooser draws packages as buttons.** D50 made `tool_selection` a property of a
+  branch, so every new conversation began with every granted tool: a person who
+  never wanted a mutating tool had to untick it once per conversation, and the
+  chip carried the same narrowing every time. The default is the account's
+  answer to that, stored beside `default_model` and `default_reasoning` on the
+  `accounts` row (0005). `NULL` is every granted tool and an array is a
+  narrowing, exactly the distinction D50 makes on the branch; `[]` is a real
+  default for a person who wants new conversations to start with no tools.
+
+  **It cannot widen anything.** The client stages the default as the draft's
+  `tool_selection`, the branch PATCH intersects it with `gate.grantable`, and
+  the harness intersects it again when the schemas are built. No route reads
+  `default_tools` to decide what may run. It is not policy, it bumps no
+  generation and revokes nothing; an operator's grant remains the ceiling.
+
+  **The chooser mirrors the Tools page.** Built-in tools remain one checkbox
+  each. An enabled package is a card carrying the package's mark, name,
+  publisher and selection state; the header switches every granted tool in it,
+  and the package's tools are toggle buttons beneath it. The individual buttons
+  are deliberate: `blender_view` without `blender` is the read-only/asking split
+  the Blender package was built around (D100), and one package-level switch
+  would take that choice away. A package is present only when it is enabled —
+  it is not in the registry otherwise — and an ungranted tool stays visible and
+  disabled with its reason, as in the built-in list. The same painter draws the
+  composer's popup and Settings › Tools, so the two cannot disagree about what a
+  package holds.
+
+  **A default is a starting point, not a rewrite.** Changing it does not touch
+  an open branch, and a draft the person has already changed by hand keeps the
+  choice it holds while a default is saved behind it. A conversation created
+  before the default existed is unchanged by it. The client keeps a flag for
+  "the draft has its own choice" rather than testing for `null`, because Select
+  all is itself a choice and `null` is its value.
+
+  **The cost.** A tool choice now lives in two places — the branch being used
+  and the account's default for the next one — so a person who wants a different
+  starting set in two clients gets the account's answer in both, and changing it
+  on one changes it for the other. The chooser's DOM is built in JS rather than
+  in the markup, because one painter has to serve two dialogs; the price is that
+  the package cards are not visible to a source test that reads HTML alone.
+  **Rejected: a package-level switch only.** It is the shorter UI and it loses
+  the per-tool split the package exists for. **Rejected: applying the default
+  on the server at `POST /api/sessions`.** The default model and reasoning are
+  staged by the client the same way, and a task's agent step or an API-created
+  session has no person choosing a default; making creation read an account
+  preference would give those paths a setting they never asked for. **Rejected:
+  storing the default as a complete list of every granted tool.** It would
+  silently withhold a tool installed tomorrow, the failure D50 already refuses.
 
 ## Platform ground truth
 

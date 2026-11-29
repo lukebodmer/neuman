@@ -23,7 +23,7 @@ key and names its delete behaviour; **bold** marks the primary key.
 
 | Table | Key | Columns | Holds |
 |---|---|---|---|
-| `accounts` | **`id`** TEXT | `name` TEXT UNIQUE (case-insensitively unique), `password_hash` TEXT, `must_change_password` BOOL, `disabled_at` TSTZ, `first_seen` TSTZ, `last_seen` TSTZ (moved by every login and session use), `palette` TEXT `'dark'`, `collapse_reasoning` BOOL, `active_minutes` INT `30`, `instructions` TEXT `''`, `default_model` TEXT NULL, `default_reasoning` TEXT NULL | One row per account. The row *is* the identity; disabling it is the revocation. |
+| `accounts` | **`id`** TEXT | `name` TEXT UNIQUE (case-insensitively unique), `password_hash` TEXT, `must_change_password` BOOL, `disabled_at` TSTZ, `first_seen` TSTZ, `last_seen` TSTZ (moved by every login and session use), `palette` TEXT `'dark'`, `collapse_reasoning` BOOL, `active_minutes` INT `30`, `instructions` TEXT `''`, `default_model` TEXT NULL, `default_reasoning` TEXT NULL, `default_tools` JSONB NULL | One row per account. The row *is* the identity; disabling it is the revocation. |
 | `groups` | **`id`** TEXT | `name` TEXT UNIQUE, `created_at` TSTZ | Policy groups. `neuman-admin` is built in. |
 | `group_members` | **(`group_id`, `account_id`)** | both → their table CASCADE | Membership, read live for every policy composition. |
 | `settings` | **`key`** TEXT | `value` JSONB, `updated_at` TSTZ | The runtime baseline and prompt (D68). |
@@ -87,12 +87,20 @@ is the revocation (D17). There is no home either: the client reports the home
 
 It also carries what the person chose for themselves: the client palette,
 whether reasoning is folded (D53), how long a session stays in the account's
-working set after it is last looked at (D63), and their own standing
-instructions for the model (D65). None of that is governed state — it grants nothing, and the
+working set after it is last looked at (D63), their own standing instructions
+for the model (D65), and the model, reasoning level and tools a new conversation
+starts with (D50, D120). None of that is governed state — it grants nothing, and the
 instructions ride into the prompt where they are bounded like everything else.
 They live on this row rather than in a preferences table because they are read
 alongside the identity, and a join on that read would buy extensibility an
 `ALTER TABLE` already provides.
+
+`default_tools` is a JSONB array or `NULL`, and the two mean different things:
+`NULL` is every granted tool, so a new conversation keeps tracking the registry
+as an operator installs more, while `[]` is a person who wants new conversations
+to start with no tools. It is a preference, not policy: the client stages it as
+the new branch's `tool_selection`, and the branch PATCH intersects it against
+the live grant exactly as it does a selection made in the chooser (0005).
 
 **`groups` / `group_members`** — policy keys (D16). A grant names a group; a
 person reaches it through membership. `neuman-admin` is the built-in operator

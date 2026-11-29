@@ -3058,9 +3058,13 @@ async function catalogChanged(data, tab) {
 // files are the client's own, so the content security policy's `img-src
 // 'self'` admits them and nothing else; a missing file is a monogram rather
 // than a broken image.
-// Stems with no file, remembered so a section that repaints every second and a
-// half during a download asks for each missing logo once, not every time.
-const missingLogos = new Set();
+//
+// A stem may be an SVG or a PNG. SVG is tried first because a vector mark
+// scales; the Blender package's supplied mark is a PNG, so the same stem is
+// tried with that extension next. The resolved file — or `null` for a stem with
+// neither — is remembered, so a section that repaints every second and a half
+// during a download does not re-request it each time.
+const logoFiles = new Map();
 
 // Logos that are a single colour. Drawn as a mask filled with the palette's text
 // colour rather than as an image, so a black mark is not lost on the dark
@@ -3069,7 +3073,7 @@ const monoLogos = new Set(["kimi", "openrouter"]);
 
 function logo(stem, label) {
   const monogram = element("span", "admin-tile-mono", (label || "?").slice(0, 1).toUpperCase());
-  if (!stem || missingLogos.has(stem)) return monogram;
+  if (!stem || logoFiles.get(stem) === null) return monogram;
   if (monoLogos.has(stem)) {
     const mark = element("span", "admin-tile-mark");
     // Set here rather than in the stylesheet, which holds only the mask's
@@ -3080,12 +3084,22 @@ function logo(stem, label) {
     return mark;
   }
   const image = document.createElement("img");
-  image.src = `logos/${stem}.svg`;
   image.alt = "";
-  image.onerror = () => {
-    missingLogos.add(stem);
-    image.replaceWith(monogram);
+  const known = logoFiles.get(stem);
+  const types = known ? [known] : ["svg", "png"];
+  let attempt = 0;
+  const next = () => {
+    if (attempt >= types.length) {
+      logoFiles.set(stem, null);
+      if (image.parentNode) image.replaceWith(monogram);
+      return;
+    }
+    image.src = `logos/${stem}.${types[attempt]}`;
+    attempt += 1;
   };
+  image.onload = () => logoFiles.set(stem, types[attempt - 1]);
+  image.onerror = next;
+  next();
   return image;
 }
 
@@ -3294,6 +3308,7 @@ async function loadTools() {
   $("package-tiles").replaceChildren(
     ...data.packages.map((pkg) =>
       tile({
+        stem: pkg.id,
         mark: pkg.title,
         label: pkg.title,
         caption: pkg.enabled ? "enabled" : "enable",

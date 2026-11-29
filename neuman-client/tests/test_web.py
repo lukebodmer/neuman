@@ -217,9 +217,10 @@ def test_the_settings_dialog_is_opened_directly_by_the_account_chip():
         assert f'id="pane-{pane}"' in markup
         assert f'id="tab-{pane}"' in markup
 
-    # Tools are deliberately *not* here any more: the composer's tool chip is
-    # where they are seen and chosen (D50), and the old `#policy` list rendered
-    # them a second time.
+    # A per-conversation tool list is deliberately *not* here: the composer's
+    # chip is where that is seen and chosen (D50), and the old `#policy` list
+    # rendered it a second time. The Tools pane sets the account's default for
+    # the next conversation (D120), which is a different statement.
     assert 'id="policy"' not in markup
     assert "renderPolicy" not in script
 
@@ -4878,6 +4879,71 @@ def test_the_assistant_pane_rides_with_the_identity_and_saves_on_a_press():
 
     assert 'api("PATCH", "/api/me/instructions"' in script
     assert '$("pref-instructions-save").onclick = saveInstructions;' in script
+
+
+def test_the_tool_chooser_draws_packages_as_buttons_and_built_ins_as_rows():
+    """The Tools page's shape, in the composer's chooser (D101, D120).
+
+    A package is a card with its mark and its tools as toggle buttons; a
+    built-in tool stays one checkbox. Both are painted by one function, because
+    two renderings of the same catalog is how a package's tools come to be
+    grouped one way in the popup and another way in Settings.
+
+    The per-tool buttons are not decoration: `blender_view` without `blender`
+    is the read-only/asking split the package was built around (D100), so a
+    single package-level switch would take a real choice away.
+    """
+
+    markup = (WEB / "index.html").read_text()
+    script = (WEB / "neuman.js").read_text()
+    css = (WEB / "neuman.css").read_text()
+
+    assert 'id="tools-rows"' in markup
+    assert "function paintToolChooser(" in script, "the shared chooser painter is gone"
+    assert 'paintToolChooser($("tools-rows"' in script, "the popup does not use it"
+    assert "paintToolChooser(host" in script, "Settings does not use the same painter"
+
+    # A package's tool is a button whose state is `aria-pressed`, not an input.
+    assert 'el("button", "tool-toggle")' in script
+    assert 'button.setAttribute("aria-pressed"' in script
+    assert '.tool-toggle[aria-pressed="true"]' in css, "a switch has no on state"
+
+    # The supplied Blender mark is a PNG, tried after the SVG extension so a
+    # future package can ship either without a second lookup table.
+    assert (WEB / "logos" / "blender.png").is_file(), "the Blender mark is missing"
+    assert "logos/${pkg.id}.${types[attempt]}" in script
+
+
+def test_the_tools_pane_sets_the_default_for_new_conversations():
+    """Settings › Tools writes the account's default, not the open branch (D120).
+
+    The draft stages the stored default, and a draft that has been changed by
+    hand keeps its choice: saving a preference is not a request to rewrite the
+    conversation on screen. `null` is a real value here — every granted tool —
+    so the untouched test is a flag rather than a null check.
+    """
+
+    markup = (WEB / "index.html").read_text()
+    script = (WEB / "neuman.js").read_text()
+
+    assert 'id="tab-tools"' in markup, "the Tools tab is not in the dialog"
+    assert 'id="pane-tools"' in markup, "the Tools pane is not in the dialog"
+    assert 'id="pref-tools-rows"' in markup, "the default chooser has no host"
+    assert 'id="pref-tools-all"' in markup, "the default chooser has no Select all"
+    assert 'id="pref-tools-state"' in markup
+    assert 'id="pref-tools-note"' in markup
+
+    tabs = re.search(r"const SETTINGS_TABS = \[([^\]]*)\]", script)
+    assert tabs and '"tools"' in tabs.group(1), "the Tools tab is not selectable"
+
+    # Two identity paths carry the default, and one route writes it.
+    assert "Array.isArray(d.tools) ? d.tools : null" in script
+    assert 'api("PATCH", "/api/me/defaults", { tools: next })' in script
+
+    # The draft starts from it, and a manual choice in the draft is respected.
+    assert "draftToolSelection = accountDefaults.tools;" in script
+    assert "draftToolsTouched = false;" in script
+    assert "if (drafting() && !draftToolsTouched)" in script
 
 
 def test_the_working_set_window_is_a_setting_the_account_keeps():

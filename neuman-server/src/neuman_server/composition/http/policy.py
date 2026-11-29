@@ -289,6 +289,13 @@ async def _my_tools(request: Request) -> Response:
         )
 
     tools = []
+    # Package id -> the tool names actually in this account's surface. Derived
+    # from the tools appended below rather than from `catalog.packages()`
+    # directly: a disabled package is not installed, and a package whose every
+    # tool is an ungranted diagnostic is not shown either, so a package list
+    # built separately could offer a chooser row with no tools behind it.
+    package_tools: dict[str, list[str]] = {}
+    catalog = services.registry.catalog
     for name in services.registry.names():
         manifest = services.registry.get(name)
         assert manifest is not None
@@ -300,6 +307,7 @@ async def _my_tools(request: Request) -> Response:
         # over it and nothing on screen saying it exists.
         if manifest.diagnostic and not decision.allowed:
             continue
+        package = catalog.package_of(name)
         tools.append(
             {
                 "name": name,
@@ -320,7 +328,29 @@ async def _my_tools(request: Request) -> Response:
                 "needs": sorted(manifest.needs),
                 "allowed": decision.allowed,
                 "reason": decision.reason,
+                # None for a built-in. The chooser draws built-ins as one
+                # checkbox each and a package's tools as the package's buttons
+                # (D120); the id is what groups them.
+                "package": package,
             }
         )
+        if package is not None:
+            package_tools.setdefault(package, []).append(name)
 
-    return JSONResponse({"tools": tools})
+    # The packages with a tool in the list, in the catalog's own order. Only the
+    # facts a chooser needs: the title and mark identify it, and the summary is
+    # its hover text. `requires` and the tools' full manifests are the admin
+    # page's job, not a user choosing what this conversation may do.
+    packages = [
+        {
+            "id": package.id,
+            "title": package.title,
+            "summary": package.summary,
+            "publisher": package.publisher,
+            "tools": package_tools[package.id],
+        }
+        for package in catalog.packages()
+        if package.id in package_tools
+    ]
+
+    return JSONResponse({"tools": tools, "packages": packages})

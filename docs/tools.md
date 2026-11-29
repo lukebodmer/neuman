@@ -136,6 +136,17 @@ goes to the client's `hosts/<id>.log`. The host and the package's tools are told
 the socket in one variable, `NEUMAN_HOST_SOCKET`, and the host is told the
 program the client found in `NEUMAN_HOST_PROGRAM`.
 
+**A package is a card in the tool chooser.** The composer's chooser groups
+enabled packages by their mark: the package's header switches all of its granted
+tools, and the tools themselves are toggle buttons beneath it, so
+`blender_view` can stay on while `blender` is off. Built-in tools remain one
+checkbox each, and a tool in a disabled package is absent because it is not in
+the registry. Settings › Tools draws the same catalog with the same painter and
+writes the account's default for a new conversation (D120): `NULL` is every
+granted tool and `[]` is none. The default is staged by the client as the new
+branch's `tool_selection` and intersected by the branch PATCH, so it is a
+narrowing like any other and never a grant.
+
 ## Approval: what asks, and when
 
 Two manifest flags decide whether a person is asked. `mutating` means the call
