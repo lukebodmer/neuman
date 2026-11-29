@@ -4737,3 +4737,25 @@ alternative on a machine with no third-party apt source is no browser at all.
   so a reused `WORK` cannot keep an older layout.
 - **The check:** the rebuilt package signed, passed `codesign --verify --deep
   --strict`, was accepted by the notary service, and stapled.
+
+### N194 — macOS trusted the appliance certificate; the bundled Python did not
+- **What:** the signed client installed and the login card opened, but signing
+  in to `https://nemo.lan:8443` answered `cannot reach ...: [SSL:
+  CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed
+  certificate`. The same certificate had been added to the macOS Keychain and
+  `security add-trusted-cert` had succeeded.
+- **Cause:** two trust stores, one name. macOS Keychain trust is what `curl`
+  and Chrome consult; the bundled CPython is OpenSSL, and
+  `ssl.create_default_context()` reads OpenSSL's default verify paths (or
+  `SSL_CERT_FILE`), not the Keychain. A self-signed deployment certificate is
+  therefore trusted by the operating system and still unknown to the client.
+- **Fix:** `deploy/macos/launcher.c` sets `SSL_CERT_FILE` to
+  `~/Library/Application Support/Neuman/client/ca.pem` when that file exists
+  and the environment has not named another store. The file is a PEM bundle of
+  the public roots plus the appliance certificate, because `SSL_CERT_FILE`
+  replaces the default store rather than adding to it; keeping the public roots
+  is what lets `web_fetch` reach the internet from the same process tree. An
+  explicit `SSL_CERT_FILE` wins.
+- **The check:** the bundled Python fetched `/healthz` with the CA file set and
+  failed without it; the client then signed in. `deploy/macos/README.md` carries
+  the exact `cat` and test commands.

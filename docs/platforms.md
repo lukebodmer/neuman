@@ -221,6 +221,12 @@ download page is the way to a newer file.
   field while the installation has none, and stores it only after a successful
   login (D114); `neuman-client login` remains for a scripted install. This is
   what makes the package work with no terminal.
+- **TLS trust is the bundled Python's, not the Keychain's.** A self-signed
+  appliance certificate added to Keychain Access makes `curl` and Chrome trust
+  it but not `neuman-client`, whose OpenSSL store is separate. Put a PEM bundle
+  of the public roots plus the appliance certificate at
+  `~/Library/Application Support/Neuman/client/ca.pem`; the app's launcher sets
+  `SSL_CERT_FILE` to it. `deploy/macos/README.md` has the commands.
 - **Updating is a new `.pkg`.** The running client compares its build id with
   the file in the bundle and exits `75` at its next idle moment, so a long job
   survives the install; the installer does not kill it (D111). There is no

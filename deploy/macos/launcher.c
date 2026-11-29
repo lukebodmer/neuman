@@ -32,6 +32,34 @@
 
 #define PATH_MAX_SAFE 4096
 
+static void adopt_ca_bundle(void) {
+    /* The bundled Python uses OpenSSL's trust store, not the macOS Keychain;
+       `security add-trusted-cert` therefore does not reach it. A deployment
+       with a self-signed appliance puts the appliance certificate in a PEM
+       bundle beside the client's state, and this makes every Python process
+       the bundle starts — the daemon, doctor, tools, web_fetch — read it.
+
+       `SSL_CERT_FILE` replaces the default store, so the file must contain the
+       public roots as well as the deployment's certificate. An explicit
+       SSL_CERT_FILE in the environment wins. */
+    const char *home = getenv("HOME");
+    if (home == NULL || getenv("SSL_CERT_FILE") != NULL) {
+        return;
+    }
+
+    char path[PATH_MAX_SAFE];
+    int written = snprintf(
+        path, sizeof(path), "%s/Library/Application Support/Neuman/client/ca.pem", home
+    );
+    if (written < 0 || (size_t)written >= sizeof(path)) {
+        return;
+    }
+    if (access(path, R_OK) == 0) {
+        setenv("SSL_CERT_FILE", path, 1);
+    }
+}
+
+
 static int kickstart(const char *label) {
     char target[256];
     int written = snprintf(target, sizeof(target), "gui/%d/%s", getuid(), label);
@@ -117,6 +145,7 @@ int main(int argc, char **argv) {
         open_existing_ui();
     }
 
+    adopt_ca_bundle();
     argv[0] = target;
     execv(target, argv);
     perror("Neuman");

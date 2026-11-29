@@ -171,6 +171,7 @@ The wrapper sets what the package knows; the rest is a flag.
 | `NEUMAN_BROWSE_SOCKET` | The browser bridge's socket; set on every tool the client runs |
 | `NEUMAN_BROWSE_TAB` | Where `browse` remembers its own tab; set on every tool, so macOS state stays out of `~/.local` |
 | `NEUMAN_CLIENT_BUILD_ID_FILE` | The installed build id the running client compares itself against; the `.pkg` wrapper points it inside the bundle |
+| `SSL_CERT_FILE` | The bundled Python's CA store on macOS; the app's launcher points it at `~/Library/Application Support/Neuman/client/ca.pem` when it exists |
 | `NEUMAN_BROWSER_CHROMIUM`, `NEUMAN_BROWSER_RSYNC` | Substituted into `neuman-browser` at build time |
 | `NEUMAN_BROWSER_PROFILE` | The profile `neuman-browser` opens, where the default for its browser is not wanted |
 

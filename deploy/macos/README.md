@@ -118,6 +118,48 @@ real limit, not a policy refusal: the tool's own error is the OS's
 `Permission denied`, and a role that grants `$HOME/Documents` is legal in
 Neuman while macOS still refuses it until consent exists.
 
+## A self-signed appliance certificate
+
+The bundled Python speaks TLS through OpenSSL, not the macOS Keychain. Adding
+the appliance's certificate in Keychain Access, or with
+`security add-trusted-cert`, makes `curl` and Chrome trust it; it does **not**
+make `neuman-client` trust it, and the login answers
+`CERTIFICATE_VERIFY_FAILED: self-signed certificate`.
+
+Put a PEM bundle at:
+
+```
+~/Library/Application Support/Neuman/client/ca.pem
+```
+
+It must contain the public roots as well as the appliance certificate, because
+`SSL_CERT_FILE` replaces the default store rather than adding to it:
+
+```bash
+mkdir -p "$HOME/Library/Application Support/Neuman/client"
+cat /etc/ssl/cert.pem "$HOME/Downloads/nemo.lan.crt" \
+  > "$HOME/Library/Application Support/Neuman/client/ca.pem"
+```
+
+If `/etc/ssl/cert.pem` is missing, use the roots bundled with the client's pip:
+
+```bash
+cat /Applications/Neuman.app/Contents/Resources/python/lib/python3.12/site-packages/pip/_vendor/certifi/cacert.pem \
+    "$HOME/Downloads/nemo.lan.crt" \
+  > "$HOME/Library/Application Support/Neuman/client/ca.pem"
+```
+
+The app's launcher sets `SSL_CERT_FILE` to that path when it exists, so the
+daemon, `doctor`, and every tool the client runs use it. An explicit
+`SSL_CERT_FILE` in the environment wins. Test the store with the bundled
+Python before the client:
+
+```bash
+SSL_CERT_FILE="$HOME/Library/Application Support/Neuman/client/ca.pem" \
+  /Applications/Neuman.app/Contents/Resources/python/bin/python3 -c \
+  'import urllib.request; print(urllib.request.urlopen("https://nemo.lan:8443/healthz").read().decode())'
+```
+
 ## Updating
 
 There is no auto-update in v1 (D75). Install the new `.pkg` over the old one.
