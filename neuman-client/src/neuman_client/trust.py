@@ -256,6 +256,9 @@ def write_ca_bundle(state_dir: Path, certificate: Certificate) -> Path:
         handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(handle, "w", encoding="utf-8") as stream:
             stream.write(text)
+            # `O_CREAT` mode only applies to a new file; an existing `ca.pem`
+            # must not keep a broader mode from an earlier write.
+            os.fchmod(stream.fileno(), 0o600)
     except OSError as error:
         raise TrustError(f"cannot write {path}: {error}") from error
 

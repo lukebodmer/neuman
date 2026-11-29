@@ -55,8 +55,12 @@ def test_writing_the_bundle_makes_this_process_use_it(monkeypatch, tmp_path):
 
     previous = os.environ.get("SSL_CERT_FILE")
     try:
-        path = trust.write_ca_bundle(tmp_path / "client", _certificate())
-        assert path == tmp_path / "client" / "ca.pem"
+        state = tmp_path / "client"
+        state.mkdir()
+        (state / "ca.pem").write_text("OLD\n", encoding="utf-8")
+        (state / "ca.pem").chmod(0o644)
+        path = trust.write_ca_bundle(state, _certificate())
+        assert path == state / "ca.pem"
         assert path.stat().st_mode & 0o777 == 0o600
         assert "PUBLIC ROOTS" in path.read_text(encoding="utf-8")
         assert os.environ["SSL_CERT_FILE"] == str(path)
