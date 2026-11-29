@@ -115,8 +115,15 @@ xcrun clang -O2 -Wall -Wextra -DNEUMAN_TARGET='"neuman-client"' \
 xcrun clang -O2 -Wall -Wextra -DNEUMAN_TARGET='"neuman-browser"' \
     "$HERE/launcher.c" -o "$APP/Contents/MacOS/neuman-browser"
 
-install -m 0755 "$HERE/bin/neuman-client-service" "$APP/Contents/MacOS/neuman-client-service"
-install -m 0755 "$HERE/bin/neuman-browser-service" "$APP/Contents/MacOS/neuman-browser-service"
+# The launchd services are resources, not nested code. A script in
+# Contents/MacOS is treated by codesign as a subcomponent of the bundle and
+# cannot carry a valid Mach-O signature; the same script under Resources is
+# sealed by the app's signature and run by launchd like any other executable.
+install -d "$APP/Contents/Resources/services"
+install -m 0755 "$HERE/bin/neuman-client-service" \
+    "$APP/Contents/Resources/services/neuman-client-service"
+install -m 0755 "$HERE/bin/neuman-browser-service" \
+    "$APP/Contents/Resources/services/neuman-browser-service"
 
 # The CLI shims. They name the installed app rather than resolving `$0`: a
 # symlink would make the launcher compute the wrong Resources path.
@@ -149,17 +156,9 @@ if [ -n "${CODESIGN_ID:-}" ]; then
         fi
     done < <(find "$APP/Contents" -type f -print0)
 
-    # The wrappers and the launchd services are scripts. They are executable
-    # code inside the bundle, so they carry a signature too, without the
-    # hardened-runtime options a Mach-O can use. Mach-O files were signed above
-    # and must not be re-signed without those options.
-    while IFS= read -r -d '' file; do
-        if file "$file" | grep -q 'Mach-O'; then
-            continue
-        fi
-        codesign --force --timestamp --sign "$CODESIGN_ID" "$file"
-    done < <(find "$APP/Contents" -type f -perm -111 -print0)
-
+    # Only Mach-O files are signed. The shell wrappers under Resources are
+    # sealed by the app bundle's signature; signing a script separately makes
+    # codesign treat it as nested code it cannot validate.
     codesign --force --options runtime --timestamp \
         --entitlements "$HERE/entitlements.plist" --sign "$CODESIGN_ID" "$APP"
     codesign --verify --deep --strict --verbose=2 "$APP"

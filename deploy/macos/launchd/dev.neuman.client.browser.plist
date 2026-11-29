@@ -6,7 +6,7 @@
 	<string>dev.neuman.client.browser</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/Applications/Neuman.app/Contents/MacOS/neuman-browser-service</string>
+		<string>/Applications/Neuman.app/Contents/Resources/services/neuman-browser-service</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>

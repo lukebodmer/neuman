@@ -6,7 +6,7 @@
 	<string>dev.neuman.client</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/Applications/Neuman.app/Contents/MacOS/neuman-client-service</string>
+		<string>/Applications/Neuman.app/Contents/Resources/services/neuman-client-service</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
