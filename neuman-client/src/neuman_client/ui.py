@@ -477,6 +477,8 @@ class UiServer:
         socket = browse_socket()
         length = len(os.fsencode(str(socket))) if socket else 0
         limit = 104 if sys.platform == "darwin" else 108
+        # The TCC read may prompt macOS; it must not hold the UI's event loop.
+        tcc = await asyncio.to_thread(tcc_status)
         payload = {
             "platform": sys.platform,
             "machine": self._machine,
@@ -487,7 +489,7 @@ class UiServer:
             "socket": str(socket) if socket else None,
             "socket_length": length,
             "socket_limit": limit,
-            "tcc": tcc_status(),
+            "tcc": tcc,
         }
         writer.write(
             _response(
