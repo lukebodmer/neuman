@@ -938,6 +938,47 @@ def test_a_completed_turn_can_be_forked_into_a_sibling_branch(surface, client):
     assert len(reopened["messages"]) == 2  # the user turn and the reply
 
 
+def test_a_branch_carries_what_it_spent_today_and_a_fork_starts_at_zero(surface, client):
+    """The caption is on screen before the next step lands (D37).
+
+    The socket only speaks while a turn runs, so a figure that came only from
+    `usage` frames would be blank every time a conversation was opened. The
+    session payload carries it instead, summed from the price each step
+    recorded — and a fork carries none of its source's, because that spend was
+    spent in the branch it came from (D83).
+    """
+
+    row = surface.agent_sessions.seed(account_id="acct-alice")
+    branch = row.branch_id
+    for kind, payload in (
+        (
+            "response_final",
+            {
+                "message": {"role": "assistant", "content": "done"},
+                "usage": {"total_tokens": 1000},
+                "cost_usd": 0.25,
+                "cost_estimated": False,
+            },
+        ),
+        ("harness_event", {"type": "turn_complete", "reason": "stop"}),
+    ):
+        asyncio.run(surface.events.append(branch_id=branch, kind=kind, payload=payload))
+    csrf = authenticate(surface, client, "alice")
+
+    opened = client.get(f"/api/sessions/{row.id}").json()
+    assert opened["branch"]["cost_today"] == {
+        "usd": 0.25,
+        "estimated": False,
+        "unpriced": 0,
+    }
+
+    forked = client.post(
+        f"/api/branches/{branch}/fork", json={}, headers={"x-csrf-token": csrf}
+    ).json()["branch"]
+    reopened = client.get(f"/api/sessions/{row.id}?branch={forked['id']}").json()
+    assert "cost_today" not in reopened["branch"], reopened["branch"]
+
+
 def test_the_projection_keeps_tool_calls_paired_with_their_results():
     """The pairing the transcript renders, asserted on the projection directly.
 

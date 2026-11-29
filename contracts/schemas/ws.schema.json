@@ -401,6 +401,27 @@
           "type": "integer",
           "minimum": 1,
           "description": "The history size, in tokens, above which this turn will summarize the oldest span and continue. This is what a capacity bar should measure against, not `context_tokens`: the window reserves room for the reply, a margin and the compaction reserve before the conversation gets any, so on a 65,536-token model compaction fires at 30,311 and a bar against the window sat a little under half full at the moment it happened — which reads as a defect rather than as the designed behaviour. `context_tokens` remains the fact models are compared on and belongs in the detail; this is the number being approached. Absent when the window is unknown, like `context_tokens`."
+        },
+        "cost_today": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "usd"
+          ],
+          "properties": {
+            "usd": {
+              "type": "number",
+              "minimum": 0
+            },
+            "estimated": {
+              "type": "boolean"
+            },
+            "unpriced": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "description": "What this branch has spent today (since 00:00 UTC), summed from the rows it wrote itself: a fork inherits its source's transcript but not its bill, so a copied prefix contributes nothing. Sent with every step so the figure survives a reload and needs no counter in memory; it is the branch's day, not the conversation's life and not the session's. Absent when no step today could be priced — a local model, whose spend is unknown rather than zero, so the client shows no figure instead of $0.00. `estimated` means some part came from declared rates rather than a provider's own charge. `unpriced` counts the steps today that could not be priced, in which case `usd` is a floor and the client marks it as one. Compaction's own model calls are included, recorded on the row that spent them."
         }
       }
     },

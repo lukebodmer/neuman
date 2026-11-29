@@ -532,7 +532,9 @@ Final until explicitly reversed here, with a new entry.
 
 - **D37 — A turn's cost is reported by the provider where possible, computed
   only where it is not, and the difference is carried to the surface.**
-  The session footer shows a running total in USD beside the token counts.
+  The caption above the context bar shows what the branch has spent today, in
+  USD, summed from the log rather than kept in a counter (see the last
+  paragraph).
   `decision/harness/pricing.py` is the only place that turns usage into money,
   and it prefers the provider's own figure to arithmetic of ours.
   **Reported beats computed, and it was already arriving.** OpenRouter returns
@@ -553,8 +555,8 @@ Final until explicitly reversed here, with a new entry.
   not discount — null rather than 0, because a provider without the discount is
   not one whose cache hits are free.
   **`estimated` is part of the number.** A figure the provider billed and a
-  figure we multiplied are different claims, and the flag latches over a
-  session: one computed step makes the total an estimate. The client renders
+  figure we multiplied are different claims, and the flag latches over the
+  day: one computed step makes the total an estimate. The client renders
   that as a `~` prefix. Stating it is what makes the known inaccuracies
   tolerable rather than hidden — DeepSeek charges half rate off-peak, and
   pricing by wall clock would put a clock and a Chinese public holiday calendar
@@ -566,14 +568,37 @@ Final until explicitly reversed here, with a new entry.
   reported `0.0` a *price* rather than a missing field — checked for presence,
   not truth, because `or` would discard a genuinely free turn and fall through
   to arithmetic that invents a different number.
-  **Per session, in memory.** The total sits beside the context bar, which
-  describes this conversation, so a daily figure next to a per-session bar would
-  read as the same scope when it is not — the daily token budget in
-  `UsageRepository` remains the per-day accounting and stays separate. It is
-  held in a dict keyed by session rather than persisted: it is a running
-  read-out of a live conversation, not a record anything bills on, and it resets
-  with the server. A cost column on the usage ledger is the right home if that
-  ever stops being true.
+  **Per branch, per day, from the log.** The caption is the branch's own spend
+  since 00:00 UTC, summed from the price each row recorded
+  (`EventStore.spend_since`). It is not a counter in memory, and it used to be:
+  a dict on the `Harness`, which the socket builds per turn — so the figure
+  restarted with every message while this entry called it a session total
+  (N197). Reading the log instead makes two rules fall out:
+  * **A fork starts at zero.** A fork copies a prefix of its source's
+    `response_final` rows; that spend was the source's, and billing it once per
+    fork would make a session's total grow every time a branch was cut from it.
+    `copy_prefix` no longer copies a response's price, and the sum also skips
+    rows at or below `inherited_event_count`, which covers what it copied
+    before that.
+  * **Compaction is spend.** The summariser is a model call and is billed like
+    one. Its usage leaves the context manager on the compaction action and is
+    priced onto the compaction row, failed attempts included — a call that
+    produced nothing was still read. Before this, compaction reached neither
+    the ledger nor the event log, so no total could have included it.
+  **A floor is marked.** A step with no price adds nothing and increments
+  `unpriced`; the client prints the figure with `+` and says in the title how
+  many steps it could not include. A branch with nothing priced today shows no
+  figure at all rather than `$0.00` — the local-model case, by the same rule as
+  above.
+  **The costs.** One aggregate over the branch's own rows per step, beside the
+  projection read of the same rows, and one grouped query when a session is
+  opened; `(branch_id, kind)` narrows it, and a `(branch_id, ts)` index would be
+  a migration for a read already bounded by the branch (D103). "Today" is UTC,
+  like the token budget, so the figure turns over at 00:00 UTC and an idle
+  conversation keeps its last reading until the next step or the next time it is
+  opened. And the caption and the context bar are not the same scope: the bar is
+  this branch's context, the figure is this branch's *day*, and the daily token
+  budget in `UsageRepository` remains the per-account accounting.
 
 - **D38 — There is one admin surface, and the model does not reach it.**
   `neuman-admin` is the only way to administer a running appliance. The admin

@@ -1433,7 +1433,7 @@ def test_token_counts_are_not_in_the_transcript():
     assert "note(usageLine" not in script, (
         "usage is still written into the transcript as a note"
     )
-    assert '$("usage").textContent = usageLine' in script
+    assert '$("usage").textContent = costLine' in script
 
 
 def test_the_transcript_does_not_shrink_to_fit_the_window():
@@ -3619,44 +3619,62 @@ def test_the_reasoning_preference_governs_unfolding_not_recording():
     )
 
 
-def test_the_caption_above_the_bar_is_the_spend_and_nothing_else():
-    """A model with no price gets no caption, so the gauge stands alone.
+def test_the_caption_above_the_bar_is_the_branchs_day_and_nothing_else():
+    """A model with no price gets no caption, and the figure says what it covers.
 
     The status line is a footnote to the message box, and the caption over the
-    bar is the one figure the gauge cannot show: `92k in · 92k out · 184k total
-    tokens` put three labelled values above an 80px gauge and pushed the spend
-    off the end of the line.
+    bar is the one figure the gauge cannot show: the spend. `92k in · 92k out ·
+    184k total tokens` put three labelled values above an 80px gauge and pushed
+    the spend off the end of the line, and `↓2.4k` answered a question nobody
+    asked for the same reason.
 
-    `↓2.4k` was the caption where no rate could price the turn, on the argument
-    that output tokens are the only cost a free model has — which is a local
-    model. It answered a question nobody asked: the bar is the reading, and a
-    lone count above it, sharing its line with no other figure, reads as another
-    control on the status line rather than as the bar's caption. So an unpriced
-    turn shows nothing, and the gauge sits alone.
-
-    That is also how "local" is recognised here, and it is not a proxy:
-    `session_cost_usd` is sent only when `turn_cost` could price the step, and it
-    declines for a model with no declared rates. The exact counts are not
-    deleted — they are on the caption's title, where `usageTitle` has always put
-    them.
+    What the number *means* is the part that has to survive: it is this branch's
+    own spend since 00:00 UTC, summed by the server from the price each step
+    recorded — not a per-turn delta, not the session, and not a figure that dies
+    with the turn that produced it. So the client paints it from the branch
+    payload as well as from a live frame, and the two marks it can carry say what
+    they mean: `~` for a figure computed from declared rates, `+` for a floor
+    because some of today's steps could not be priced (D37).
     """
 
     script = (WEB / "neuman.js").read_text()
     code = re.sub(r"//.*", "", script)
 
-    match = re.search(r"function usageLine\(usage, frame\)\s*\{(.*?)\n\}", code, re.S)
-    assert match, "usageLine is gone; this test would pass vacuously"
-    body = match.group(1)
-    assert "money(" in body, "the spend is no longer the caption"
+    line = re.search(r"function costLine\(cost\)\s*\{(.*?)\n\}", code, re.S)
+    assert line, "costLine is gone; this test would pass vacuously"
+    body = line.group(1)
+    assert "cost.usd" in body, "the caption is not the spend"
+    assert "toFixed(4)" in body and "toFixed(2)" in body, "a sub-cent total rounds to free"
+    assert "cost.unpriced" in body and '"+"' in body, "a floor is printed as a total"
+    assert "cost.estimated" in body and "~" in body, "an estimate is not marked"
     assert "↑" not in body and "↓" not in body, "a token count is back over the gauge"
     assert "total" not in body, "the redundant total is back on the status line"
     assert "compactTokens" not in code, (
         "the arrow helper outlived its only caller; dead code is not a reading"
     )
 
-    title = re.search(r"function usageTitle\(usage\)\s*\{(.*?)\n\}", code, re.S)
+    # The exact counts are not deleted — they are on the caption's title, where
+    # `usageTitle` has always put them, now beside what the spend covers.
+    title = re.search(r"function usageTitle\(usage, cost\)\s*\{(.*?)\n\}", code, re.S)
     assert title, "usageTitle is gone; the numbers were deleted rather than moved"
     assert "toLocaleString" in title.group(1), "the title is not the exact count"
+    assert "spendTitle" in title.group(1), "the caption's title does not say what it is"
+
+    # Opened from history, with no live frame yet: the figure still has to be
+    # there, because it is the branch's day and not something the socket saw.
+    paint = re.search(r"function paintUsage\(view\)\s*\{(.*?)\n\}", code, re.S)
+    assert paint, "paintUsage is gone"
+    assert "view.costToday" in paint.group(1), (
+        "the spend is not painted when a conversation is opened"
+    )
+
+    # A frame carries the whole day, so one without a figure means there is
+    # nothing priced today — not that yesterday's total may stay on screen.
+    frame = re.search(r'case "usage":(.*?)break;', code, re.S)
+    assert frame, "the usage frame handler is gone"
+    assert "frame.cost_today ?? null" in frame.group(1), (
+        "a frame without a price leaves an older day's figure on screen"
+    )
 
     # Clearing the line on a new session has to clear the title with it, or the
     # exact figures of the last session sit on an empty status line.

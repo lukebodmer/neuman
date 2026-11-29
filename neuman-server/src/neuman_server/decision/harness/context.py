@@ -494,9 +494,12 @@ class ContextManager:
         api_key_file: str | None,
         budget_tokens: int | None,
         reasoning: ReasoningControl | None = None,
-    ) -> str:
+    ) -> tuple[str, list[dict[str, Any]]]:
         """Fold `head` into `anchor`, in pieces when it is too large to send at
         once.
+
+        Returns the summary (empty when every call failed) and the usage each
+        call reported, for the caller that records the spend (D37).
 
         The history being compacted is, by construction, about as large as the
         window it must be made to fit inside — so sending it as one message
@@ -521,8 +524,12 @@ class ContextManager:
 
         current = anchor
         merged_anything = False
+        # Every call's usage, merged or not: a piece that came back empty was
+        # still read and billed, and pricing only the replies that helped would
+        # make a failed summarisation look free.
+        usages: list[dict[str, Any]] = []
         for chunk in self._chunk(head, limit):
-            merged = await self._summarise_once(
+            merged, usage = await self._summarise_once(
                 self._serialise(chunk),
                 current,
                 gateway,
@@ -531,6 +538,8 @@ class ContextManager:
                 api_key_file=api_key_file,
                 reasoning=reasoning,
             )
+            if usage:
+                usages.append(usage)
             if merged:
                 current = merged
                 merged_anything = True
@@ -541,7 +550,7 @@ class ContextManager:
             # the summariser is broken, and returning what was merged so far
             # would present a partial anchor as complete. That is the silent
             # loss this module exists to prevent, so it fails by name instead.
-        return current if merged_anything else ""
+        return (current if merged_anything else ""), usages
 
     def _serialise(self, messages: list[dict[str, Any]]) -> str:
         """Render `messages` as flat text for the summariser.
@@ -621,14 +630,21 @@ class ContextManager:
         endpoint: str | None,
         api_key_file: str | None = None,
         reasoning: ReasoningControl | None = None,
-    ) -> str:
-        """One summarisation call. Returns "" when it fails.
+    ) -> tuple[str, dict[str, Any]]:
+        """One summarisation call. Returns the text, and the usage it reported.
 
         Failure is swallowed deliberately *here* and reported by the caller: a
         provider refusing to summarise is a reason the turn cannot continue,
         not a traceback out of the context manager — and the previous version
         let a 400 propagate as a turn-ending model error that named the wrong
         cause.
+
+        The usage travels with the text because a summarisation is a model call
+        and is billed like one. It used to be dropped, so compaction spent
+        tokens that reached neither the ledger nor the event log — and a
+        branch's spend that omits every summary is not the branch's spend
+        (D37). Empty when the provider reported none, which is "not measured"
+        rather than "free" (D37).
         """
 
         request: dict[str, Any] = {
@@ -656,6 +672,10 @@ class ContextManager:
 
         pieces: list[str] = []
         thought_parts: list[str] = []
+        # Merged the way the turn's own stream is (`_fold_chunk`), so a
+        # provider that splits its usage over several events reports the same
+        # figure here as it does for a step.
+        usage: dict[str, Any] = {}
         try:
             async for chunk in gateway.stream(
                 request, endpoint=endpoint, api_key_file=api_key_file
@@ -664,13 +684,15 @@ class ContextManager:
                     pieces.append(str(chunk.data.get("text", "")))
                 elif chunk.kind == "reasoning":
                     thought_parts.append(str(chunk.data.get("text", "")))
+                elif chunk.kind == "usage" and isinstance(chunk.data, dict):
+                    usage.update(chunk.data)
         except Exception as exc:  # noqa: BLE001 - reported, not raised
             _log.warning("compaction failed", fields={"error": str(exc)})
-            return ""
+            return "", usage
 
         summary = "".join(pieces).strip()
         if summary:
-            return summary
+            return summary, usage
 
         # Reasoning only. A model that spent its whole budget thinking has still
         # produced a description of the conversation, and a rough summary beats
@@ -682,9 +704,9 @@ class ContextManager:
                 "compaction fell back to the model's reasoning",
                 fields={"chars": len(thought)},
             )
-            return thought[-4000:]
+            return thought[-4000:], usage
 
-        return ""
+        return "", usage
 
     def _chunk(self, messages: list[dict[str, Any]], limit: int) -> list[list[dict[str, Any]]]:
         """Split `messages` into runs that each estimate under `limit` tokens.
@@ -878,7 +900,7 @@ class ContextManager:
             # itself, at the cost of a model call, changing nothing.
             return messages
 
-        summary = await self._summarise(
+        summary, usages = await self._summarise(
             fresh,
             gateway,
             anchor=self._existing_anchor(head),
@@ -898,7 +920,9 @@ class ContextManager:
                 ContextAction(
                     "compact_failed",
                     _key("compact_failed", len(head)),
-                    {"messages": len(head)},
+                    # The calls happened whether or not they helped. The usage
+                    # is carried so the caller can record what they cost (D37).
+                    {"messages": len(head), "usages": usages},
                 )
             )
             return messages
@@ -917,8 +941,14 @@ class ContextManager:
                 # The replacement list is recorded so projection reproduces
                 # exactly what the next request saw. `summarized_messages`
                 # counts what was folded *this* time, not the anchor, so the
-                # client's note describes the move that happened.
-                {"summarized_messages": len(fresh), "messages": result},
+                # client's note describes the move that happened. `usages` is
+                # what the model calls consumed, which the caller prices into
+                # the branch's spend (D37).
+                {
+                    "summarized_messages": len(fresh),
+                    "messages": result,
+                    "usages": usages,
+                },
             )
         )
         return result

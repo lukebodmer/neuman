@@ -148,8 +148,8 @@ def _pending_json(item: Any) -> dict[str, Any]:
     }
 
 
-def _branch_json(row: Any) -> dict[str, Any]:
-    return {
+def _branch_json(row: Any, cost: dict[str, Any] | None = None) -> dict[str, Any]:
+    body = {
         "id": row.id,
         "session_id": row.session_id,
         "created_at": row.created_at.isoformat(),
@@ -172,6 +172,13 @@ def _branch_json(row: Any) -> dict[str, Any]:
         # labels a fork with it. Null until the branch has said something.
         "first_message": row.first_message,
     }
+    # What the branch has spent since 00:00 UTC, when anything of it could be
+    # priced. Carried with the branch rather than left to the live stream so
+    # the caption is there when a conversation is opened, not only after its
+    # next step lands (D37). Absent, never zero, when nothing had a price.
+    if cost is not None:
+        body["cost_today"] = cost
+    return body
 
 
 async def _list_sessions(request: Request) -> Response:
@@ -479,6 +486,10 @@ async def _get_session(request: Request) -> Response:
 
         store = EventStore(conn)
         events = await store.read(branch.id, kinds=PROJECTION_KINDS)
+        # One query for the whole session rather than one per branch: the
+        # switcher shows every branch, and each carries its own day's spend.
+        spends = await store.spend_since([item.id for item in all_branches])
+        costs = {branch_id: spend.to_json() for branch_id, spend in spends.items()}
         # The row this projection can be trusted through, and the one a socket
         # resuming this branch must be cut at (D113). Equal to `max(seq)` on an
         # idle branch; on a running one it is the last durable boundary, so the
@@ -495,8 +506,8 @@ async def _get_session(request: Request) -> Response:
     return JSONResponse(
         {
             **_session_json(row),
-            "branches": [_branch_json(item) for item in all_branches],
-            "branch": _branch_json(branch),
+            "branches": [_branch_json(item, costs.get(item.id)) for item in all_branches],
+            "branch": _branch_json(branch, costs.get(branch.id)),
             # Where the live stream picks up: a window draws the projection, then
             # applies the frames the socket resumes it with, and no row appears
             # twice because both halves are cut here.

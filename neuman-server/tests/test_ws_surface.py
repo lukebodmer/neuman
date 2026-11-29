@@ -47,6 +47,33 @@ def validate_frame(frame: dict) -> None:
         pytest.fail(f"frame violates the ws contract: {frame}\n{exc.message}")
 
 
+def test_the_day_spend_the_server_builds_satisfies_the_contract():
+    """The wire shape is built once, and the contract has to accept *that*.
+
+    `BranchSpend.to_json` is the only place the frame's `cost_today` and a
+    branch's `cost_today` are spelled, so validating a hand-written copy here
+    would test the copy. This builds the frame from the same method the socket
+    does (D37).
+    """
+
+    from neuman_server.decision.harness.ports import BranchSpend
+
+    frame = {
+        "type": "usage",
+        "usage": {"prompt_tokens": 10},
+        "cost_today": BranchSpend(usd=0.25, estimated=False, unpriced=2).to_json(),
+    }
+    validate_frame(frame)
+
+    # And the shape is closed: a field the client does not know is refused by
+    # the schema rather than travelling unnoticed.
+    from jsonschema import ValidationError
+    from neuman_contracts import ws as contract
+
+    with pytest.raises(ValidationError):
+        contract.validate({**frame, "cost_today": {"usd": 0.25, "currency": "USD"}})
+
+
 # Every frame the socket should ever emit in these tests arrives immediately —
 # the gateway and the client are fakes with no latency. A read that does not
 # return

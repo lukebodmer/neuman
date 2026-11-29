@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Any, Protocol
 
 __all__ = [
+    "BranchSpend",
     "Chunk",
     "DispatchOutcome",
     "EventRecord",
@@ -308,6 +309,39 @@ class EventRecord(Protocol):
     def payload(self) -> dict[str, Any]: ...
 
 
+@dataclass(frozen=True, slots=True)
+class BranchSpend:
+    """What one branch has spent since a moment, from the rows it wrote.
+
+    `usd` is None when no step in the window could be priced — a local model,
+    whose spend is unknown rather than zero (D37). `unpriced` counts the steps
+    that could not be priced, so a caller can say the figure is a floor rather
+    than present it as a total. `estimated` is true when any priced part came
+    from declared rates rather than a provider's own charge.
+
+    **Only the branch's own rows.** A fork inherits its source's transcript,
+    and the spend in it was spent there; counting the copies would bill one
+    call once per fork, which is why `copy_prefix` strips a copied response's
+    usage and price at all (D37, D83).
+    """
+
+    usd: float | None
+    estimated: bool = False
+    unpriced: int = 0
+
+    def to_json(self) -> dict[str, Any] | None:
+        """The wire shape, or None when there is nothing to say.
+
+        One conversion for the two surfaces that carry it — the `usage` frame
+        and a branch in the session payload — because two spellings of one
+        figure is how a client ends up reading only one of them.
+        """
+
+        if self.usd is None:
+            return None
+        return {"usd": self.usd, "estimated": self.estimated, "unpriced": self.unpriced}
+
+
 class EventRepository(Protocol):
     """The append-only log of one branch."""
 
@@ -328,6 +362,18 @@ class EventRepository(Protocol):
         """Every event, or only those whose `kind` is named. Oldest first."""
 
     async def last_of_kind(self, branch_id: str, kind: str) -> EventRecord | None: ...
+
+    async def spend_since(
+        self, branch_ids: Sequence[str], *, since: datetime | None = None
+    ) -> dict[str, BranchSpend]:
+        """What each branch has spent since `since` (default: 00:00 UTC today).
+
+        Summed from the rows that carried the price rather than from a counter:
+        the figure has to survive a restart, a reload and a fork, and the log is
+        the only thing here that does (D37). A branch with nothing to say is
+        absent from the mapping rather than present at zero — unknown is not
+        free.
+        """
 
 
 @dataclass(frozen=True, slots=True)

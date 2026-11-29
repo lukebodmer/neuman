@@ -16,6 +16,7 @@ from typing import Any
 from neuman_server.adapters.clients import ClientUnavailable
 from neuman_server.adapters.persistence.machines import CLIENT, MachineRow
 from neuman_server.decision.harness.ports import (
+    BranchSpend,
     Chunk,
     DispatchOutcome,
     ModelTarget,
@@ -725,6 +726,10 @@ class FakeEvents:
     def __init__(self) -> None:
         self.rows: dict[str, list[FakeEvent]] = {}
         self.redactions: list[dict[str, Any]] = []
+        # The length of each branch's inherited prefix, which the real store
+        # reads from `session_branches`. A fork's copied rows carry their
+        # source's price, and that spend is the source's (D37).
+        self.inherited: dict[str, int] = {}
         # Every session whose whole log was fetched. A windowed read must not
         # appear here: reading all of it to show fifty rows is the cost this
         # records, and a fake that did not record it let the route get slow in
@@ -812,13 +817,20 @@ class FakeEvents:
                     kind=event.kind,
                     message_id=event.message_id,
                     payload=(
-                        {k: v for k, v in event.payload.items() if k != "usage"}
+                        {
+                            k: v
+                            for k, v in event.payload.items()
+                            if k not in ("usage", "cost_usd", "cost_estimated")
+                        }
                         if event.kind == "response_final"
                         else event.payload
                     ),
                 )
             )
         target[0].payload["events"] = copied
+        # The branch column the real fork writes beside the copy, so a sum over
+        # the fork's own rows skips the prefix it inherited (D37).
+        self.inherited[target_branch_id] = len(target)
         return copied
 
     def redactions_for(self, kind: str) -> list[dict[str, Any]] | None:
@@ -878,6 +890,48 @@ class FakeEvents:
             if event.kind == kind:
                 return event
         return None
+
+    async def spend_since(
+        self, branch_ids: Sequence[str], *, since: datetime | None = None
+    ) -> dict[str, BranchSpend]:
+        """The same sum the store's SQL does, over the rows this fake holds.
+
+        `inherited` stands in for the branch column. A priced step is a
+        `response_final` or a compaction carrying `cost_usd`; a step with no
+        price counts in `unpriced` and adds nothing (D37).
+        """
+
+        if since is None:
+            now = datetime.now(UTC)
+            since = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        spend: dict[str, BranchSpend] = {}
+        for branch_id in branch_ids:
+            usd = 0.0
+            priced = 0
+            unpriced = 0
+            estimated = False
+            inherited = self.inherited.get(branch_id, 0)
+            for event in self.rows.get(branch_id, []):
+                if event.seq <= inherited or event.ts < since:
+                    continue
+                payload = event.payload or {}
+                counted = event.kind == "response_final" or (
+                    event.kind == "harness_event" and "cost_usd" in payload
+                )
+                if not counted:
+                    continue
+                cost = payload.get("cost_usd")
+                if isinstance(cost, (int, float)) and not isinstance(cost, bool):
+                    usd += float(cost)
+                    priced += 1
+                    estimated = estimated or bool(payload.get("cost_estimated"))
+                else:
+                    unpriced += 1
+            if priced or unpriced:
+                spend[branch_id] = BranchSpend(
+                    usd=usd if priced else None, estimated=estimated, unpriced=unpriced
+                )
+        return spend
 
     async def window(
         self,

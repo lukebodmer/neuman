@@ -1365,6 +1365,9 @@ function makeView(session, branch) {
     // was, and coming back returns to it.
     editing: null,
     usageFrame: null,
+    // What this branch has spent today, from the session payload: the caption
+    // is painted from here until the next `usage` frame replaces it (D37).
+    costToday: branch.cost_today ?? null,
     scrollTop: 0,
     lastTool: null,
   };
@@ -1622,6 +1625,7 @@ function trackViewFrame(view, frame) {
 
     case "usage":
       view.usageFrame = frame;
+      view.costToday = frame.cost_today ?? null;
       if (view === currentView) paintUsage(view);
       break;
 
@@ -1663,13 +1667,18 @@ function paintViewChrome(view) {
 
 function paintUsage(view) {
   const frame = view && view.usageFrame;
+  // The day's spend comes from the branch payload when a conversation is
+  // opened, and from every `usage` frame after that, so the caption is there
+  // before the next step lands (D37). A frame is authoritative — it carries
+  // the whole day rather than a delta — so a frame with no figure clears the
+  // caption instead of leaving an older day's on screen.
+  const cost = frame ? frame.cost_today : view && view.costToday;
+  $("usage").textContent = costLine(cost);
+  $("usage").title = usageTitle(frame && frame.usage, cost);
   if (!frame) {
-    clearUsage();
     $("context-bar").classList.add("hidden");
     return;
   }
-  $("usage").textContent = usageLine(frame.usage, frame);
-  $("usage").title = usageTitle(frame.usage);
   showContext(frame.usage, frame.context_tokens, frame.compacts_above);
 }
 
@@ -8170,31 +8179,62 @@ function showContext(usage, capacity, compactsAbove) {
 // with no other figure — read as another control on the status line rather than
 // as the bar's caption. What the bar measures is in the bar's own title.
 //
-// Absence of a cost is how a local model is recognised here, and it is not a
-// proxy: `session_cost_usd` is sent only when `turn_cost` could price the step,
-// and it declines to price one with no declared rates, which is what a model on
-// this machine is. Localness itself lives in `/api/models/state`, which is
-// operator-only appliance topology and never reaches a plain account's client.
+// **The spend is this branch's day.** It is summed by the server from the
+// price each step recorded, since 00:00 UTC, over this branch's own rows only —
+// a fork inherits the transcript, not the bill (D37). It arrives on the `usage`
+// frame and on the branch in the session payload, so opening a conversation
+// shows it before the next step lands. Absent means nothing today could be
+// priced, which is the local-model case and not a zero.
 //
-// Where there *is* a caption, the whole `in · out · total` reading is one hover
-// away in `usageTitle`.
-function usageLine(usage, frame) {
-  if (!usage) return "";
-  return money(frame && frame.session_cost_usd, frame && frame.session_cost_estimated);
+// Where there *is* a caption, the turn's `in · out · total` reading and what
+// the figure includes are one hover away in `usageTitle`.
+function costLine(cost) {
+  if (!cost || typeof cost.usd !== "number") return "";
+  if (!isFinite(cost.usd) || cost.usd <= 0) return "";
+  // Sub-cent totals are the common case for a few steps on a cheap model, and
+  // rounding them to $0.00 would read as free. Four decimals down there, two
+  // once there is a cent to show.
+  const shown = cost.usd < 0.01 ? cost.usd.toFixed(4) : cost.usd.toFixed(2);
+  // `~` marks a figure we computed from declared rates rather than one the
+  // provider billed — the distinction the `estimated` flag exists to carry.
+  // `+` marks a floor: some of today's steps could not be priced, and a floor
+  // printed as a total is exactly the claim D37 refuses to make.
+  const floor = cost.unpriced > 0 ? "+" : "";
+  return `${cost.estimated ? "~" : ""}$${shown}${floor}`;
+}
+
+// What the caption means, on hover. The scope is the fact the number cannot
+// carry itself, so it is said in words: today, this branch, UTC — and what the
+// two marks above mean when they are there.
+function spendTitle(cost) {
+  if (!cost || typeof cost.usd !== "number") return "";
+  const parts = [
+    cost.estimated
+      ? "this branch today, 00:00 UTC, estimated from declared rates"
+      : "this branch today, 00:00 UTC, as charged by the provider",
+  ];
+  if (cost.unpriced > 0) {
+    parts.push(
+      `${cost.unpriced} ${cost.unpriced === 1 ? "step" : "steps"} could not be priced`,
+    );
+  }
+  return parts.join(" · ");
 }
 
 // The exact counts, on hover and for a screen reader. The caption carries the
-// session's spend, so these are the figures it is *not* showing rather than a
-// sentence repeated — and they stay one property read away rather than deleted.
-// Set on the caption, so on a local model, where there is no caption, there is
-// nothing to hover; the bar's own title is the reading there.
-function usageTitle(usage) {
-  if (!usage) return "";
+// spend, so these are the figures it is *not* showing rather than a sentence
+// repeated — and they stay one property read away rather than deleted. Set on
+// the caption, so on a local model, where there is no caption, there is nothing
+// to hover; the bar's own title is the reading there.
+function usageTitle(usage, cost) {
   const parts = [];
-  if (usage.prompt_tokens != null) parts.push(`${usage.prompt_tokens.toLocaleString()} in`);
-  if (usage.completion_tokens != null) parts.push(`${usage.completion_tokens.toLocaleString()} out`);
-  if (usage.total_tokens != null) parts.push(`${usage.total_tokens.toLocaleString()} total`);
-  return parts.length ? `this turn: ${parts.join(" · ")} tokens` : "";
+  if (usage) {
+    if (usage.prompt_tokens != null) parts.push(`${usage.prompt_tokens.toLocaleString()} in`);
+    if (usage.completion_tokens != null) parts.push(`${usage.completion_tokens.toLocaleString()} out`);
+    if (usage.total_tokens != null) parts.push(`${usage.total_tokens.toLocaleString()} total`);
+  }
+  const turn = parts.length ? `this turn: ${parts.join(" · ")} tokens` : "";
+  return [turn, spendTitle(cost)].filter(Boolean).join(" · ");
 }
 
 // The one writer of the status line's token text, so the value cleared on a new
@@ -8202,27 +8242,6 @@ function usageTitle(usage) {
 function clearUsage() {
   $("usage").textContent = "";
   $("usage").title = "";
-}
-
-// A running total in dollars, or "" when there is nothing to say.
-//
-// Cumulative over the session rather than per turn, which is what makes it
-// worth a status line at all: one turn's cost is noise, and the question a
-// user actually has is what this conversation has run to. A local model has no
-// rate, and the server sends no figure rather than a zero: "free" and "not
-// priced" are different claims and `$0.00` is the one that gets believed —
-// which is why an unpriced turn puts nothing above the bar rather than a dollar
-// amount this would have had to invent. `~` marks a figure
-// we computed from declared rates rather than one the provider billed — the
-// distinction the `estimated` flag exists to carry, and the reason this does
-// not simply print a number.
-function money(usd, estimated) {
-  if (typeof usd !== "number" || !isFinite(usd) || usd <= 0) return "";
-  // Sub-cent totals are the common case for a few turns on a cheap model, and
-  // rounding them to $0.00 would read as free. Four decimals down there, two
-  // once there is a cent to show.
-  const shown = usd < 0.01 ? usd.toFixed(4) : usd.toFixed(2);
-  return `${estimated ? "~" : ""}$${shown}`;
 }
 
 // Markdown, as much of it as a chat window needs.

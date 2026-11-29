@@ -802,20 +802,20 @@ model's context the last turn used. `prompt_tokens` over `context_tokens`, both
 from the `usage` frame.
 
 **One short figure sits above the bar, a size down — and none where there is no
-price.** What is there is the one number the gauge cannot show itself: the
-branch's spend, where the model has rates. A model with none — a local one —
-gets no caption, and the gauge stands alone. The reply's token count (`↓2.4k`)
-was the caption in that gap for a while, on the argument that output tokens are
-the only cost a free model has. It answered a question nobody asked: the bar is
-the reading, and a lone count above it, sharing its line with no other figure,
-reads as another control on the status line rather than as the bar's caption.
-Whether a model is local lives in `/api/models/state`, which is operator-only
-appliance topology, but the client does not need it — `session_cost_usd` is sent
-only when the step could be priced, so an empty caption *is* the local case. It
-is centred on the bar rather than flushed to its right end: the block is exactly
-as wide as the gauge, so centring the text in the block centres it over the
-fill, which reads as a heading over the gauge rather than as a label hanging off
-one corner of it.
+price.** What is there is the one number the gauge cannot show itself: what the
+branch has spent today. A model with no rates — a local one — gets no caption,
+and the gauge stands alone. The reply's token count (`↓2.4k`) was the caption in
+that gap for a while, on the argument that output tokens are the only cost a
+free model has. It answered a question nobody asked: the bar is the reading, and
+a lone count above it, sharing its line with no other figure, reads as another
+control on the status line rather than as the bar's caption. Whether a model is
+local lives in `/api/models/state`, which is operator-only appliance topology,
+but the client does not need it — the server sends `cost_today` only when
+something could be priced, so an empty caption *is* the local case. It is
+centred on the bar rather than flushed to its right end: the block is exactly as
+wide as the gauge, so centring the text in the block centres it over the fill,
+which reads as a heading over the gauge rather than as a label hanging off one
+corner of it.
 
 The first shape of this was `↑92k ↓2.4k · $0.0142` above the bar, and it was
 wrong twice. It is 120px of text over an 80px gauge, so the caption was wider
@@ -844,14 +844,21 @@ The figure describes the turn that just finished, not the one being typed: it
 is the provider's own count for the last request, which is the real number
 rather than an estimate.
 
-**What a session has cost** is the caption when the model has rates: a running
-USD total for the conversation, from `session_cost_usd` on the
-`usage` frame. A `~` prefix means the figure was computed from the operator's
-declared rates rather than billed by the provider — OpenRouter reports what it
-charged and is shown exactly, DeepSeek reports none and is priced from its
-cache-hit/miss split (D37). A local model with no rates shows nothing at all,
-because "free" and "not priced" are different claims and `$0.00` is the one
-that gets believed. Sub-cent totals keep four decimals for the same reason.
+**What the branch has spent today** is the caption when the model has rates.
+The server sums the price each step recorded — `response_final` rows and
+compaction rows, since 00:00 UTC — and sends it as `cost_today` on the `usage`
+frame and on the branch in the session payload, so the figure is there when a
+conversation is opened and not only after its next step. It is the branch's own
+spend: a fork inherits the transcript and not the bill, so its copied prefix
+contributes nothing (D37). A `~` prefix means part of the figure was computed
+from the operator's declared rates rather than billed by the provider —
+OpenRouter reports what it charged and is shown exactly, DeepSeek reports none
+and is priced from its cache-hit/miss split. A `+` means a floor: some of
+today's steps could not be priced, and the title says how many. A local model
+with no rates shows nothing at all, because "free" and "not priced" are
+different claims and `$0.00` is the one that gets believed. Sub-cent totals keep
+four decimals for the same reason. The title names the scope — this branch,
+today, UTC — because the figure cannot.
 
 ## The protocol
 
@@ -863,7 +870,10 @@ sends `message`, `steer`, `approval`, `interrupt`; the server sends `token`,
 
 The `usage` frame carries `context_tokens` alongside the counts when the
 resolved model's window is known, which is what the context bar is sized
-against.
+against, and `compacts_above` — where summarising begins, which is the
+ceiling the bar actually measures. It carries `cost_today` when anything of
+the branch could be priced, and omits it otherwise. Every one of these is
+optional, and absent means unknown rather than zero.
 
 Two choices worth knowing:
 

@@ -4806,3 +4806,33 @@ alternative on a machine with no third-party apt source is no browser at all.
 - **The rule:** a grant is a claim about a path, and a path is a claim about a
   computer. A list built from the grant alone is one machine's directories
   offered on another; the machine has to be asked.
+
+### N197 — The cost caption reset every turn and hid the same spend on every reopen
+- **What:** the figure above the context bar restarted from zero with each new
+  message, disappeared when a conversation was reopened, and could not have
+  survived a server restart. It was named and documented as a session total
+  (`session_cost_usd`), so a number that was really one turn's spend read as a
+  total that kept losing most of itself — most visibly on a turn that began by
+  compacting, where the new turn's first step replaced the previous turn's
+  figure with a much smaller one.
+- **Cause:** the accumulator was a dict on the `Harness`, and the socket builds
+  a `Harness` per turn (`ws.py:_run_turn`), so it could not outlive the turn
+  that wrote it; nothing replayed it to a client that reconnected and nothing
+  persisted it. Compaction was outside it as well: `ContextManager` dropped the
+  summariser's usage entirely, so the figure could not have included that call
+  even if the counter had lived. The client's README and the field's name both
+  asserted a scope the code did not have.
+- **Fix:** the caption is summed from the log instead (D37).
+  `EventStore.spend_since` adds the `cost_usd` each `response_final` row and
+  each compaction row recorded, since 00:00 UTC, over the branch's own rows
+  (`seq > inherited_event_count`), and the figure rides both the `usage` frame
+  and the branch in the session payload, so it is there when the conversation is
+  opened. Compaction is priced onto its own row, failed attempts included. A
+  step that cannot be priced is counted rather than assumed free, and the client
+  marks the figure as a floor. `copy_prefix` no longer copies a response's price
+  into a fork, which also stopped the admin overview's spend-by-model counting
+  every forked prefix twice.
+- **The rule:** a running total that lives on an object with the lifetime of one
+  turn is a per-turn value wearing a per-session name. A figure the UI calls a
+  total has to be derived from the records that outlive the request, and a call
+  that is recorded nowhere is a call the total silently omits.

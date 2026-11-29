@@ -849,6 +849,156 @@ async def test_a_response_records_its_model_and_what_it_cost():
     assert final("s2")["cost_usd"] is None
 
 
+async def test_the_cost_above_the_bar_is_the_branchs_day_not_the_turns():
+    """The caption outlives the turn that produced it (D37).
+
+    It was a running total summed into a dict on the `Harness` — and the socket
+    builds a `Harness` per turn (`ws.py`), so the figure restarted with every
+    message while the docs called it a session total (N197). Two turns through
+    two separate harnesses are what tells the two apart: the second one can only
+    know the first one's spend by reading the log.
+    """
+
+    catalog = FakeCatalog(
+        {
+            "priced": ModelTarget(
+                name="priced",
+                provider_model="p",
+                input_cost_per_m=1.0,
+                output_cost_per_m=2.0,
+            )
+        }
+    )
+    usage = Chunk("usage", {"prompt_tokens": 1_000_000, "completion_tokens": 500_000})
+    events = FakeEvents()
+
+    async def one_turn():
+        frames: list[dict] = []
+        harness = _harness(
+            gateway=FakeGateway([[Chunk("content", {"text": "a"}), usage]]),
+            resolve_model=catalog.resolve,
+            event_repository=events,
+            emit=lambda frame: _record(frames, frame),
+        )
+        await harness.run_turn(
+            branch_id="s1", actor=ACTOR, message="hi", model="priced", inbox=Inbox("s1")
+        )
+        return next(frame for frame in frames if frame["type"] == "usage")
+
+    first = await one_turn()
+    second = await one_turn()
+
+    # 1M prompt at $1/M plus 0.5M completion at $2/M is $2.00 a step, computed
+    # from declared rates rather than billed — hence `estimated`.
+    assert first["cost_today"] == {"usd": 2.0, "estimated": True, "unpriced": 0}
+    assert second["cost_today"] == {"usd": 4.0, "estimated": True, "unpriced": 0}
+
+
+async def test_a_step_with_no_price_makes_the_day_a_floor_not_a_total():
+    """Unknown is not zero (D37).
+
+    A branch that used a priced model this morning and a local one after lunch
+    has a figure and a step nobody could price. Hiding the figure would throw
+    away real spend; printing it alone would claim it is the total. So the frame
+    carries the count of what it could not price, and the client marks the
+    figure as a floor.
+    """
+
+    catalog = FakeCatalog(
+        {
+            "priced": ModelTarget(
+                name="priced",
+                provider_model="p",
+                input_cost_per_m=1.0,
+                output_cost_per_m=2.0,
+            ),
+            "local": ModelTarget(name="local", provider_model="local"),
+        }
+    )
+    usage = Chunk("usage", {"prompt_tokens": 1_000_000, "completion_tokens": 500_000})
+    events = FakeEvents()
+
+    async def one_turn(model):
+        frames: list[dict] = []
+        harness = _harness(
+            gateway=FakeGateway([[Chunk("content", {"text": "a"}), usage]]),
+            resolve_model=catalog.resolve,
+            event_repository=events,
+            emit=lambda frame: _record(frames, frame),
+        )
+        await harness.run_turn(
+            branch_id="s1", actor=ACTOR, message="hi", model=model, inbox=Inbox("s1")
+        )
+        return next(frame for frame in frames if frame["type"] == "usage")
+
+    await one_turn("priced")
+    frame = await one_turn("local")
+
+    assert frame["cost_today"] == {"usd": 2.0, "estimated": True, "unpriced": 1}
+
+
+async def test_a_fork_counts_its_own_spend_and_not_the_prefixes():
+    """A fork inherits the transcript, not the bill (D37, D83).
+
+    The copied `response_final` rows carried their source's price until
+    `copy_prefix` learned to strip it, and the rows copied before that are still
+    in the log — so the sum is also bounded by `inherited_event_count`, the row
+    before the branch's first own event. Both halves are here: the copy strips,
+    and a copied row that still holds a price is not counted.
+    """
+
+    catalog = FakeCatalog(
+        {
+            "priced": ModelTarget(
+                name="priced",
+                provider_model="p",
+                input_cost_per_m=1.0,
+                output_cost_per_m=2.0,
+            )
+        }
+    )
+    usage = Chunk("usage", {"prompt_tokens": 1_000_000, "completion_tokens": 500_000})
+    events = FakeEvents()
+
+    async def one_turn(branch_id):
+        frames: list[dict] = []
+        harness = _harness(
+            gateway=FakeGateway([[Chunk("content", {"text": "a"}), usage]]),
+            resolve_model=catalog.resolve,
+            event_repository=events,
+            emit=lambda frame: _record(frames, frame),
+        )
+        await harness.run_turn(
+            branch_id=branch_id,
+            actor=ACTOR,
+            message="hi",
+            model="priced",
+            inbox=Inbox(branch_id),
+        )
+        return next(frame for frame in frames if frame["type"] == "usage")
+
+    source = await one_turn("src")
+    assert source["cost_today"] == {"usd": 2.0, "estimated": True, "unpriced": 0}
+
+    await events.copy_prefix(
+        session_id="sess",
+        source_branch_id="src",
+        target_branch_id="fork",
+        through_seq=len(events.rows["src"]),
+        at_seq=None,
+        side=None,
+        machine="m",
+        from_machine="m",
+    )
+    # What a fork copied before the strip existed: the price is still on the
+    # row, and `inherited_event_count` is the only thing that excludes it.
+    copied = next(e for e in events.rows["fork"] if e.kind == "response_final")
+    copied.payload["cost_usd"] = 2.0
+
+    fork = await one_turn("fork")
+    assert fork["cost_today"] == {"usd": 2.0, "estimated": True, "unpriced": 0}
+
+
 async def test_a_per_model_endpoint_reaches_the_gateway():
     """One appliance, two providers (D20). The column existed and was ignored."""
 
@@ -3150,14 +3300,19 @@ async def test_the_fit_check_uses_the_measurement_not_the_estimate():
 class _RecordingGateway:
     """Records what each request named, and answers with a summary."""
 
-    def __init__(self, text: str = "a summary") -> None:
+    def __init__(self, text: str = "a summary", usage: dict | None = None) -> None:
         self.text = text
+        # What the provider reports for the call. Omitted by default, because
+        # most tests here are about the request rather than the bill.
+        self.usage = usage
         self.requests: list[dict] = []
         self.endpoints: list[str | None] = []
 
     async def stream(self, request, *, endpoint=None, api_key_file=None):
         self.requests.append(request)
         self.endpoints.append(endpoint)
+        if self.usage:
+            yield Chunk("usage", dict(self.usage))
         yield Chunk("content", {"text": self.text})
         yield Chunk("finish", {"reason": "stop"})
 
@@ -3212,6 +3367,47 @@ async def test_a_summarisation_that_fails_is_reported_not_swallowed():
     assert [a.kind for a in actions][-1] == "compact_failed", [a.kind for a in actions]
     # And the history is returned intact rather than half-replaced.
     assert len(messages) == len(history)
+
+
+async def test_a_summarisation_reports_what_every_call_spent():
+    """A compaction is a model call, and it is billed like one (D37).
+
+    The usage was read from the stream and thrown away, so a branch's spend
+    omitted every summary it ever made. Every call counts, not just the first:
+    a history too large for one request is folded in pieces, and each piece is
+    paid for whether or not it merged.
+    """
+
+    usage = {"prompt_tokens": 1200, "completion_tokens": 30}
+    gateway = _RecordingGateway(text="## Task\n- t\n", usage=usage)
+    manager = ContextManager(config=ContextConfig(context_budget_tokens=50))
+    history = [{"role": "user", "content": "x" * 4000} for _ in range(12)]
+
+    _, actions = await manager.manage(list(history), gateway, budget_tokens=50, model="m")
+
+    compact = next(a for a in actions if a.kind == "compact")
+    assert len(gateway.requests) > 1, "the fixture no longer folds in pieces"
+    assert compact.detail["usages"] == [usage] * len(gateway.requests)
+
+
+async def test_a_summarisation_that_returned_nothing_still_reports_its_usage():
+    """A call that produced no summary was still read and billed.
+
+    Recording only the summaries that helped would make a broken summariser
+    look free, which is the shape D37 exists to refuse: unknown is not zero,
+    and neither is wasted.
+    """
+
+    usage = {"prompt_tokens": 1200, "completion_tokens": 30}
+    gateway = _RecordingGateway(text="", usage=usage)
+    manager = ContextManager(config=ContextConfig(context_budget_tokens=50))
+    history = [{"role": "user", "content": "x" * 4000} for _ in range(12)]
+
+    _, actions = await manager.manage(list(history), gateway, budget_tokens=50, model="m")
+
+    failed = next(a for a in actions if a.kind == "compact_failed")
+    assert failed.detail["usages"] == [usage] * len(gateway.requests)
+    assert len(gateway.requests) > 0
 
 
 async def test_the_summariser_is_never_handed_the_base64():
@@ -3625,6 +3821,67 @@ async def test_the_harness_ends_the_turn_when_compaction_cannot_free_room():
     assert result.reason == "model_error", result.reason
     errors = [f for f in emitted if f.get("type") == "error"]
     assert errors and "could not be summarised" in errors[0]["message"]
+
+
+async def test_a_compaction_is_charged_to_the_branch_like_any_other_model_call():
+    """The summary is a model call, so the branch's day includes it (D37).
+
+    Its price is written on the compaction row — the row that spent it — for
+    the same reason a step's price is written on `response_final`: the day's
+    total is a sum over the log, and a call recorded nowhere is a call the
+    figure silently omits.
+    """
+
+    from neuman_server.decision.harness.context import ContextAction
+
+    class SpendingContext(ContextManager):
+        async def manage(self, messages, gateway, **kwargs):
+            return messages, [
+                ContextAction(
+                    "compact",
+                    "k",
+                    {
+                        "summarized_messages": 2,
+                        "messages": messages,
+                        "usages": [{"prompt_tokens": 1_000_000, "completion_tokens": 500_000}],
+                    },
+                )
+            ]
+
+    catalog = FakeCatalog(
+        {
+            "m": ModelTarget(
+                name="m", provider_model="p", input_cost_per_m=1.0, output_cost_per_m=2.0
+            )
+        }
+    )
+    step = Chunk("usage", {"prompt_tokens": 1_000_000, "completion_tokens": 500_000})
+    events = FakeEvents()
+    frames: list[dict] = []
+    harness = _harness(
+        gateway=FakeGateway([[Chunk("content", {"text": "a"}), step]]),
+        context=SpendingContext(),
+        resolve_model=catalog.resolve,
+        event_repository=events,
+        emit=lambda frame: _record(frames, frame),
+    )
+
+    await harness.run_turn(
+        branch_id="s1", actor=ACTOR, message="hi", model="m", inbox=Inbox("s1")
+    )
+
+    compaction = next(
+        event.payload
+        for event in events.rows["s1"]
+        if event.payload.get("type") == "compaction"
+    )
+    assert compaction["cost_usd"] == pytest.approx(2.0)
+    assert compaction["cost_estimated"] is True
+
+    # The summary and the step are each $2.00, and the frame the client reads
+    # carries both.
+    usage = next(frame for frame in frames if frame["type"] == "usage")
+    assert usage["cost_today"] == {"usd": 4.0, "estimated": True, "unpriced": 0}
 
 
 # -- surviving a long conversation (N91) --------------------------------------

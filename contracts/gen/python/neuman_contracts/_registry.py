@@ -3153,6 +3153,27 @@ RESOURCES["ws.schema.json"] = json.loads(r"""
      "minimum": 1,
      "type": "integer"
     },
+    "cost_today": {
+     "additionalProperties": false,
+     "description": "What this branch has spent today (since 00:00 UTC), summed from the rows it wrote itself: a fork inherits its source's transcript but not its bill, so a copied prefix contributes nothing. Sent with every step so the figure survives a reload and needs no counter in memory; it is the branch's day, not the conversation's life and not the session's. Absent when no step today could be priced \u2014 a local model, whose spend is unknown rather than zero, so the client shows no figure instead of $0.00. `estimated` means some part came from declared rates rather than a provider's own charge. `unpriced` counts the steps today that could not be priced, in which case `usd` is a floor and the client marks it as one. Compaction's own model calls are included, recorded on the row that spent them.",
+     "properties": {
+      "estimated": {
+       "type": "boolean"
+      },
+      "unpriced": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "usd": {
+       "minimum": 0,
+       "type": "number"
+      }
+     },
+     "required": [
+      "usd"
+     ],
+     "type": "object"
+    },
     "type": {
      "const": "usage"
     },

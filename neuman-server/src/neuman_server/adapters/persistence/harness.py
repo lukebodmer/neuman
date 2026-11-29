@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any
 
-from ...decision.harness.ports import Reservation
+from ...decision.harness.ports import BranchSpend, Reservation
 from ...decision.ops.sessions import BranchSummary, EventWindow
 
 __all__ = ["SEARCHABLE_KINDS", "EventRow", "EventStore", "UsageStore", "searchable_text"]
@@ -322,6 +322,68 @@ class EventStore:
         row = await cursor.fetchone()
         return EventRow.of(row) if row else None
 
+    async def spend_since(
+        self, branch_ids: Sequence[str], *, since: datetime | None = None
+    ) -> dict[str, BranchSpend]:
+        """What these branches spent today, from the rows that carried the price.
+
+        A priced step is a `response_final` or a compaction carrying `cost_usd`.
+        A step with no price still counts in `unpriced` and adds nothing to the
+        sum, so the figure reads as a floor when that is above zero rather than
+        as an invented total (D37).
+
+        **`seq > inherited_event_count` is the fork rule.** A fork copies its
+        source's `response_final` rows verbatim, price included, and that spend
+        was the source's; the same call billed once per fork would make a
+        session's total grow with every branch cut from it (D37, D83).
+        `copy_prefix` strips the price now, and this filter also covers the rows
+        it copied before it did.
+
+        Cost: one aggregate over a single branch's rows, run beside the
+        projection read of the same rows once per step, and once per session
+        open. `(branch_id, kind)` narrows it to the two kinds that can carry a
+        price; a `(branch_id, ts)` index would be a migration for a read already
+        bounded by the branch (D103).
+        """
+
+        if not branch_ids:
+            return {}
+        if since is None:
+            now = datetime.now(UTC)
+            since = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        cursor = await self._conn.execute(
+            """
+            SELECT e.branch_id,
+                   sum((e.payload->>'cost_usd')::double precision) AS usd,
+                   count(*) FILTER (WHERE e.payload->>'cost_usd' IS NOT NULL) AS priced,
+                   count(*) FILTER (WHERE e.payload->>'cost_usd' IS NULL) AS unpriced,
+                   coalesce(
+                       bool_or(coalesce((e.payload->>'cost_estimated')::boolean, false)),
+                       false
+                   ) AS estimated
+              FROM session_events e
+              JOIN session_branches b ON b.id = e.branch_id
+             WHERE e.branch_id = ANY(%s)
+               AND e.seq > b.inherited_event_count
+               AND e.ts >= %s
+               AND (
+                     e.kind = 'response_final'
+                     OR (e.kind = 'harness_event' AND e.payload ? 'cost_usd')
+                   )
+             GROUP BY e.branch_id
+            """,
+            (list(branch_ids), since),
+        )
+        spend: dict[str, BranchSpend] = {}
+        for row in await cursor.fetchall():
+            usd = float(row["usd"]) if row["priced"] else None
+            spend[row["branch_id"]] = BranchSpend(
+                usd=usd,
+                estimated=bool(row["estimated"]),
+                unpriced=int(row["unpriced"]),
+            )
+        return spend
+
     async def copy_prefix(
         self,
         *,
@@ -407,11 +469,12 @@ class EventStore:
                        %s,
                        row_number() OVER (ORDER BY seq) + 1,
                        ts, kind, message_id,
-                       -- The usage was spent in the source branch. Copying it
-                       -- would make the session's token total count the same
-                       -- call once per fork.
+                       -- The usage and the price were spent in the source
+                       -- branch. Copying them would make the session's token
+                       -- total and every spend total count the same call once
+                       -- per fork (D37).
                        CASE WHEN kind = 'response_final'
-                            THEN payload - 'usage'
+                            THEN payload - 'usage' - 'cost_usd' - 'cost_estimated'
                             ELSE payload
                        END,
                        redactions
@@ -714,22 +777,29 @@ class UsageStore:
         operator opens the overview, not per turn, and an index for it would be a
         migration of its own (D103). Measured on a populated table before relying
         on it.
+
+        `seq > inherited_event_count` excludes a fork's copied prefix: the same
+        call was billed once, in the branch that made it (D37). `copy_prefix`
+        stops copying the price now, and this also covers the rows it copied
+        before that.
         """
 
         cursor = await self._conn.execute(
             """
-            SELECT payload->>'model' AS model,
-                   sum((payload->'usage'->>'total_tokens')::bigint) AS tokens,
-                   sum((payload->>'cost_usd')::numeric) AS usd,
-                   sum(CASE WHEN payload->>'cost_usd' IS NULL
-                            THEN (payload->'usage'->>'total_tokens')::bigint ELSE 0 END)
+            SELECT e.payload->>'model' AS model,
+                   sum((e.payload->'usage'->>'total_tokens')::bigint) AS tokens,
+                   sum((e.payload->>'cost_usd')::numeric) AS usd,
+                   sum(CASE WHEN e.payload->>'cost_usd' IS NULL
+                            THEN (e.payload->'usage'->>'total_tokens')::bigint ELSE 0 END)
                        AS unpriced,
-                   bool_or(coalesce((payload->>'cost_estimated')::boolean, false))
+                   bool_or(coalesce((e.payload->>'cost_estimated')::boolean, false))
                        AS estimated
-              FROM session_events
-             WHERE kind = 'response_final'
-               AND ts >= %s
-               AND payload->'usage'->>'total_tokens' ~ '^[0-9]+$'
+              FROM session_events e
+              JOIN session_branches b ON b.id = e.branch_id
+             WHERE e.kind = 'response_final'
+               AND e.seq > b.inherited_event_count
+               AND e.ts >= %s
+               AND e.payload->'usage'->>'total_tokens' ~ '^[0-9]+$'
              GROUP BY 1
              ORDER BY 2 DESC
             """,

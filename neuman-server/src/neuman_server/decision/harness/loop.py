@@ -44,6 +44,7 @@ from .context import ContextManager, estimate_tokens, measured_tokens
 from .inbox import Inbox
 from .jobs import JOB_KILL, JOB_OUTPUT, detached_note, refused_note
 from .ports import (
+    BranchSpend,
     Chunk,
     EventRecord,
     EventRepository,
@@ -634,13 +635,17 @@ class Actor:
 
 
 @dataclass(slots=True)
-class _SessionCost:
-    """A session's running spend.
+class _TurnSpend:
+    """What one turn has spent, for the caller that records it per turn (D97).
 
-    `estimated` latches: once any step of the conversation has been priced by
+    `estimated` latches: once any step of the turn has been priced by
     arithmetic rather than billed, the total is an estimate and saying
     otherwise would overstate the whole figure on the strength of its exact
     parts.
+
+    Not the number beside the context bar. That one is a branch's whole day,
+    summed from the log where every step already records its price (D37),
+    because a counter on this object dies with the turn that owns it.
     """
 
     usd: float = 0.0
@@ -701,30 +706,15 @@ class Harness:
     audit_mirror: Any = None
     secrets: dict[str, str] = field(default_factory=dict)
 
-    # What a session has spent so far, in USD, and whether any part of that
-    # total was computed by us rather than billed by a provider. Keyed by
-    # session because one `Harness` serves every session — a bare float here
-    # would pool two users' spend into one figure.
-    #
-    # Per session rather than per day: it sits beside the context bar, which
-    # describes this conversation, and a daily figure next to a per-session bar
-    # reads as describing the same scope when it does not. The daily token
-    # budget in `UsageRepository` is the per-day accounting and stays separate.
-    #
-    # In memory, so it resets when the server restarts. The alternative is a
-    # cost column on the usage ledger, which is the right home for a figure
-    # that must survive a restart — not built, because the number is a running
-    # read-out of a live conversation rather than a record anything bills on.
-    _branch_cost: dict[str, _SessionCost] = field(default_factory=dict, init=False, repr=False)
-
     # Whether this turn is a task run: every call the gate admits is
     # pre-approved by the task's envelope, and a critical call is refused
     # rather than put to an inbox nobody is watching. Set per turn in
     # `_run_turn`; a Harness is built per turn, so there is no cross-turn leak.
     _pre_approved: bool = field(default=False, init=False, repr=False)
-    # This turn's own spend, beside the session's running total above. Reset in
-    # `_run_turn`, read by `_finish` into the `TurnResult`.
-    _turn_cost: _SessionCost | None = field(default=None, init=False, repr=False)
+    # This turn's own spend. Reset in `_run_turn`, read by `_finish` into the
+    # `TurnResult` — a task step is the caller that records a figure per turn
+    # rather than per branch (D97).
+    _turn_cost: _TurnSpend | None = field(default=None, init=False, repr=False)
     _turn_tokens: int = field(default=0, init=False, repr=False)
 
     async def run_turn(
@@ -1098,11 +1088,11 @@ class Harness:
                         ),
                     }
                 )
-                await self._record_context_actions(branch_id, actions)
+                await self._record_context_actions(branch_id, actions, target)
                 return await self._finish(branch_id, steps, MODEL_ERROR)
 
             force_compaction = False
-            await self._record_context_actions(branch_id, actions)
+            await self._record_context_actions(branch_id, actions, target)
 
             # How large the history actually is, after whatever the manager did
             # to it. Measured where there is a measurement, which is what makes
@@ -1289,18 +1279,29 @@ class Harness:
                 if compacts_above is not None and compacts_above > 0:
                     usage_frame["compacts_above"] = compacts_above
 
-            # Folded into the session's running total. Per step rather than per
-            # turn because a turn with three tool calls is three billed
-            # requests, and the one the user watches is the total.
+            # This turn's own total, for the caller that records one per turn
+            # rather than per branch: a task step (D97). Per step rather than
+            # per turn because a turn with three tool calls is three billed
+            # requests.
             self._turn_tokens += _tokens_of(outcome.usage)
             if step_cost.usd is not None:
-                running = self._branch_cost.setdefault(branch_id, _SessionCost())
-                running.add(step_cost)
                 if self._turn_cost is None:
-                    self._turn_cost = _SessionCost()
+                    self._turn_cost = _TurnSpend()
                 self._turn_cost.add(step_cost)
-                usage_frame["session_cost_usd"] = round(running.usd, 6)
-                usage_frame["session_cost_estimated"] = running.estimated
+
+            # What this branch has spent today, summed from the log — not from
+            # a counter here. A `Harness` is built per turn (`ws.py`), so a
+            # counter on it would restart with every message; the log outlives
+            # the turn, the process and the fork, and every step already records
+            # its price there (D37).
+            #
+            # Read after `response_final` is appended, so this step is in it,
+            # and after any compaction of this step was recorded, so the
+            # summariser's own spend is too.
+            spend = await self._spend_today(branch_id)
+            cost_today = spend.to_json()
+            if cost_today is not None:
+                usage_frame["cost_today"] = cost_today
             await self._emit(usage_frame)
 
             # Set once per step, before anything branches on it: whether *this*
@@ -2693,13 +2694,59 @@ class Harness:
 
     # -- logging helpers -----------------------------------------------------
 
-    async def _record_context_actions(self, branch_id: str, actions: list[Any]) -> None:
+    async def _spend_today(self, branch_id: str) -> BranchSpend:
+        """What this branch has spent since 00:00 UTC, from its own rows."""
+
+        spends = await self.event_repository.spend_since([branch_id])
+        return spends.get(branch_id, BranchSpend(usd=None))
+
+    @staticmethod
+    def _price_summaries(usages: Any, target: ModelTarget) -> dict[str, Any]:
+        """Price a compaction's model calls, if it reported any usage.
+
+        Every attempt counts, including one that produced nothing: the tokens
+        were spent either way, and a summariser that failed silently would
+        otherwise look free. Priced here rather than in the manager because
+        the rates live with the model target (D37).
+
+        Returns the fields the event row carries, or `{}` when no call
+        reported usage — a compaction nobody measured is not a claim that it
+        cost nothing, so it gets no price field at all.
+        """
+
+        if not isinstance(usages, list):
+            return {}
+        costs = [
+            turn_cost(
+                usage,
+                input_cost_per_m=target.input_cost_per_m,
+                cached_input_cost_per_m=target.cached_input_cost_per_m,
+                output_cost_per_m=target.output_cost_per_m,
+            )
+            for usage in usages
+            if isinstance(usage, dict)
+        ]
+        if not costs:
+            return {}
+        priced = [cost.usd for cost in costs if cost.usd is not None]
+        return {
+            "cost_usd": round(sum(priced), 6) if priced else None,
+            "cost_estimated": any(cost.estimated for cost in costs),
+        }
+
+    async def _record_context_actions(
+        self, branch_id: str, actions: list[Any], target: ModelTarget
+    ) -> None:
         for action in actions:
+            # What the summariser spent, recorded on the row that spent it so
+            # the branch's day total includes it: compaction is a model call
+            # like any other and is billed like one (D37).
+            cost = self._price_summaries(action.detail.get("usages"), target)
             if action.kind == "compact":
                 folded = await self._log(
                     branch_id,
                     "harness_event",
-                    {"type": "compaction", **action.detail},
+                    {"type": "compaction", **action.detail, **cost},
                 )
                 # Said out loud, because the capacity bar is about to fall by
                 # most of its width and an unexplained drop reads as a bug. An
@@ -2722,7 +2769,7 @@ class Harness:
                 await self._log(
                     branch_id,
                     "harness_event",
-                    {"type": "context", "action": action.kind, **action.detail},
+                    {"type": "context", "action": action.kind, **action.detail, **cost},
                 )
 
     async def _decide(
