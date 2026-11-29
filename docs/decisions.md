@@ -1492,8 +1492,14 @@ Final until explicitly reversed here, with a new entry.
   green and reads `reply ready` until somebody reads it; the word carries every
   state, so the colour is never the only signal. The section heading carries the
   count that matters — one needs you before two running — and the folded rail
-  carries the same count on the grip, because that is the one surface left when
-  the list is out of sight.
+  carries a count on the grip, because that is the one surface left when the
+  list is out of sight. That count leaves out the session on screen: its
+  transcript is already the indicator, so folding the rail on a turn this
+  window had just started used to put a number over the arrow for work in plain
+  sight. It keeps that session's *other* work — a branch parked behind the one
+  being read, or a turn another window is running in it — which has no surface
+  on the transcript. So the badge and the heading can differ, by exactly the
+  session the reader is looking at.
 
   **The order is the conversation, not the opening.** A row sits where the last
   thing said or done in it puts it, so clicking an old session adds it to the

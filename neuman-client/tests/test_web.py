@@ -3436,6 +3436,13 @@ def test_the_folded_rail_carries_the_running_and_unread_count():
     A turn started and then folded away still finishes; without a count on the
     grip, the reply would appear in no visible place. Amber with an exclamation
     for an approval, accent for a running turn, green for a reply waiting.
+
+    The session on screen is left out. Its transcript is its own indicator, so a
+    number over the arrow for the turn the reader is watching says nothing — and
+    folding the rail on a turn this window had just started was the commonest
+    way to see one. That session keeps its own background work, a branch parked
+    behind the one being read, which the transcript does not show: the filter is
+    the identity test `branchNote` makes, so the badge and the row agree.
     """
 
     script = (WEB / "neuman.js").read_text()
@@ -3451,6 +3458,15 @@ def test_the_folded_rail_carries_the_running_and_unread_count():
     assert "rail-collapsed" in body, "the badge is not tied to the folded rail"
     assert '"var(--warn)"' in body and '"var(--ok)"' in body, (
         "the badge cannot distinguish an approval from a waiting reply"
+    )
+    assert "group.sessionId !== currentView?.sessionId" in body, (
+        "the badge counts the session the reader is looking at"
+    )
+    assert "group.stateView !== currentView" in body, (
+        "the session on screen loses a background branch that needs a person"
+    )
+    assert re.search(r"const groups = activeGroups\(\)\.filter", body), (
+        "the filter is not what feeds the count"
     )
 
 

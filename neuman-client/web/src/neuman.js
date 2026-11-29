@@ -6575,6 +6575,18 @@ function paintActiveGroupNote() {
 // The count on the grip, for the reader who has folded the rail. It is the one
 // way a background turn can ask for attention while the list is out of sight;
 // an approval wins the badge because that is the state that is actually blocked.
+//
+// It counts the working set less the work the reader is already looking at: a
+// number over the arrow for the turn in the transcript in front of them says
+// nothing they do not know — and folding the rail on a turn this window had just
+// started was the commonest way to see one. A session counts when what needs a
+// person is somewhere the transcript is not: another session entirely, a branch
+// parked behind the one being read, or a turn another window is running in it.
+// That last test is the identity `branchNote` already makes to decide whether a
+// row has to name a branch, so the badge and the row agree (D63). The cost is
+// that the badge and the section heading can differ — the heading labels a list
+// that has the current session's row in it, and the badge speaks for a surface
+// with no rows at all.
 function paintGripBadge() {
   const badge = $("sessions-grip-badge");
   if (!badge) return;
@@ -6583,7 +6595,8 @@ function paintGripBadge() {
     badge.classList.add("hidden");
     return;
   }
-  const groups = activeGroups();
+  const groups = activeGroups().filter((group) =>
+    group.sessionId !== currentView?.sessionId || group.stateView !== currentView);
   const running = groups.filter((group) => group.stateView.running);
   const unread = groups.filter((group) => group.stateView.unread);
   const needs = groups.filter((group) =>

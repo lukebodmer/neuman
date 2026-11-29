@@ -1276,8 +1276,14 @@ pulse in the accent, `needs you` is amber and names what it is waiting for, and
 `finished` is green and says `reply ready` until somebody reads it; those three
 states stay until they are dealt with, whatever the window says. The heading says
 whether anything in the section needs a human before it counts what is running,
-and the grip carries the same count when the rail is folded — the one surface
-left when the list is out of sight.
+and the grip carries a count when the rail is folded — the one surface left when
+the list is out of sight. That count leaves out the session on screen, whose
+transcript is its own indicator: folding the rail on a turn this window had just
+started used to put a number over the arrow for work already in plain sight. It
+keeps that session's *other* work — a branch parked behind the one being read,
+or a turn another window is running in it — which the transcript does not show.
+The badge and the heading can therefore differ, by exactly the session the reader
+is looking at.
 
 **Reading is opening, on every device.** `finished` is not a flag in this
 browser: the server compares the newest reply in the log against the session's
