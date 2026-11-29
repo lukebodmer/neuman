@@ -246,7 +246,8 @@ contract version. Today the appliance:
   LaunchAgents — no Python, Nix or terminal on the Mac (D75);
 - serves open-weight models from its own GPU, downloaded at a pinned,
   hash-checked version, beside any hosted provider an operator adds;
-- holds conversations with forks, a **machine they run on**, a working directory,
+- holds conversations with forks, a **machine they run on** (chosen when a
+  conversation starts, or by a fork later), a working directory,
   files dropped on the window and images for vision models, and keeps long-running
   commands as background jobs the person can follow and stop;
 - runs **tasks**, which are recipes of commands and agent steps on a schedule, each agent

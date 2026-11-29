@@ -95,8 +95,8 @@ class BranchFeeds:
 
     Held on `Services` beside the turn registry, and with the same lifetime rule:
     in memory, one process, no persistence. A feed exists only while a socket is
-    attached to the branch, because a turn cannot outlive its owner's socket
-    (D63) — so nothing here is ever the only copy of anything.
+    attached to the branch. A turn outlives any one of them, but not all of them:
+    the last socket leaving is what stops it (D119).
     """
 
     def __init__(self) -> None:
@@ -129,18 +129,31 @@ class BranchFeeds:
             self._live[branch_id] = feed
         feed.readers += 1
 
-    def detach(self, branch_id: str) -> None:
-        """One socket left; forget the branch when the last one has."""
+    def detach(self, branch_id: str) -> int:
+        """One socket left; forget the branch when the last one has.
+
+        Returns the readers still attached, which is what the socket layer turns
+        into the turn's life: zero is a Stop (D119). A count rather than a
+        boolean because the caller needs it after the last socket is gone, and
+        the feed itself may have been forgotten by then.
+        """
 
         feed = self._live.get(branch_id)
         if feed is None:
-            return
+            return 0
         feed.readers = max(0, feed.readers - 1)
         if feed.readers == 0 and not feed.queues:
-            # A buffer with no reader is memory for a turn nobody can be running
-            # (the owner's socket is what keeps one alive), so it goes with the
-            # last reader rather than waiting for the next turn to clear it.
+            # Nothing left to read and no turn can outlive this moment, so the
+            # buffer goes with the last reader rather than waiting for the next
+            # turn to clear it.
             self._live.pop(branch_id, None)
+        return feed.readers
+
+    def readers(self, branch_id: str) -> int:
+        """How many sockets are on the branch, watching or not."""
+
+        feed = self._live.get(branch_id)
+        return 0 if feed is None else feed.readers
 
     def join(
         self, branch_id: str, head: int
@@ -171,8 +184,8 @@ class BranchFeeds:
         feed = self._live.get(branch_id)
         if feed is None:
             # No socket on the branch. A frame emitted with nobody attached is
-            # not buffered: there would be no reader to hand it to, and a turn
-            # cannot be running on a branch whose owner has gone (D63).
+            # not buffered: the last reader leaving stops the turn (D119), and
+            # the next reader seeds `from_seq` from the log instead.
             return
 
         # Boundaries are cleared *including* themselves: the projection holds

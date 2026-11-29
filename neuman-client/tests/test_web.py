@@ -6628,26 +6628,38 @@ def test_a_resume_cuts_the_projection_at_the_feeds_row():
     assert "replay(drawable(answer.messages || [], view.projectionSeq))" in open_.group(0)
 
 
-def test_a_socket_that_was_only_watching_does_not_end_the_turn():
-    """Watching is not owning: only the socket that started a turn stops it.
+def test_a_socket_close_does_not_claim_the_turn_died():
+    """The branch decides whether a turn lives, not this window's socket (D119).
 
-    `ws.py` cancels a turn when its owner's socket goes, so a window whose only
-    connection was a watch must not present a dropped connection as the turn's
-    death — the branch is still running it (D113).
+    A turn belongs to the branch while any window is attached, so a socket going
+    may be the last reader leaving or may change nothing. The close handler
+    clears this view's local running state so the composer does not steer a turn
+    that may be gone, and leaves the answer to the resume on reconnect or the
+    working-set poll — it must not write "done" or an unread reply on the
+    strength of its own disconnect.
     """
 
     script = (WEB / "neuman.js").read_text()
 
-    close = re.search(r"const wasRunning = view\.running && ([^;]+);", script)
-    assert close, "the socket-close handler no longer distinguishes owner from watcher"
-    assert close.group(1).strip() == "view.turnOwner", close.group(1)
+    close = re.search(r"sock\.onclose = \(event\) => \{(.*?)\n  \};", script, re.S)
+    assert close, "the socket close handler is gone; this test would pass vacuously"
+    body = close.group(1)
+    assert "const wasRunning = view.running;" in body, (
+        "a running view is not cleared when its socket goes"
+    )
+    for cleared in ("view.running = false", "view.busy = false", "view.turnOpen = false"):
+        assert cleared in body, f"a dropped socket leaves {cleared} set"
+    assert 'view.state = "done"' not in body, (
+        "the window claims the turn finished because its own socket went"
+    )
 
-    # The ownership is claimed where a turn is started and surrendered where one
-    # ends, so a later turn in either direction is not read from a stale flag.
-    start = re.search(r"function markTurnStarted\(view\)\s*\{(.*?)\n\}", script, re.S)
-    assert start and "view.turnOwner = true" in start.group(1)
-    done = re.search(r'case "done":(.*?)break;', _track(script), re.S)
-    assert done, "the done case is gone; this test would pass vacuously"
-    assert "view.turnOwner = false" in done.group(1), (
-        "a finished turn leaves this window claiming to own it"
+    # The core's answer is what restores or ends a turn this window is not
+    # driving: a resume states it, and the poll clears it only when the poll was
+    # issued after the turn started.
+    resume = re.search(r"async function applyResume\(.*?\n\}", script, re.S)
+    assert resume and "view.running = live;" in resume.group(0)
+    poll = re.search(r"async function loadActive\(.*?\n\}", script, re.S)
+    assert poll, "loadActive() is gone; this test would pass vacuously"
+    assert "held.touchedAt <= requestedAt" in poll.group(0), (
+        "a poll issued before a turn started can clear it"
     )

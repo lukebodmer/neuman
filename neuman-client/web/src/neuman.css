@@ -2376,6 +2376,12 @@
     font-family: ui-monospace, monospace; white-space: nowrap;
   }
   #machine-choices .machine-choice.offline .machine-name { opacity: 0.6; }
+  /* A machine offered only for a new conversation is disabled when it is not
+     connected (D118), but it must still read as a machine that exists. */
+  #machine-choices .machine-choice:disabled { opacity: 0.55; cursor: default; }
+  #machine-choices .machine-choice:disabled:hover {
+    background: none; color: var(--text);
+  }
 
   #branch-menu {
     position: absolute; bottom: 100%; left: 0; margin-bottom: 8px;

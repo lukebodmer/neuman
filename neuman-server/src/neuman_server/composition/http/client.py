@@ -35,9 +35,11 @@ from ...adapters.clients import (
     SUPPORTED_RPC_VERSIONS,
     ClientConnection,
 )
-from ...adapters.persistence import AccountStore, MachineStore, SessionStore
+from ...adapters.persistence import AccountStore, GrantStore, MachineStore, SessionStore
 from ...adapters.persistence.machines import MACHINE_LABEL
 from ...decision.identity import resolve_session
+from ...decision.policy import gate
+from ...decision.policy.ops import preview_policy
 from .deps import COOKIE_NAME, Unauthorized, connection, require_principal, services_of
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -71,6 +73,11 @@ async def _list_machines(request: Any) -> Any:
     `online` comes from the hub rather than the row: the row is the last hello
     and may be days old, and the one question the switcher asks first is
     whether choosing a machine will work now.
+
+    `granted` is the role's machine list, composed once for the account. A
+    machine the role excludes is not a place this person may start or move a
+    conversation to, so offering it would be an action that can only end in
+    `machine_not_granted` (D118). It is a ceiling, not the boundary.
     """
 
     from starlette.responses import JSONResponse
@@ -82,6 +89,12 @@ async def _list_machines(request: Any) -> Any:
         except Unauthorized as exc:
             return JSONResponse({"error": exc.reason}, status_code=exc.status)
         rows = await MachineStore(conn).list_for(principal.account_id)
+        policy = await preview_policy(
+            principal.name,
+            source=services.policy_source(),
+            directory=services.directory,
+            grants=GrantStore(conn),
+        )
 
     return JSONResponse(
         {
@@ -91,6 +104,7 @@ async def _list_machines(request: Any) -> Any:
                     "kind": row.kind,
                     "notes": row.notes,
                     "release": row.release,
+                    "granted": gate.check_machine(row.label, policy).allowed,
                     "last_seen_at": (
                         row.last_seen_at.isoformat() if row.last_seen_at is not None else None
                     ),

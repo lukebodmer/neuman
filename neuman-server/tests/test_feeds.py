@@ -59,10 +59,10 @@ def test_a_boundary_frame_moves_the_cut_and_clears_what_came_before_it():
 
 
 def test_a_branch_with_no_socket_buffers_nothing():
-    """A turn cannot run without its owner's socket, so there is nobody to catch up.
+    """A turn runs only while a socket is attached, so there is nobody to catch up.
 
     Buffering here would be memory for a stream no one can read, and the next
-    reader seeds `from_seq` from the log instead.
+    reader seeds `from_seq` from the log instead (D119).
     """
 
     feeds = BranchFeeds()

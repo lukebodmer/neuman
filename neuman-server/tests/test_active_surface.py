@@ -176,6 +176,7 @@ def test_a_turn_running_survives_a_window_of_zero(surface, client):
         account="alice",
         account_id="acct-alice",
         session_id=row.id,
+        machine="ernest",
         inbox=surface.services.inbox_for(row.branch_id),
         task=_Unfinished(),
     )
@@ -183,3 +184,4 @@ def test_a_turn_running_survives_a_window_of_zero(surface, client):
     rows = listed(client)
     assert [item["id"] for item in rows] == [row.id], rows
     assert rows[0]["state"] == "running", rows
+    assert rows[0]["machine"] == "ernest", rows

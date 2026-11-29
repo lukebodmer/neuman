@@ -317,6 +317,11 @@ async def _active(request: Request) -> Response:
                         turn["state"] if turn else ("finished" if row.unread else "idle")
                     ),
                     "tool": turn["tool"] if turn else None,
+                    # Where a running turn is executing, so the rail can say it
+                    # before the session is opened. Only a live turn carries it:
+                    # an idle row's machine is a fact about the branch the open
+                    # view already names (D118).
+                    "machine": turn["machine"] if turn else None,
                     "last_activity": when.isoformat(),
                 }
             )
@@ -356,6 +361,7 @@ async def _mark_read(request: Request) -> Response:
 async def _create_session(request: Request) -> Response:
     from starlette.responses import JSONResponse
 
+    services = services_of(request)
     async with connection(request) as conn:
         try:
             principal = await require_principal(request, conn)
@@ -372,12 +378,13 @@ async def _create_session(request: Request) -> Response:
         if title is not None and (not isinstance(title, str) or len(title) > _MAX_TITLE):
             return JSONResponse({"error": "invalid_request"}, status_code=400)
 
-        # Where the conversation starts, and it is not optional. The window says
-        # which computer it is — a session made on the laptop begins on the
-        # laptop — and a window that cannot say gets no session. This used to
-        # fall back to "the account's most recently connected client", which is
-        # how a session created at one computer came to run its tools on another
-        # (N186); the fallback is gone rather than narrowed.
+        # Where the conversation starts, and it is not optional. The window names
+        # the machine — its own by default, but another it is granted is equally
+        # a valid answer (D118) — and a window that cannot name one gets no
+        # session. This used to fall back to "the account's most recently
+        # connected client", which is how a session created at one computer came
+        # to run its tools on another (N186); the fallback is gone rather than
+        # narrowed.
         machine = body.get("machine") if isinstance(body, dict) else None
         if not isinstance(machine, str) or not MACHINE_LABEL.fullmatch(machine):
             return JSONResponse(
@@ -402,6 +409,24 @@ async def _create_session(request: Request) -> Response:
                     ),
                 },
                 status_code=400,
+            )
+
+        # The role's machine list is a ceiling on where a dispatch may run, and
+        # `PATCH`/fork already refuse a move outside it. Creation is the same act
+        # one step earlier: a session whose every tool call would be denied is
+        # better refused than carried, and the refusal names the machines the
+        # role does allow (D118).
+        policy = await preview_policy(
+            principal.name,
+            source=services.policy_source(),
+            directory=services.directory,
+            grants=GrantStore(conn),
+        )
+        allowed = gate.check_machine(machine, policy)
+        if not allowed.allowed:
+            return JSONResponse(
+                {"error": "machine_not_granted", "detail": allowed.detail},
+                status_code=403,
             )
 
         session, branch = await AgentSessionStore(conn).create(

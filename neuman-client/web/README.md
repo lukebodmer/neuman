@@ -978,6 +978,18 @@ blur, or Escape ends the review — Escape returning to the tail.
 
 ## The choosers
 
+The working-directory and attachment menus share one implementation. **The
+roots are the role's master list, filtered by the machine the branch (or the
+draft) names.** Each granted root is probed with the listing the chooser already
+dispatches, and only a root that answers is offered; a path that is not on that
+computer is dropped silently, because a second list of what is not here is noise
+and the path is not a choice. The panel header says `granted on <machine>`, so
+the list never reads as this computer's when it is another's. A machine that is
+not connected cannot be checked and says so rather than guessing. `openChooser`
+waits for a policy read for the branch's machine if the one in hand is for a
+previous computer, and a generation token in `loadPolicy` stops a stale read
+from installing its roots (D118).
+
 Neither picker opens the OS file dialog, and that is **not** a UI choice
 (gotchas N57). A browser never hands a page an absolute path — `<input
 type="file">` gives bytes and a bare filename — while an attachment here is a
@@ -1119,6 +1131,18 @@ directly under it, centred, and no row on the server. `sessionId === null` is
 that state. The first message is what creates the session — `POST /api/sessions`,
 then a `PATCH` for anything staged, then the socket, then the frame.
 
+**The draft names the machine the session will run on.** It defaults to this
+window's, or to the first machine the role grants and that is connected when the
+role withholds the local one; the machine chip is visible here for that reason.
+The menu offers connected machines for a new conversation — it is created on its
+first message, and that message cannot run on a machine that is not there — and
+still offers an offline machine on an open branch, where choosing it records an
+intent rather than starting a turn. Changing the draft's machine clears the
+staged working directory and attachments and re-reads `/api/policy?machine=...`,
+because a path is a path on one computer (D118, N186). `showDraft` resets the
+choice: a new conversation starts where the person is, not where the last one
+ran.
+
 The heading and the box read as one object, the way they do in ChatGPT and
 Claude: an invitation and the thing you answer it with. A box pinned to the
 bottom of an empty window reads as neither. `body.drafting` is what moves it —
@@ -1196,6 +1220,15 @@ in the socket's own `finally` — so a switch was a Stop with nothing on screen 
 say so. The socket now stays open and the frames keep arriving; each view owns
 the transcript it is drawing, and a hidden one draws into a detached holder.
 
+**The turn belongs to the branch while a window is attached (D119).** Any
+window showing the branch may steer it or stop it, and closing one window does
+not cancel a turn another window is watching; when the last one closes, the core
+cancels the turn. A socket closing therefore no longer means this window's turn
+died: the view clears its local running state, and the `resume` on reconnect or
+the `/api/active` poll is what says whether the turn is still there. The rail's
+row also carries the machine a live turn is on, so a window on the laptop says
+`running · on desktop` before the session is opened (D118).
+
 **Nothing is replayed when you come back.** A running view is pinned to its live
 edge: the tool card, thinking card or answer that is happening now, with the
 history above it. An idle view restores the scroll position it was left at. The
@@ -1253,7 +1286,7 @@ at all while it is hidden. A session this window holds no view of is a row all
 the same: `running · in another window`, or `needs you · approve shell` when a
 call is waiting on a person — and clicking it opens that branch from the
 projection, the log so far, because the live step and the streaming text belong
-to the socket that owns the turn. **The prompt does not.** A blocked call's card
+to the branch's socket, which opening the row is what joins. **The prompt does not.** A blocked call's card
 is drawn from `GET /api/branches/{id}/pending`, which serves the tool, the
 arguments and the preview the write resolved to, so `needs you` can be answered
 in the window the person is actually looking at. The preview is carried and

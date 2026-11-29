@@ -156,9 +156,11 @@ A client does not have to be beside a person. `programs.neuman-client.headless`
 (Nix) or `neuman-client run --no-ui` (the package) runs the executor with no
 window, and in the module's case untied from the graphical session, so it keeps
 running with nobody logged in at a screen. A lab server, a GPU box and a build
-host are then ordinary machines: sessions on them are started and watched from
-the computer their owner is at, and each person's client on the shared box runs
-as their own account, so the box's own permissions stay the boundary (D112).
+host are then ordinary machines: a session started on the computer their owner
+is at may name the box instead, and its tools and working directory are the
+box's while the window stays on the owner's computer (D118). Each person's
+client on the shared box runs as their own account, so the box's own
+permissions stay the boundary (D112).
 
 - **`loginctl enable-linger <user>` is required** on a machine that is meant to
   stay on. Without it the user unit stops at logout and an always-on computer
@@ -172,7 +174,10 @@ as their own account, so the box's own permissions stay the boundary (D112).
   It defaults to the hostname, is recorded in the state directory and kept, so a
   hostname change is not a new machine. Two computers with one name are one
   machine to Neuman — which is the honest reading of a name and cheaper than a
-  second identifier nobody types.
+  second identifier nobody types. A new conversation defaults to the machine its
+  window is on; another of the account's machines can be chosen when it starts,
+  and the directory chooser then offers that machine's granted folders, not this
+  one's (D118).
 - **Jobs die with the client.** A restart, a crash or a reboot kills whatever
   the machine was running (D98). Long work on an always-on box belongs to that
   box's scheduler, not to a socket.

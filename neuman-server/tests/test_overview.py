@@ -198,6 +198,7 @@ def test_now_reports_people_turns_approvals_and_the_gpu(monkeypatch, make):
         account="bob",
         account_id="acct-bob",
         session_id="s1",
+        machine="ernest",
         inbox=inbox,
         task=_Running(),
     )

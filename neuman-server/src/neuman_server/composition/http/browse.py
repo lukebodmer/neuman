@@ -42,6 +42,7 @@ import json
 import uuid
 from typing import TYPE_CHECKING, Any
 
+from ...adapters.clients import ClientUnavailable
 from ...adapters.persistence import GrantStore
 from ...adapters.persistence.machines import MACHINE_LABEL
 from ...decision.policy.ops import preview_policy
@@ -67,6 +68,26 @@ _ENV_TOOL = "env_probe"
 
 # Enough to navigate; not enough to serve as a bulk read of a data directory.
 _LIMIT = 500
+
+
+async def _dispatch(services: Any, **kwargs: Any) -> tuple[Any, Any]:
+    """Dispatch one listing, naming a machine that is not connected.
+
+    A sleeping laptop is an ordinary state for this surface: the chooser asks
+    about a machine by name, and "not connected" is an answer rather than a bug.
+    Raising `ClientUnavailable` out of the route would reach the window as a 500
+    and read as a broken picker; the named response lets it say what happened
+    (D118). Returns `(outcome, None)` or `(None, response)`.
+    """
+
+    from starlette.responses import JSONResponse
+
+    try:
+        return await services.execution.dispatch(**kwargs), None
+    except ClientUnavailable as exc:
+        return None, JSONResponse(
+            {"error": "machine_unavailable", "detail": str(exc)}, status_code=503
+        )
 
 
 def browse_routes() -> list[Any]:
@@ -145,7 +166,8 @@ async def _browse(request: Request) -> Response:
         # would send someone looking for a bug in the client.
         return JSONResponse({"error": "tool_unavailable", "tool": _TOOL}, status_code=501)
 
-    outcome = await services.execution.dispatch(
+    outcome, unavailable = await _dispatch(
+        services,
         user=principal.name,
         dispatch_id=uuid.uuid4().hex,
         machine=machine,
@@ -175,6 +197,9 @@ async def _browse(request: Request) -> Response:
             "write": [],
         },
     )
+
+    if unavailable is not None:
+        return unavailable
 
     # `ok` rather than the exit code: a timeout or a cancellation exits non-zero
     # for reasons that have nothing to do with the directory.
@@ -280,7 +305,8 @@ async def _environment(request: Request) -> Response:
         # someone hunting a bug in the client.
         return JSONResponse({"error": "tool_unavailable", "tool": _ENV_TOOL}, status_code=501)
 
-    outcome = await services.execution.dispatch(
+    outcome, unavailable = await _dispatch(
+        services,
         user=principal.name,
         dispatch_id=uuid.uuid4().hex,
         machine=machine,
@@ -295,6 +321,9 @@ async def _environment(request: Request) -> Response:
             "write": [],
         },
     )
+
+    if unavailable is not None:
+        return unavailable
 
     if not outcome.ok:
         # A refusal is not a failure for this tool — every environment state

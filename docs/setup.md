@@ -282,6 +282,11 @@ approval starts. Create one under **Roles**:
   folder in it — the token is the client's home, `/home/<user>` on Linux and
   `/Users/<user>` on macOS, so one role serves both. The bare token grants the
   home **whole**, dotfiles included; name folders unless you mean all of it.
+  An absolute path is one machine's directory. It stays in this master list, but
+  a machine's directory chooser offers it only where it exists: a path that is
+  not on the selected computer is not offered, and neither spelling makes a
+  folder that is not there. Prefer `$HOME/...` whenever the role must hold on
+  more than one computer.
 - **Models** — the names from the Models section.
 - **Approval** — `never` asks for every call, `safe` for mutating ones, `yolo`
   only for critical ones. A user may move it in Settings within the role's

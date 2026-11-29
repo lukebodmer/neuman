@@ -35,7 +35,7 @@ from ..adapters.registry import InstalledRegistry, RegistryError, load_registry
 from ..adapters.runtime import FetchClient, RuntimeClient
 from ..decision.harness.catalog import ModelCatalog
 from ..decision.harness.context import ContextConfig, ContextManager
-from ..decision.harness.inbox import Inbox, PendingApproval
+from ..decision.harness.inbox import Inbox, InboxMessage, PendingApproval
 from ..decision.harness.presets import preset_problems, refresh_facts
 from ..decision.harness.prompt import DEFAULT_NAME
 from ..decision.identity.authz import AdminPolicy
@@ -65,20 +65,23 @@ class RunningTurn:
 
     `task` is the registry's identity as well as the coroutine: `end_turn`
     removes an entry only when it is still this task, so a turn that finishes
-    just as another starts cannot take the new one's place. The socket that
-    started the turn keeps the same reference to cancel it when that socket
-    goes (D63).
+    just as another starts cannot take the new one's place. The turn belongs to
+    the branch while at least one window is attached to it; the last one leaving
+    posts an interrupt and cancels it (D119), which is why the registry, not the
+    socket that sent the message, is what holds the life.
 
-    `account_id` and `session_id` are carried so a turn can be found by the
-    account it belongs to without a query, and `inbox` is *this turn's* mailbox
-    rather than whatever `inbox_for` would return now: removing or closing a
-    session drops the registry's entry while the turn keeps running, so a fresh
-    lookup answers "nothing pending" about a turn that is blocked (D63).
+    `account_id`, `session_id` and `machine` are carried so a turn can be found
+    by the account it belongs to and shown where it runs without a query, and
+    `inbox` is *this turn's* mailbox rather than whatever `inbox_for` would
+    return now: removing or closing a session drops the registry's entry while
+    the turn keeps running, so a fresh lookup answers "nothing pending" about a
+    turn that is blocked (D63).
     """
 
     account: str
     account_id: str
     session_id: str
+    machine: str
     inbox: Inbox
     task: asyncio.Task[Any]
 
@@ -211,6 +214,7 @@ class Services:
         account: str,
         account_id: str,
         session_id: str,
+        machine: str,
         inbox: Inbox,
         task: asyncio.Task[Any],
     ) -> None:
@@ -220,10 +224,27 @@ class Services:
             account=account,
             account_id=account_id,
             session_id=session_id,
+            machine=machine,
             inbox=inbox,
             task=task,
         )
         task.add_done_callback(lambda _done: self.end_turn(branch_id, task))
+
+    def cancel_turn(self, branch_id: str) -> None:
+        """Stop the branch's turn because its last window has left (D119).
+
+        The interrupt is posted before the task is cancelled so an approval the
+        turn is blocked on is denied rather than left hanging: the cancellation
+        is what stops the loop, and the denial is what tells whoever was waiting
+        why. A no-op when nothing is running, which is the ordinary case for the
+        last socket of an idle branch.
+        """
+
+        turn = self.running_turn(branch_id)
+        if turn is None:
+            return
+        turn.inbox.post(InboxMessage(kind="interrupt"))
+        turn.task.cancel()
 
     def live_turns(self, account_id: str) -> list[dict[str, Any]]:
         """What this account has running, wherever it was started.
@@ -253,6 +274,7 @@ class Services:
                 {
                     "session_id": turn.session_id,
                     "branch_id": branch_id,
+                    "machine": turn.machine,
                     # Blocked on a human outranks merely running: it is the one
                     # state a reader can do something about (D63).
                     "state": "approval" if pending else "running",

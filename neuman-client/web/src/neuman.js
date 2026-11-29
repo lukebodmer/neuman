@@ -1332,11 +1332,6 @@ function makeView(session, branch) {
     unread: false,
     state: "open",
     detail: "",
-    // Whether the unread reply belongs to a turn *this* window started. A turn
-    // another window started is watched, not owned: the server cancels a turn
-    // when its owner's socket goes, and this window's socket going must not be
-    // read as that (D113).
-    turnOwner: false,
     // The row the projection in this view was drawn through. A socket's resume
     // names its own cut, and the two are compared rather than assumed equal:
     // a step boundary between the read and the upgrade is exactly the window
@@ -1514,7 +1509,6 @@ function warmWindowMs() {
 function markTurnFailed(view) {
   view.running = false;
   view.busy = false;
-  view.turnOwner = false;
   // No turn is running on this view, so the next message opens one rather
   // than steering one the server does not have.
   view.turnOpen = false;
@@ -1532,10 +1526,9 @@ function markTurnFailed(view) {
 function markTurnStarted(view) {
   view.running = true;
   view.busy = true;
-  // This window sent the message, so this window's socket is the turn's owner:
-  // the server cancels it when that socket goes (D63). A turn that arrives as
-  // frames on a socket that did not send it is watched instead (D113).
-  view.turnOwner = true;
+  // The turn belongs to the branch while any window is attached to it; this
+  // window is one of them, not its owner. Its socket going is a stop only if it
+  // was the last, which is the core's answer to give (D119).
   view.unread = false;
   view.touchedAt = Date.now();
   view.lastTool = null;
@@ -1598,6 +1591,10 @@ function trackViewFrame(view, frame) {
       view.busy = true;
       view.touchedAt = Date.now();
       setViewPhase(view, "thinking", view.detail || "starting");
+      // A turn started in another window reaches this one as its `user_message`
+      // frame; the composer has to become Steer/Stop here too, or the stop
+      // button this window is meant to offer never appears (D119).
+      if (view === currentView) setBusy(true);
       // The title is derived from the opening message server-side, so a fresh
       // session is still "untitled" in the list this painted before the turn
       // began. Ask once it has a message to derive from.
@@ -1631,7 +1628,6 @@ function trackViewFrame(view, frame) {
     case "done":
       view.running = false;
       view.busy = false;
-      view.turnOwner = false;
       view.unread = view !== currentView;
       // A reply that landed while the reader was elsewhere is what the Active
       // row is for, so the view opens at that reply rather than at whatever
@@ -1790,9 +1786,10 @@ function discardView(view) {
 // in the working set, but not its socket: the window only follows the session it
 // is showing, and the next open re-reads the projection and resumes (D113).
 //
-// A running turn keeps its socket, because a turn this window started dies with
-// it (D63) — and a turn another window started is covered by that window's
-// socket, so parking this view cannot stop it.
+// A running turn keeps its socket: this view is one of the branch's readers,
+// and parking it would take a reader away. If it is the last one, the core
+// stops the turn — not because this window owned it, but because nobody is
+// left watching (D119).
 function parkView(view) {
   view.touchedAt = Date.now();
   if (view.running) return;
@@ -1902,6 +1899,15 @@ function showLogin(message) {
   // reach, but offering it at all states one user's filesystem to another.
   draftWorkingDir = null;
   draftAttachments = [];
+  draftMachine = "";
+  machineChoices = [];
+  // Any policy read in flight belongs to the account that just left. Its answer
+  // must not land on the next one's draft, and its roots must not be offered to
+  // the next account (D118).
+  policyGeneration += 1;
+  policyMachine = null;
+  policyState = null;
+  readablePaths = [];
   // The catalog too, for the reason the staged path above is cleared: it is one
   // account's grant, and the next person to sign in must not be shown which
   // tools the last one had.
@@ -2630,10 +2636,15 @@ async function chooseApproval(mode) {
 async function loadPolicy() {
   const select = $("model");
   select.innerHTML = "";
+  // A machine switch starts a second read while the first is in flight. The
+  // later read is the answer; the earlier one must not install its roots and
+  // models over it (D118).
+  const generation = ++policyGeneration;
   try {
     // Which computer `$HOME` expands for, because the roots this response lists
     // are directories, and a directory is a path on one computer (D112). An open
-    // session asks for its branch's; a draft asks for this window's.
+    // session asks for its branch's; a draft asks for its choice, which starts
+    // as this window's.
     const machine = await chooserMachine();
     if (!machine) {
       // The window has not heard its own name yet. Nothing else here is
@@ -2643,7 +2654,10 @@ async function loadPolicy() {
       return;
     }
     const body = await api("GET", `/api/policy?machine=${encodeURIComponent(machine)}`);
-    policyMachine = machine;
+    if (generation !== policyGeneration) return;
+    // The server's answer names the machine it composed for, so the two are one
+    // statement rather than the request's word for it.
+    policyMachine = body.machine || machine;
     renderPermissions(body);
     renderApproval(body.policy || {});
     // The expanded paths, not `policy.files_read`: a grant naming a home
@@ -2685,7 +2699,7 @@ async function loadPolicy() {
     // than waiting for a reload.
     await loadTools();
   } catch (error) {
-    note(`Could not read policy: ${error.message}`);
+    if (generation === policyGeneration) note(`Could not read policy: ${error.message}`);
   }
 }
 
@@ -2770,8 +2784,10 @@ function showWorkingDir(value) {
   label.textContent = value ? shortPath(value) : "no working directory";
   // The computer as well as the path. A path on its own was the whole of a
   // failure: `/data/study` exists on two computers and is two different
-  // directories, and the window used to say neither (D112).
-  const where = currentView && currentView.machine ? ` on ${currentView.machine}` : "";
+  // directories, and the window used to say neither (D112). In the draft the
+  // machine is the one a new conversation would start on (D118).
+  const machine = chooserMachineNow();
+  const where = machine ? ` on ${machine}` : "";
   label.title = value
     ? `${value}${where}`
     : `The agent runs from the client's own directory${where}.`;
@@ -2984,6 +3000,19 @@ function focusChooser(menuId) {
 // should not mean walking the tree again — but a cwd a narrowed policy no longer
 // reaches has to fall back rather than offer a path the server would refuse.
 async function openChooser(menuId) {
+  // The roots a chooser offers are the policy's, and policy is composed for one
+  // machine. If the policy in hand describes the computer the reader just left,
+  // opening the menu would draw the wrong directories for a frame — the exact
+  // confusion this picker exists to end (D118). Wait for the read the machine
+  // switch started; if it did not land, do not open onto a stale list.
+  const machine = chooserMachineNow();
+  if (machine && policyMachine !== machine) {
+    await loadPolicy();
+    if (policyMachine !== machine) {
+      note(`Could not read the directories for ${machine}.`);
+      return;
+    }
+  }
   const other = menuId === "cwd-menu" ? "attach-menu" : "cwd-menu";
   // The two choosers occupy the same place above the context card, so only one
   // can be open: stacked, the second would simply hide the first and closing it
@@ -3062,7 +3091,9 @@ async function fillPanel(menuId, parts, view, role, target) {
   // One token per panel: a later render or a later selection must not let an
   // older answer land in a panel that has moved on.
   const token = ++view.tokens[role];
-  parts.heads[role].textContent = headOf(target);
+  parts.heads[role].textContent = target.kind === "roots" && view.machine
+    ? `granted on ${view.machine}`
+    : headOf(target);
   list.innerHTML = "";
   // A side panel with nothing to show is not drawn as a panel: an empty receded
   // card reads as one waiting to be filled. That is the left at the granted roots,
@@ -3078,16 +3109,56 @@ async function fillPanel(menuId, parts, view, role, target) {
     return;
   }
 
-  // The roots, which need no listing: policy named them.
+  // The granted roots, filtered by what this computer actually has. The list
+  // is the role's master list — one list, every machine — and a path that names
+  // nothing here is not a directory to offer. It is dropped silently: a second
+  // list of the paths that are not here is noise, and the absence is the answer
+  // (D118).
   if (target.kind === "roots") {
     if (!readablePaths.length) {
       list.appendChild(el("div", "none",
         "No readable paths are granted to this account. An administrator grants them in a role, on the Roles page."));
       return;
     }
-    for (const path of readablePaths) {
+    // One dispatch per root, in parallel: each is a listing on this machine, and
+    // a root that answers is also the listing the chooser uses when it opens
+    // that root, so the probe pays for itself.
+    list.appendChild(el("div", "none", "Checking this computer…"));
+    const checked = await Promise.all(readablePaths.map(async (path) => {
+      try {
+        await listDirectory(view, path);
+        return { path, ok: true, code: null };
+      } catch (error) {
+        return { path, ok: false, code: error && error.code };
+      }
+    }));
+    if (token !== view.tokens[role]) return;
+    list.innerHTML = "";
+    // A machine that is not connected is not a machine with no directories; it
+    // is a machine whose directories cannot be checked. Saying so is the honest
+    // answer, and it is not the silent absence the filter above uses.
+    if (checked.some((entry) => !entry.ok && entry.code === "machine_unavailable")) {
+      list.appendChild(el("div", "none",
+        `${view.machine} is not connected — its directories cannot be checked.`));
+      return;
+    }
+    if (checked.some((entry) => !entry.ok && entry.code === "tool_unavailable")) {
+      list.appendChild(el("div", "none",
+        `${view.machine} does not run a directory listing tool, so its directories cannot be checked.`));
+      return;
+    }
+    const present = checked.filter((entry) => entry.ok).map((entry) => entry.path);
+    if (!present.length) {
+      list.appendChild(el("div", "none",
+        `No granted directory is on ${view.machine}.`));
+      return;
+    }
+    for (const path of present) {
       list.appendChild(chooserRow(menuId, role, { path, name: path, kind: "d" }));
     }
+    // A filter typed while the probes were in flight still applies to what
+    // landed; without this the roots would ignore a keystroke that beat them.
+    if (view.filter) applyChooserFilter(menuId);
     return;
   }
 
@@ -3472,9 +3543,14 @@ function paintCrumbs(menuId, parts, view) {
   // that *fits* the bidi algorithm moved the leading slash to the far end — the
   // crumb read `home/alice/projects/`. `<bdi dir="ltr">` keeps the text one
   // left-to-right run inside a box that still overflows to the left.
-  const text = el("bdi", "", centre === null ? "granted directories" : centre);
+  const rootsLabel = view.machine ? `granted on ${view.machine}` : "granted directories";
+  const text = el("bdi", "", centre === null ? rootsLabel : centre);
   text.dir = "ltr";
-  path.title = centre === null ? "The directories policy grants this account" : centre;
+  path.title = centre === null
+    ? (view.machine
+      ? `The directories policy grants on ${view.machine}`
+      : "The directories policy grants this account")
+    : centre;
   path.appendChild(text);
   bar.appendChild(path);
 
@@ -4265,6 +4341,15 @@ function paintBranchChip() {
 // desktop with nothing saying so (D112).
 let localMachine = "";
 let machineChoices = [];
+// The computer a *new* conversation will run on. Empty means "this window's",
+// which is the default and the only default that needs no menu (D118). A
+// session's branch has its own machine; this is the draft's, and it is cleared
+// with the rest of the draft.
+let draftMachine = "";
+// Which generation of the policy read is current. A machine switch starts a new
+// read while the old one may still be in flight; the older answer must not
+// overwrite the newer one's roots (D118).
+let policyGeneration = 0;
 // Which machine the policy in hand was composed for. A branch may run on
 // another computer from the one this window is on, and the roots a picker offers
 // are that computer's directories — so the policy has to be re-read when the
@@ -4273,14 +4358,31 @@ let machineChoices = [];
 let policyMachine = null;
 
 // The computer a picker or a policy read is about: the open branch's, or — on
-// the hero, where no session exists yet — this window's own.
+// the hero, where no session exists yet — the draft's choice, which starts as
+// this window's own.
 function chooserMachineNow() {
-  return (currentView && currentView.machine) || localMachine || "";
+  return (currentView && currentView.machine)
+    || draftMachine
+    || defaultDraftMachine()
+    || localMachine
+    || "";
+}
+
+// Where a new conversation starts when nobody has chosen. This window's machine,
+// unless the role does not grant it — then the first granted machine that is
+// connected. A default the server would refuse is not a default (D118).
+function defaultDraftMachine() {
+  if (!machineChoices.length) return localMachine;
+  const here = machineChoices.find((machine) => machine.label === localMachine);
+  if (here && here.granted !== false) return localMachine;
+  const usable = machineChoices.find(
+    (machine) => machine.granted !== false && machine.online);
+  return usable ? usable.label : (localMachine || "");
 }
 
 async function chooserMachine() {
-  if (chooserMachineNow()) return chooserMachineNow();
-  await loadLink();
+  if (!localMachine) await loadLink();
+  if (!machineChoices.length) await loadMachines();
   return chooserMachineNow();
 }
 
@@ -4288,20 +4390,32 @@ function paintMachineChip() {
   const chip = $("machine-chip");
   if (!chip) return;
   const menu = $("machine-menu");
-  if (!currentView || !currentView.machine) {
+  // In a session the branch's machine; in the draft the one a new conversation
+  // would start on. The same chip, because it answers the same question in both
+  // states: where the next dispatch goes (D118).
+  const machine = (currentView && currentView.machine)
+    || draftMachine
+    || defaultDraftMachine()
+    || localMachine
+    || "";
+  if (!machine) {
     chip.classList.add("hidden");
     if (menu) menu.classList.add("hidden");
     return;
   }
   chip.classList.remove("hidden");
-  const here = !localMachine || currentView.machine === localMachine;
+  const here = !localMachine || machine === localMachine;
   // The one state worth a colour: this conversation's tools are not on the
   // computer in front of you. Everything else is the ordinary case and reads as
   // a label rather than a warning.
   chip.classList.toggle("foreign", !here);
-  const title = here
-    ? `Tools run on ${currentView.machine}, this computer`
-    : `Tools run on ${currentView.machine}, not on this computer`;
+  const title = currentView
+    ? (here
+      ? `Tools run on ${machine}, this computer`
+      : `Tools run on ${machine}, not on this computer`)
+    : (here
+      ? `New conversations run on ${machine}, this computer`
+      : `New conversations run on ${machine}, not on this computer`);
   chip.title = title;
   chip.setAttribute("aria-label", title);
 }
@@ -4315,24 +4429,48 @@ async function loadMachines() {
     // says where this branch runs, which is the question people came with.
     machineChoices = [];
   }
+  // A choice made before a role changed, or before the machine was renamed or
+  // removed, is not a choice any more. Fall back to the default rather than
+  // send a label the menu no longer offers (D118).
+  if (draftMachine && !machineChoices.some(
+    (machine) => machine.label === draftMachine && machine.granted !== false)) {
+    draftMachine = "";
+  }
+  // The list is what `defaultDraftMachine` reads, and a role can withhold the
+  // machine this window is on. Repaint so the draft's chip and its default
+  // agree with the answer rather than with what was on screen before it (D118).
+  paintMachineChip();
 }
 
 function renderMachineMenu() {
   const box = $("machine-choices");
   if (!box) return;
   box.replaceChildren();
-  $("machine-count").textContent = machineChoices.length
-    ? `${machineChoices.length} ${machineChoices.length === 1 ? "machine" : "machines"}`
+  // A machine the role excludes is not a place a conversation may start or
+  // move, so it is not offered: the row could only end in `machine_not_granted`
+  // (D118). The server is still the one that refuses; this is the menu agreeing.
+  const choices = machineChoices.filter((machine) => machine.granted !== false);
+  $("machine-count").textContent = choices.length
+    ? `${choices.length} ${choices.length === 1 ? "machine" : "machines"}`
     : "";
-  if (!machineChoices.length) {
-    box.append(el("p", "hint", "No other computer has connected to this account yet."));
+  const hint = $("machine-menu").querySelector(".hint");
+  if (hint) {
+    hint.textContent = currentView
+      ? "A conversation runs on one computer at a time. Moving a branch that has already run tools continues it on a new branch, so the earlier paths still mean what they meant."
+      : "A new conversation starts on the computer chosen here, and runs its tools there. Changing it later continues on a new branch.";
+  }
+  if (!choices.length) {
+    box.append(el("p", "hint", "No computer is available to this account yet."));
     return;
   }
-  for (const machine of machineChoices) {
+  const active = currentView
+    ? currentView.machine
+    : (draftMachine || defaultDraftMachine() || localMachine);
+  for (const machine of choices) {
     const row = el("button", "machine-choice");
     row.type = "button";
     row.dataset.machine = machine.label;
-    if (machine.label === (currentView && currentView.machine)) row.classList.add("current");
+    if (machine.label === active) row.classList.add("current");
     if (!machine.online) row.classList.add("offline");
     row.append(el("span", "machine-name", machine.label));
     row.append(
@@ -4342,9 +4480,16 @@ function renderMachineMenu() {
         machine.online ? "connected" : "not connected"
       )
     );
-    // Offline is offered rather than disabled: choosing it is how someone says
-    // "this conversation belongs on the DGX" and then goes and starts it. A
-    // disabled row would make the intent impossible to record.
+    // Offline is offered rather than disabled on an open branch: choosing it is
+    // how someone says "this conversation belongs on the DGX" and then goes and
+    // starts it. A disabled row would make the intent impossible to record.
+    // A *new* conversation is different — it is created on its first message,
+    // and that message cannot run on a machine that is not there — so an
+    // offline row is disabled here and says why (D118).
+    if (!currentView && !machine.online) {
+      row.disabled = true;
+      row.title = `${machine.label} is not connected. A new conversation needs it connected to run its first turn.`;
+    }
     row.onclick = () => switchMachine(machine.label);
     box.append(row);
   }
@@ -4362,7 +4507,31 @@ function renderMachineMenu() {
 async function switchMachine(label) {
   $("machine-menu").classList.add("hidden");
   const view = currentView;
-  if (!view || label === view.machine) return;
+  if (!view) {
+    // A draft: this changes where the *next* session starts, not an existing
+    // branch. The staged directory and attachments go with it — a path is a
+    // path on one computer, and carrying the spelling to another is the silent
+    // wrong-files case (D112, N186).
+    const current = draftMachine || defaultDraftMachine() || localMachine;
+    if (label === current) return;
+    draftMachine = label;
+    draftWorkingDir = null;
+    draftAttachments = [];
+    showWorkingDir(null);
+    showAttachments([]);
+    // The choosers were pointed at the old computer's directories.
+    $("cwd-menu").classList.add("hidden");
+    $("attach-menu").classList.add("hidden");
+    paintMachineChip();
+    // Reads the roots, models and tools for the chosen machine before the next
+    // picker opens; `openChooser` waits for it if it is still in flight (D118).
+    // The chip is the feedback in the draft: there is no transcript for a note
+    // to land in, and the path chip has just gone back to "no working
+    // directory" because that path belonged to the other computer.
+    await loadPolicy();
+    return;
+  }
+  if (label === view.machine) return;
   try {
     let saved;
     try {
@@ -5806,6 +5975,10 @@ function activeGroups() {
       branchId: row.branch_id || null,
       state: row.state,
       tool: row.tool,
+      // Where a running turn is executing. The core sends it for a live turn;
+      // an idle row has none, and the open view's chip is the detailed answer
+      // (D118).
+      machine: row.machine || null,
       lastActivity: Date.parse(row.last_activity) || 0,
     });
   }
@@ -5823,6 +5996,7 @@ function activeGroups() {
         branchId: view.id,
         state: null,
         tool: null,
+        machine: view.machine || null,
         lastActivity:
           Date.parse((sessions.get(view.sessionId) || {}).last_activity) || view.touchedAt,
       };
@@ -6005,8 +6179,16 @@ function paintActiveRow(sessionId) {
   if (!word || !detail) return;
 
   word.textContent = info.word;
-  const suffix = group.branchNote ? ` · ${group.branchNote}` : "";
-  detail.textContent = (info.detail || "") + suffix;
+  // The branch name when the state belongs to a branch that is not on screen,
+  // and the computer when it is not this one. Both are the same kind of fact:
+  // where the work is, said before the session is opened (D118).
+  const machine = group.machine || (group.stateView && group.stateView.machine) || "";
+  const parts = [
+    info.detail || "",
+    group.branchNote || "",
+    machine && machine !== localMachine ? `on ${machine}` : "",
+  ].filter(Boolean);
+  detail.textContent = parts.join(" · ");
   detail.hidden = !detail.textContent;
   row.setAttribute(
     "aria-label",
@@ -6122,6 +6304,9 @@ function paintGripBadge() {
 const ACTIVE_POLL_MS = 4000;
 
 async function loadActive() {
+  // When the question was asked. A turn this window started after this point is
+  // not in the answer, so a stale poll must not clear it (D119).
+  const requestedAt = Date.now();
   let rows;
   try {
     rows = (await api("GET", "/api/active")).sessions || [];
@@ -6162,8 +6347,10 @@ async function loadActive() {
   // doing. A turn started in another window — or another computer — reaches
   // this one as frames, but a view whose socket was not open when it started
   // (a parked tab, a reconnect in backoff) has no frames to fold in. So the poll
-  // reconciles, and it only ever clears a turn this window does not own: a turn
-  // it owns ends when its own socket goes, and that path already says so (D113).
+  // reconciles. It no longer excepts a turn the socket started: the socket is
+  // not the turn's life any more, the branch's attached windows are (D119), so
+  // the core's answer is the one authority for every view. The `touchedAt` guard
+  // keeps a poll issued before the turn from clearing it.
   for (const row of rows) {
     const held = views.get(row.branch_id);
     if (!held) continue;
@@ -6175,10 +6362,9 @@ async function loadActive() {
       held.touchedAt = Date.now();
       setViewPhase(held, row.state === "approval" ? "approval" : "tool", row.tool || "");
       if (held === currentView) setBusy(true);
-    } else if (!live && held.running && !held.turnOwner) {
-      // The turn the socket was watching ended, and its `done` never arrived
-      // (the socket dropped). A turn this window *owns* is left alone: its
-      // socket close is what ends it, and that path already clears the state.
+    } else if (!live && held.running && held.touchedAt <= requestedAt) {
+      // The turn ended and its `done` never arrived (a parked tab, a reconnect
+      // in backoff). The core says so; this window does not have to guess.
       held.running = false;
       held.busy = false;
       held.turnOpen = false;
@@ -6187,7 +6373,8 @@ async function loadActive() {
     }
   }
 
-  const signature = rows.map((row) => `${row.id}:${row.state}:${row.tool || ""}`).join("|");
+  const signature = rows.map((row) =>
+    `${row.id}:${row.state}:${row.tool || ""}:${row.machine || ""}`).join("|");
   if (signature === activeSignature) return;
   const first = activeSignature === null;
   activeSignature = signature;
@@ -7108,6 +7295,9 @@ function showDraft() {
 
   draftWorkingDir = null;
   draftAttachments = [];
+  // A new conversation starts on this window's machine unless the role withholds
+  // it. The previous draft's choice is not a preference for the next one (D118).
+  draftMachine = "";
   // Back to the defaults for a new conversation: every granted tool, and the
   // account's own model and reasoning. A narrowing chosen for one conversation
   // is not a preference stated for the next.
@@ -7122,6 +7312,15 @@ function showDraft() {
   branchApproval = null;
   applyDraftChoices();
   paintBranchChip();
+  paintMachineChip();
+  // The policy in hand may be for the branch just left. The draft runs on this
+  // window's machine (or the first one the role grants), and its roots are what
+  // the directory chooser offers. Re-read rather than leave the previous
+  // computer's paths on screen; `openChooser` waits if this is still in flight
+  // (D118).
+  if (policyMachine !== null && policyMachine !== chooserMachineNow()) {
+    loadPolicy().catch(() => {});
+  }
 
   followTail = true;
   promptCursor = null;
@@ -7191,10 +7390,11 @@ async function startSession() {
   // Creating a session supersedes that choice, so the late answer must not
   // mount a conversation the reader has already left the draft to start.
   viewOpen++;
-  // The machine this window is on, and it must be known before the session
-  // exists: the server refuses a session that does not name one, because a
-  // conversation with no machine is a conversation that can run anywhere — the
-  // bug this field exists to end (D112, N186).
+  // The machine the new conversation will run on: this window's by default, or
+  // the one chosen in the footer, which is why the server takes it from the
+  // request rather than assuming the caller's (D118). It must be known before
+  // the session exists: a conversation with no machine is a conversation that
+  // can run anywhere — the bug this field exists to end (D112, N186).
   const machine = await chooserMachine();
   if (!machine) {
     note("This window has not heard which computer it is from the client yet. Try again in a moment.");
@@ -7294,10 +7494,10 @@ function connect(view) {
   // nothing useful.
   //
   // `after` is this view's projection point, and naming it asks for the resume
-  // handshake: the socket is then a watcher on the branch rather than only the
-  // owner of the turn it starts (D113). The value is not trusted by the core —
-  // it answers with the feed's own cut — so the two are compared and a gap is
-  // redrawn rather than patched.
+  // handshake: the socket is then a watcher on the branch, not only the socket
+  // that starts a turn (D113). The value is not trusted by the core — it answers
+  // with the feed's own cut — so the two are compared and a gap is redrawn
+  // rather than patched.
   const after = view.projectionSeq === null ? 0 : view.projectionSeq;
   const sock = new WebSocket(
     `${scheme}//${location.host}/ws/branches/${view.id}?after=${after}`);
@@ -7362,24 +7562,19 @@ function connect(view) {
       return;
     }
 
-    // A dropped connection is a cancelled turn server-side, but only for the
-    // socket that *owned* it. A socket that was watching a turn another window
-    // started is not the turn's life, so its going stops nothing — and this
-    // window must not claim the turn died when the branch says otherwise. The
-    // working-set poll and the next resume are what correct a genuinely dead
-    // turn (D113).
-    const wasRunning = view.running && view.turnOwner;
+    // A dropped socket is not this window's claim about the turn. The turn now
+    // belongs to the branch while any window is attached to it, so this socket
+    // going may be the last reader leaving — a Stop — or may change nothing at
+    // all (D119). Clear the local running state so the composer does not send a
+    // steer into a turn that may be gone; the reconnect's resume, or the
+    // working-set poll for a parked view, is what says which happened (D113).
+    const wasRunning = view.running;
     if (wasRunning) {
       view.running = false;
       view.busy = false;
-      view.turnOwner = false;
-      view.unread = view !== currentView;
-      view.state = "done";
+      view.state = "open";
       view.detail = "";
-      // The server cancels a turn when its socket goes, so no `done` is coming
-      // and the next message opens a turn rather than steering one.
       view.turnOpen = false;
-      if (view.unread) view.followTail = true;
     }
     if (view === currentView) {
       setBusy(view.busy);
@@ -7513,7 +7708,6 @@ async function applyResume(view, frame) {
   view.running = live;
   view.busy = live;
   view.turnOpen = live;
-  if (!live) view.turnOwner = false;
   if (live) view.touchedAt = Date.now();
   // `tool` rather than `thinking`: the resume cannot tell whether the step is a
   // model call or a dispatch, and "running" is true either way. The next frame
@@ -9428,11 +9622,13 @@ async function decide(toolCallId, approved) {
 
 // -- answering a call another window is blocked on ---------------------------
 //
-// A turn belongs to its socket (D63), so a second window sees no frames from it
-// — but the *verdict* is the account's, and the branch's inbox is where it goes.
-// What the second window lacked was not authority but the prompt: the card, with
-// what the model asked for and the diff the write would make. The server carries
-// both on the branch's pending read, so this is the same card by another road.
+// A turn is the branch's while any window is attached (D119), and every window
+// on the branch sees its frames (D113) — but a call blocked on a person is not a
+// log row. The *verdict* is the account's, and the branch's inbox is where it
+// goes; what a window opening mid-wait lacked was not authority but the prompt:
+// the card, with what the model asked for and the diff the write would make. The
+// server carries both on the branch's pending read, so this is the same card by
+// another road.
 
 // Draw one waiting call into the view being rendered. The preview is the one the
 // server carried, never a second dispatch: that would be a different tool run,
@@ -9592,6 +9788,10 @@ async function signIn() {
         "Your password is temporary. Change it before continuing.";
       return;
     }
+    // The machine list first: it is what says whether this window's own machine
+    // is granted, and therefore what a new conversation should default to
+    // (D118). `loadPolicy` reads the roots for the result.
+    await loadMachines();
     await loadPolicy();
     // The draft, not a session. Signing in is not starting a conversation, and
     // treating it as one is what left a row behind for every visit.
@@ -10605,6 +10805,7 @@ setInterval(loadLink, LINK_POLL_MS);
         "Your password is temporary. Change it before continuing.";
       return;
     }
+    await loadMachines();
     await loadPolicy();
     // A reload lands on the draft, not on a new session and not on the last
     // one. This is the line that used to POST `/api/sessions`, so every reload

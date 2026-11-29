@@ -1517,7 +1517,10 @@ Final until explicitly reversed here, with a new entry.
   *Amended by D113:* the second window may now hold a transcript of it — a
   socket that asks where to resume is a watcher on the branch — but the turn's
   owner is unchanged, so watching still does not admit a second turn and still
-  does not keep the first alive.
+  does not keep the first alive. *Amended by D119:* the owner is no longer a
+  single socket. The turn belongs to the branch while at least one socket is
+  attached; any of them may steer or stop it, and the last one leaving is the
+  Stop. Watching still does not admit a second turn.
 
   **The rail reports the account's work, not only this window's.** What a window
   holds is its own — views, sockets, transcripts, scroll, composer — but what is
@@ -1529,7 +1532,7 @@ Final until explicitly reversed here, with a new entry.
   that list in that order and adds `open` to the one it has on screen. The row
   is a pointer and not a transcript: clicking it opens that branch from the
   projection, which is the log so far, and the live step and the streaming text
-  stay with the socket that owns the turn. **The prompt is the exception, and
+  stay on the branch's socket, which opening the row is what joins (D113). **The prompt is the exception, and
   answering it is the point.** A blocked call's card is served on
   `GET /api/branches/{id}/pending` — the tool, the arguments the model asked
   for, and the preview the write resolved to — so the window the person happens
@@ -3386,7 +3389,10 @@ Final until explicitly reversed here, with a new entry.
   and a client that cannot find its own label cannot start a session — which is
   the intended refusal, not a failure: the window learns its machine from the
   client it is served by, and a window that does not know is a window that would
-  guess.
+  guess. *Amended by D118:* that machine is the default, not the only choice —
+  the window may name any connected machine its role grants, and the refusal for
+  a window that cannot name its own stands because the default would otherwise
+  be a guess.
 
 - **D113 — A branch's socket is a window on it, and the turn still belongs to
   the socket that started it.** A session open on the laptop showed nothing while
@@ -3411,6 +3417,10 @@ Final until explicitly reversed here, with a new entry.
   that catches up when it is reopened. The turn's owner is unchanged: the socket
   that sent the `message` holds the task and its close still cancels (D63), so a
   watcher cannot keep a turn alive, and a watcher's disconnect stops nothing.
+  *Amended by D119:* the socket that sent the message no longer holds the task
+  alone. The turn lives while any socket is attached to the branch, any of them
+  may steer or stop it, and the last one leaving cancels — the watcher can keep
+  it alive by being there, because leaving is what stops it.
 
   **The projection and the stream are cut at one row, and the row is durable.** A
   late reader has two halves to compose: `GET /api/sessions/{id}` (the log so
@@ -3464,7 +3474,10 @@ Final until explicitly reversed here, with a new entry.
   would arrive in one-second chunks through the client proxy's thread-per-request
   `/api` forward. **Rejected: letting a watcher keep a turn alive.** A turn would
   then burn budget while a browser tab sat open on a branch nobody was reading;
-  the owner's socket is the consent to spend.
+  the owner's socket is the consent to spend. *Amended by D119:* the consent is
+  the branch's attached windows, not one socket. A watcher does keep a turn
+  alive while it is attached — and the last reader leaving stops it — so the
+  rejected case, a turn burning with nobody able to watch, stays rejected.
   **Rejected: one account-wide stream.** It would carry the same frames with an
   extra branch id on each, and every window would filter what it holds — the
   socket is already per branch, and D63's rule that a connection is a branch is
@@ -3570,6 +3583,110 @@ Final until explicitly reversed here, with a new entry.
   a deleted release is a dead link. The site's `macVersion` and the release tag
   must name the same version, and a package cannot be replaced under a release
   tag without changing what users verify.
+
+- **D118 — A window may start a session on any machine its role grants, and
+  the chooser offers only the paths that machine has.** D112 made the branch the
+  address, but creation still named the window's own computer: the server
+  accepted any enrolled label, while the draft sent `localMachine` and the
+  machine chip was hidden until a session existed. A Mac could not start work on
+  the desktop without an API call or a fork after the first turn. The same gap
+  showed in the directory chooser: `readable` is `expand_paths(files_read, home)`
+  — a grant list, not an existence list — and the roots panel drew it without
+  asking the machine, so the Mac offered `/home/lj/...` because a literal grant
+  survives expansion. `$HOME` fixes which home a path belongs to; it does not
+  make the folder exist.
+
+  **The rule.** A new conversation's machine is a choice, defaulting to this
+  window's (or the first granted machine that is connected when the role
+  withholds the local one). Any machine the role grants and that is connected
+  may be chosen; `startSession` sends it. Changing the draft's machine clears
+  the staged working directory and attachments, because a path is a path on one
+  computer (D112, N186), and re-reads policy. An open branch is unchanged: a move
+  before its first `tool_result`, a fork after it.
+
+  **The master list stays one list.** The admin Roles page is the master list
+  for every machine. `$HOME/...` is the portable spelling; an absolute path
+  names one machine's directory. The chooser asks the selected machine which of
+  the granted roots answer a listing, and offers only those. A root that is not
+  there is dropped silently — a second list of absences is noise, and the path is
+  not a choice. A machine that is not connected is a different case: its
+  directories cannot be checked, and the panel says so rather than guessing.
+
+  **The server agrees at every door.** `POST /api/sessions` runs
+  `check_machine`, so a role that narrows machines refuses at creation rather
+  than creating a session whose every call is denied; `/api/machines` carries
+  `granted`, so the menu does not offer a place the role excludes; `browse`
+  answers `machine_unavailable` for a machine with no client instead of a 500;
+  and a live row on `/api/active` carries `machine`, so the rail can say where
+  the work is before the session is opened.
+
+  **The costs.** The roots panel costs one dispatch per root when it opens (a
+  root that answers is also the listing opening it uses, so the probe pays for
+  itself); an offline machine cannot be checked at all. A person who works on a
+  remote box picks it for each new conversation, because the default is
+  deliberately the computer in front of them. The draft's chip becomes a control
+  and the machine menu gains a verb it did not have. And a path that exists on
+  two machines is still reachable on both: only a machine-keyed grant could
+  separate them, and that is a policy-shape change this does not take.
+
+  **Rejected: per-machine path grants.** The complaint was a chooser offering
+  folders that are not there, not a permission that leaked; a `(machine, path)`
+  key would add a second list to author and migrate for a case the existence
+  probe already answers. **Rejected: keeping creation local-only.** It fails the
+  headless machine the product exists for, and `docs/platforms.md` already said
+  sessions there are started from the owner's computer. **Rejected: offering an
+  absent root dimmed with "not on this machine".** It is a second list whose
+  only content is what cannot be chosen; the machine's name in the header says
+  whose list it is, and the absence is the answer. **Rejected: probing on every
+  policy read.** Existence matters when a picker is open, not when a model is
+  chosen; the cost belongs to the act that needs it. **Rejected: a sticky
+  "last machine" default.** A new conversation starts where the person is; a
+  remote worker who wants another machine says so, and the chip says it heard.
+
+- **D119 — A turn belongs to the branch while a window is attached; the last
+  window leaving stops it.** D63 made the socket that sent the message the
+  turn's life, and D113 kept that while letting other sockets watch. A second
+  window could see the turn, steer it and stop it — and closing the window that
+  started it still cancelled it, even with three windows holding the branch.
+  That is the wrong shape for the account's work seen from every computer: a
+  laptop lid closing should not stop tools running on the desktop. D113 rejected
+  "letting a watcher keep a turn alive" because a tab nobody reads would burn
+  budget; this is the narrower rule that answers it. The turn ends when **no**
+  window is attached, so there is never a turn nobody can watch. Presence is the
+  consent to spend, not the socket that typed the first message.
+
+  **The rule.** Every socket on the branch counts as a reader, watching or not.
+  The turn runs while at least one is attached. Any attached window may steer or
+  stop it through the branch's inbox. When the last socket detaches, the core
+  posts the interrupt that denies a parked approval and cancels the registered
+  task. A socket that failed its upgrade unwinds its own reader count; only a
+  socket that attached may decrement it. The feed keeps the branch's buffer for
+  the readers that remain and is forgotten with the last one — it is never kept
+  for a turn nobody can watch.
+
+  **The window stops guessing.** A socket closing no longer means this window's
+  turn died: it may have been one of several readers. The client clears its
+  local running state so the composer does not steer a turn that may be gone,
+  and the `resume` on reconnect or the `/api/active` poll is the authority. The
+  poll may clear a view only for a poll issued after the turn started, so a
+  stale answer cannot cancel a new turn on screen.
+
+  **The costs.** A background tab on another machine keeps a turn spending for
+  as long as it is attached; the per-turn step and budget limits are the bound,
+  and the alternative is killing work when the originating lid closes. "Who
+  started the turn" is no longer a fact the server keeps for lifetime purposes
+  — the audit still records the acting account and the machine of every dispatch.
+  A window whose socket drops shows the branch as idle for up to one poll; a
+  message typed in that window is a new turn rather than a steer, and if the
+  turn is still alive the server answers `turn_in_flight` — a refusal the reader
+  can see, rather than a steer posted into an inbox no turn is draining.
+  **Rejected: detached turns with no window.** D63's objection stands — a
+  conversation is not a scheduler, and a turn nobody can watch is budget spent
+  on faith. **Rejected: handing ownership to one watcher.** It needs a second
+  ownership message and a rule for which watcher; presence is one rule for every
+  socket. **Rejected: asking the closing window to confirm.** The failure is the
+  close, not an intent to stop, and a dialog on a lid closing cannot be
+  answered.
 
 ## Platform ground truth
 

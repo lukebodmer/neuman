@@ -16,9 +16,9 @@ The socket carries four inbound kinds — `message` (start a turn), `approval`,
 `steer`, `interrupt` — and streams the harness's events out verbatim. A socket
 that asks where to resume (`?after=`) is also a *watcher*: it is sent a `resume`
 frame carrying the buffer of the branch's in-flight step, and then every frame
-the branch emits, whichever socket started the turn (D113). The turn itself
-still belongs to the socket that sent the message, and that socket's close is
-still what stops it.
+the branch emits, whichever socket started the turn (D113). The turn belongs to
+the branch while at least one socket is attached to it: any of them may steer or
+stop it, and the last one leaving is the Stop (D119).
 
 Authentication happens on the upgrade: the cookie is checked, and Origin is
 checked explicitly because browsers do not apply CORS to WebSockets.
@@ -104,6 +104,10 @@ async def _attach(
         )
     except Exception:
         services.feeds.leave(branch_id, queue)
+        # `join` attached this socket before the handshake was sent. The caller
+        # has not returned, so its `finally` cannot be the one to unwind it.
+        if services.feeds.detach(branch_id) == 0:
+            services.cancel_turn(branch_id)
         raise
 
     return queue, asyncio.create_task(_drain(websocket, queue))
@@ -182,9 +186,15 @@ async def _branch_socket(websocket: WebSocket) -> None:
     # arrive through the branch's feed rather than from the turn (D113).
     queue: asyncio.Queue[dict[str, Any] | None] | None = None
     sender: asyncio.Task[None] | None = None
+    # Whether this socket is counted on the branch's feed. `_attach` unwinds its
+    # own half-failure, so only a socket that got past it may decrement the
+    # count — otherwise a failed upgrade would take a reader off a branch it
+    # never joined and could stop a turn somebody else is watching (D119).
+    attached = False
 
     try:
         queue, sender = await _attach(websocket, services, branch_id)
+        attached = True
         while True:
             message = await websocket.receive_json()
             kind = message.get("type")
@@ -193,15 +203,14 @@ async def _branch_socket(websocket: WebSocket) -> None:
                 continue
 
             if kind == "message":
-                # One turn per *branch*, not per socket (D63). The socket that
-                # started a turn owns its life — this handler cancels it in the
-                # `finally` below — but a second connection on the same branch
-                # must not start a second turn while the first is mid-dispatch.
-                # Its request would project the first turn's assistant message
-                # before that turn has written its `tool` replies, and every
-                # provider refuses the half-answered history (N179). The
-                # registry is `Services.turns`, so the check is the same one
-                # the overview reports.
+                # One turn per *branch*, not per socket (D63). A second connection
+                # on the same branch must not start a second turn while the first
+                # is mid-dispatch: its request would project the first turn's
+                # assistant message before that turn has written its `tool`
+                # replies, and every provider refuses the half-answered history
+                # (N179). The turn's life is the branch's while any socket is
+                # attached, so the registry below is also what the `finally`
+                # consults when the last reader leaves (D119).
                 if services.running_turn(branch_id) is not None:
                     await websocket.send_json(
                         {
@@ -235,6 +244,7 @@ async def _branch_socket(websocket: WebSocket) -> None:
                     account=principal.name,
                     account_id=principal.account_id,
                     session_id=branch.session_id,
+                    machine=branch.machine,
                     inbox=inbox,
                     task=turn,
                 )
@@ -248,16 +258,14 @@ async def _branch_socket(websocket: WebSocket) -> None:
             sender.cancel()
         if queue is not None:
             services.feeds.leave(branch_id, queue)
-        services.feeds.detach(branch_id)
-        if turn is not None and not turn.done():
-            # A vanished client must not leave a turn burning budget. The
-            # registry entry outlives the socket only until the cancellation
-            # lands, so a reconnect in that window still sees a turn winding
-            # down rather than starting a second one over it. A *watcher* that
-            # goes does not reach this: it owns no turn, so the turn keeps
-            # running under the socket that started it (D113).
-            inbox.post(InboxMessage(kind="interrupt"))
-            turn.cancel()
+        # The turn belongs to the branch while a window is attached to it, not
+        # to the socket that sent the message (D119). Only the last reader
+        # leaving is a Stop: a watcher's departure, or the sender's while another
+        # window still holds the branch, cancels nothing. `detach` answers the
+        # count after this socket is gone, which is why the decision is made
+        # here rather than by the socket that happens to be closing.
+        if attached and services.feeds.detach(branch_id) == 0:
+            services.cancel_turn(branch_id)
 
 
 # Long enough to be recognisable, short enough for a list row. A title is a
@@ -358,7 +366,13 @@ async def _run_turn(
         try:
             await websocket.send_json(event)
         except Exception:  # noqa: BLE001 - the client may have gone
-            inbox.post(InboxMessage(kind="interrupt"))
+            # This socket is gone, but the turn is not, if another window still
+            # holds the branch. Its receive loop will unwind and the last-reader
+            # rule decides (D119); posting an interrupt here would stop a turn
+            # somebody else is watching. Only a branch with no reader at all is
+            # a Stop from this path.
+            if services.feeds.readers(branch_id) == 0:
+                inbox.post(InboxMessage(kind="interrupt"))
 
     settings = services.settings
 

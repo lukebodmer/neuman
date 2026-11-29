@@ -1114,6 +1114,7 @@ async def _run_agent(
         account=account.name,
         account_id=account.id,
         session_id=session.id,
+        machine=branch.machine,
         inbox=inbox,
         task=running,
     )

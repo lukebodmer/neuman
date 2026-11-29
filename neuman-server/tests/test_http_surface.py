@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -807,6 +808,81 @@ def test_a_fresh_session_has_no_title_rather_than_a_placeholder(surface, client)
         "/api/sessions", json={"machine": "ernest"}, headers={"x-csrf-token": csrf}
     ).json()
     assert created["title"] is None, created
+
+
+def test_a_session_can_start_on_another_machine_the_account_has(surface, client):
+    """The window names the machine; it need not be the one serving it (D118).
+
+    A client on the laptop can start a conversation on the desktop because the
+    server already accepts any enrolled label and the branch routes the turn
+    there. The missing piece was the window's choice, not the model.
+    """
+
+    csrf = authenticate(surface, client)
+    here = surface.machines.rows[("acct-alice", "ernest")]
+    surface.machines.rows[("acct-alice", "desktop")] = replace(here, label="desktop")
+
+    response = client.post(
+        "/api/sessions", json={"machine": "desktop"}, headers={"x-csrf-token": csrf}
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["branch"]["machine"] == "desktop"
+
+
+def test_a_session_on_a_machine_the_role_excludes_is_refused(surface, client):
+    """Creation is where the role's machine list bites, not only the first call.
+
+    A session whose every dispatch would be denied is better refused than
+    created, and the refusal names the machine the role does allow (D118).
+    """
+
+    csrf = authenticate(surface, client)
+    here = surface.machines.rows[("acct-alice", "ernest")]
+    surface.machines.rows[("acct-alice", "desktop")] = replace(here, label="desktop")
+    surface.services.baseline["roles"] = {"desk-only": {"machines": ["desktop"]}}
+    surface.services.baseline["users"] = [{"name": "alice", "roles": ["desk-only"]}]
+    surface.store_baseline()
+
+    refused = client.post(
+        "/api/sessions", json={"machine": "ernest"}, headers={"x-csrf-token": csrf}
+    )
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["error"] == "machine_not_granted"
+
+    allowed = client.post(
+        "/api/sessions", json={"machine": "desktop"}, headers={"x-csrf-token": csrf}
+    )
+    assert allowed.status_code == 201, allowed.text
+
+
+def test_the_machine_list_says_which_ones_the_role_grants(surface, client):
+    """The switcher does not offer a place the role excludes (D118)."""
+
+    authenticate(surface, client)
+    here = surface.machines.rows[("acct-alice", "ernest")]
+    surface.machines.rows[("acct-alice", "desktop")] = replace(here, label="desktop")
+    surface.services.baseline["roles"] = {"desk-only": {"machines": ["desktop"]}}
+    surface.services.baseline["users"] = [{"name": "alice", "roles": ["desk-only"]}]
+    surface.store_baseline()
+
+    rows = {row["label"]: row for row in client.get("/api/machines").json()["machines"]}
+    assert rows["desktop"]["granted"] is True
+    assert rows["ernest"]["granted"] is False
+
+
+def test_listing_a_machine_that_is_not_connected_is_a_named_refusal(surface, client):
+    """A sleeping machine is an answer from the picker, not a 500 (D118)."""
+
+    authenticate(surface, client)
+    surface.services.execution.offline_machines = {"ernest"}
+
+    browsed = client.get("/api/browse?machine=ernest&path=/srv/eng")
+    assert browsed.status_code == 503, browsed.text
+    assert browsed.json()["error"] == "machine_unavailable"
+
+    probed = client.get("/api/environment?machine=ernest&path=/srv/eng")
+    assert probed.status_code == 503, probed.text
+    assert probed.json()["error"] == "machine_unavailable"
 
 
 def test_resuming_a_session_returns_the_projected_transcript(surface, client):

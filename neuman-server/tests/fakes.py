@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from typing import Any
 
+from neuman_server.adapters.clients import ClientUnavailable
 from neuman_server.adapters.persistence.machines import CLIENT, MachineRow
 from neuman_server.decision.harness.ports import (
     Chunk,
@@ -1061,6 +1062,11 @@ class FakeExecution:
         self.connections: list[Any] = []
         # Who the overview reports as connected now.
         self.connected_names: list[str] = []
+        # Machines a test wants this port to answer for as if no client were
+        # connected there. Empty is the fake's ordinary "everything is
+        # available" behaviour; the browse route's offline answer needs the
+        # port to refuse the way the hub does (D118).
+        self.offline_machines: set[str] = set()
         # Sessions whose jobs were ended, for the task step that must not
         # leave a build running behind it.
         self.ended_sessions: list[str] = []
@@ -1080,6 +1086,8 @@ class FakeExecution:
         session_id: str | None = None,
         branch_id: str | None = None,
     ) -> DispatchOutcome:
+        if machine in self.offline_machines:
+            raise ClientUnavailable(f"{user} has no client connected on {machine!r}")
         self.dispatches.append(
             {
                 "user": user,

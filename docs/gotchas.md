@@ -4783,3 +4783,26 @@ alternative on a machine with no third-party apt source is no browser at all.
   `Notarization: trusted by the Apple notary service`, and the installed package
   passes the Gatekeeper check on a clean download. The release workflow in
   `deploy/macos/README.md` carries the commands.
+
+### N196 — The directory chooser offered the other computer's folders
+- **What:** on a MacBook, the working-directory chooser listed
+  `/home/lj/projects` and `/home/lj/system` — paths from the Linux desktop's
+  master list, neither of which exists on the Mac. Picking one produced a branch
+  whose first turn failed at spawn, and the window said neither which computer
+  the list belonged to nor that the path was absent.
+- **Cause:** `readable` from `/api/policy` is
+  `expand_paths(files_read, home)` — a grant list, not an existence list — and
+  the chooser's roots panel drew it without asking the machine. `$HOME` fixes
+  which home a path belongs to; it does not make the folder exist, and a literal
+  absolute path survives the expansion on every machine. The draft also had no
+  machine of its own, so the policy in hand could describe the window while the
+  list read like another computer's.
+- **Fix:** the draft names its machine (D118); the chooser probes each granted
+  root on that machine with the listing it already dispatches, offers only the
+  roots that answer, and names the computer in its header; `showDraft` re-reads
+  policy and a generation token stops a stale read installing its roots. Absent
+  paths are dropped silently, which is the decision: a second list of what is
+  not here is noise.
+- **The rule:** a grant is a claim about a path, and a path is a claim about a
+  computer. A list built from the grant alone is one machine's directories
+  offered on another; the machine has to be asked.

@@ -14,6 +14,37 @@ There are two categories, and they are deliberately different:
 - **Outbound traffic from a tool runs on the client**, on the user's own
   network. The appliance's own outbound path is the model gateway.
 
+## The parts, and the two sockets between them
+
+An **account** owns **sessions**; a session owns one or more **branches**; a
+branch names a **machine** and holds the transcript, the working directory and
+its attachments. A branch admits one running **turn**. A **window** is a
+browser tab served by the client on the computer the person is at; it holds no
+session state, only a view and a socket.
+
+```
+                    ┌────────────────────────── CORE (appliance) ──────────────────────────┐
+                    │ account ─► session ─► branch ─ names ─► machine                       │
+                    │                         │                                             │
+                    │                         ├─ transcript / working dir / attachments     │
+                    │                         └─ one running turn                           │
+                    │ policy: tools, files_read/write, models, machines, approval           │
+                    │ feeds: per-branch frames        turns: branch → running turn         │
+                    └──────▲────────────────────────────────────────────▲───────────────────┘
+                           │ /ws/branches/{id}?after=<seq>              │ /client (dispatch)
+                           │ events, steer, stop                        │ "run this tool on <machine>"
+        ┌──────────────────┴───────────────┐              ┌─────────────┴────────────────┐
+        │ WINDOW on a machine              │              │ CLIENT on that machine       │
+        │  renders one branch, sends input │              │  tools, files, shell, jobs   │
+        └──────────────────────────────────┘              └──────────────────────────────┘
+```
+
+The two sockets never mix: a window socket carries conversation events, a
+client socket carries tool dispatches. The core is the only place they meet,
+and `branch.machine` is the routing table. The window's HTTP and WebSocket go
+through the local client's proxy, but the client is not otherwise in the
+conversation path.
+
 ## The map
 
 | Link | Address | Who → whom | Protection |
@@ -78,15 +109,16 @@ draws the history and the live step without drawing either twice. Switching
 sessions moves the transcript and closes the socket it is leaving; closing the
 window closes the rest.
 
-**Ownership is still the socket's.** The turn belongs to the socket that sent
-the `message`: that socket's close cancels it, which is what keeps the rule that
-a vanished client cannot leave a turn burning budget true (D63). A watching
-socket owns nothing, so its close stops nothing, and the terminal frame the
-harness emits on cancellation is what tells a watcher the turn is over. A second
-connection to a branch that already has a turn running is answered
-`turn_in_flight` and starts nothing: one branch runs one turn at a time whatever
-the number of sockets, because a second turn would write into the same
-append-only log while the first is mid-dispatch (D63, N179).
+**Ownership is the branch's while a window is attached.** The turn belongs to
+the branch while at least one socket is attached to it, not to the socket that
+sent the `message`: any attached window may steer or stop it, and the last
+socket leaving posts the interrupt and cancels it (D119). A second connection to
+a branch that already has a turn running is answered `turn_in_flight` and starts
+nothing: one branch runs one turn at a time whatever the number of sockets,
+because a second turn would write into the same append-only log while the first
+is mid-dispatch (D63, N179). The feed's buffer is kept for the readers that
+remain and forgotten with the last one, so a turn is never running with nobody
+able to watch it.
 
 **A watcher that falls behind is disconnected, not waited for.** Frames are
 published from inside the turn, so a queue that cannot take one closes that
@@ -100,7 +132,8 @@ thread per window for as long as the window exists, and the page is meant to be
 opened several times. So it asks every four seconds while it is in front and not
 at all while it is hidden. The answer is scoped to the caller and names, per
 session, the state (`running`, `approval`, `finished` or `idle`), the branch the
-work is in, the tool a verdict is waiting on, and the activity that orders the
+work is in, the machine a running turn is on, the tool a verdict is waiting on,
+and the activity that orders the
 row — not the arguments or the preview, which are asked for separately and only
 when a window actually draws the card. Opening a session writes the account's
 read watermark (`POST /api/sessions/{id}/read`), which is what clears `finished`

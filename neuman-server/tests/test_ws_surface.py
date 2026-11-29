@@ -1201,6 +1201,7 @@ def test_a_turn_with_nothing_pending_reads_as_running(surface):
             account="alice",
             account_id="acct-alice",
             session_id=row.id,
+            machine="ernest",
             inbox=surface.services.inbox_for(row.branch_id),
             task=_Unfinished(),
         )
@@ -1275,10 +1276,10 @@ def test_a_verdict_from_another_window_ends_the_wait(surface):
     """A second socket on the branch delivers the approval the first is waiting on.
 
     This is what makes the card answerable where it is drawn: the inbox is per
-    branch, and `ws` posts every non-message kind into it, so the socket that
+    branch, and `ws` posts every non-approval kind into it, so the socket that
     carries the verdict need not be the one that started the turn. The second
-    socket must not disturb the turn's life either — it owns nothing, so its
-    close cancels nothing (D63).
+    socket must not disturb the turn's life either — it owns no more of it than
+    the first, and its close cancels nothing while the first remains (D119).
     """
 
     surface.gateway.scripts = [tool_reply("fs_write", "call_1"), text_reply()]
@@ -1295,11 +1296,12 @@ def test_a_verdict_from_another_window_ends_the_wait(surface):
                     {"type": "approval", "tool_call_id": "call_1", "approved": False}
                 )
 
-            # The turn the *first* socket owns carries on and ends: the verdict
-            # went into the branch's inbox, which is where the harness waits.
-            # `consent` is what says a person was asked, and reaching `done`
-            # inside this test's receive timeout is what says the verdict landed
-            # rather than the turn timing out as a denial.
+            # The turn the *first* socket started carries on and ends: the
+            # verdict went into the branch's inbox, which is where the harness
+            # waits, and the second socket is a reader rather than a second
+            # owner (D119). `consent` is what says a person was asked, and
+            # reaching `done` inside this test's receive timeout is what says
+            # the verdict landed rather than the turn timing out as a denial.
             decided = None
             while True:
                 frame = receive(first)
@@ -1345,7 +1347,7 @@ def test_pending_is_scoped_to_the_branchs_owner(surface):
 
 
 def watch(client, branch_id: str, after: int = 0):
-    """A socket that asked where to resume from: the watcher, not the owner.
+    """A socket that asked where to resume from: a watcher, not the starter.
 
     `?after=` is the whole opt-in. Without it a socket behaves exactly as it did
     in 0.1.0, which is what keeps a second window additive rather than a
@@ -1408,7 +1410,7 @@ def test_a_watching_socket_receives_the_turn_another_socket_started(surface):
 
 
 def test_a_watcher_that_leaves_does_not_stop_the_turn(surface):
-    """Watching is not owning: the turn belongs to the socket that started it."""
+    """A watcher leaving while another socket remains is not a Stop (D119)."""
 
     surface.gateway.scripts = [tool_reply("fs_write", "call_1"), text_reply()]
 
@@ -1429,20 +1431,23 @@ def test_a_watcher_that_leaves_does_not_stop_the_turn(surface):
             assert surface.services.running_turn(session_id) is None
 
 
-def test_the_owner_leaving_still_stops_the_turn_and_tells_the_watcher(surface):
-    """A vanished owner is still a Stop, and a watcher is told rather than left.
+def test_the_owner_leaving_does_not_stop_a_turn_another_window_is_watching(surface):
+    """The turn belongs to the branch while a window is attached (D119).
 
-    The watcher holds no turn, so it cannot be the thing that keeps one burning
-    budget — but it must not be left showing `running` for a turn that is over,
-    which is what the harness's terminal frame on cancellation is for.
+    Closing the window that sent the message used to cancel the turn even when
+    another window held the same branch. A reader is the consent to spend now,
+    so the watcher's presence keeps it alive and it can finish the call itself.
     """
 
-    surface.gateway.scripts = [tool_reply("fs_write", "call_1"), text_reply()]
+    surface.gateway.scripts = [tool_reply("fs_write", "call_1"), text_reply("finished")]
 
     with surface.client() as client:
         session_id = open_session(surface, client)
         with contextlib.ExitStack() as stack:
-            owner = stack.enter_context(client.websocket_connect(f"/ws/branches/{session_id}"))
+            # The owner is a watcher too, as every UI socket is (`?after=`):
+            # its frames arrive through the branch's feed, so closing it leaves
+            # the feed and the turn to the second reader.
+            owner = stack.enter_context(watch(client, session_id))
             owner.send_json({"type": "message", "content": "one", "model": "m"})
             while receive(owner)["type"] != "tool_approval_required":
                 pass
@@ -1451,24 +1456,80 @@ def test_the_owner_leaving_still_stops_the_turn_and_tells_the_watcher(surface):
             resume(watcher)
 
             owner.close()
+            # The owner's `finally` runs only after its receive loop sees the
+            # close. Wait for its reader to be gone, then check the turn: the
+            # watcher is the remaining reader and must be the turn's life.
+            deadline = time.monotonic() + 5
+            while (
+                surface.services.feeds.readers(session_id) > 1 and time.monotonic() < deadline
+            ):
+                time.sleep(0.01)
+            assert surface.services.feeds.readers(session_id) == 1
+            assert surface.services.running_turn(session_id) is not None
 
+            watcher.send_json({"type": "approval", "tool_call_id": "call_1", "approved": True})
+
+            seen = []
             ended = None
             while True:
                 frame = receive(watcher)
+                validate_frame(frame)
+                seen.append(frame["type"])
                 if frame["type"] == "done":
                     ended = frame
                     break
-            assert ended["reason"] == "interrupted", ended
 
-            # And the branch is free: the watcher can start the next turn.
+            assert "tool_result" in seen, seen
+            assert "token" in seen, seen
+            assert ended["reason"] != "interrupted", ended
+
             deadline = time.monotonic() + 5
             while (
                 surface.services.running_turn(session_id) is not None
                 and time.monotonic() < deadline
             ):
                 time.sleep(0.01)
-            watcher.send_json({"type": "message", "content": "two", "model": "m"})
-            assert receive(watcher)["type"] == "user_message"
+            assert surface.services.running_turn(session_id) is None
+
+
+def test_the_last_window_leaving_stops_the_turn(surface):
+    """No reader is no consent: the last socket out cancels the turn (D119).
+
+    The turn is parked on an approval, so nothing but the last-reader rule would
+    end it. The registry clearing is the observable the test can see; the
+    cancellation also posts the interrupt that denies the parked call.
+    """
+
+    surface.gateway.scripts = [tool_reply("fs_write", "call_1"), text_reply()]
+
+    with surface.client() as client:
+        session_id = open_session(surface, client)
+        with contextlib.ExitStack() as stack:
+            owner = stack.enter_context(watch(client, session_id))
+            owner.send_json({"type": "message", "content": "one", "model": "m"})
+            while receive(owner)["type"] != "tool_approval_required":
+                pass
+
+            watcher = stack.enter_context(watch(client, session_id))
+            resume(watcher)
+
+            owner.close()
+            deadline = time.monotonic() + 5
+            while (
+                surface.services.feeds.readers(session_id) > 1 and time.monotonic() < deadline
+            ):
+                time.sleep(0.01)
+            assert surface.services.feeds.readers(session_id) == 1
+            assert surface.services.running_turn(session_id) is not None
+
+            watcher.close()
+            deadline = time.monotonic() + 5
+            while (
+                surface.services.running_turn(session_id) is not None
+                and time.monotonic() < deadline
+            ):
+                time.sleep(0.01)
+            assert surface.services.running_turn(session_id) is None
 
 
 def test_the_session_read_and_the_socket_agree_on_where_the_stream_resumes(surface):
