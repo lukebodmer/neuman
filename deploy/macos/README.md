@@ -131,13 +131,24 @@ from a clean Mac account or clear `ca.pem` and `session.json` deliberately so
 the login card path is actually exercised. Record the final checksum; it is
 what support compares with a download.
 
-4. **Publish the tested bytes.** Copy the package into the site's
-`public/neuman/`, set `macVersion` in `src/pages/download.astro` to the same
-version, and push the site repository. Every push to `main` is a deployment;
-verify the public URL and install the downloaded file once:
+4. **Publish the tested bytes as a release asset.** The signed package is
+larger than a Workers static asset may be (25 MiB per file), so it is not
+copied into the site's `public/neuman/`; it is attached to a GitHub release in
+`lukebodmer/neuman` and the download page links there (D117).
 
 ```bash
-curl -sI "https://privateai.solutions/neuman/Neuman-<version>.pkg"
+VERSION=$(awk -F'"' '/^version = / { print $2; exit }' neuman-client/pyproject.toml)
+gh release create "v$VERSION" "deploy/macos/Neuman-$VERSION.pkg" \
+  --title "Neuman $VERSION" --notes "macOS client $VERSION"
+```
+
+Put the SHA-256 from step 2 in the release notes; it is what a person compares
+with the downloaded file. Set `macVersion` in `src/pages/download.astro` to the same version and push the
+site repository. Every push to `main` is a deployment; verify the release URL
+and the page, then install the downloaded file once:
+
+```bash
+curl -sI "https://github.com/lukebodmer/neuman/releases/download/v<version>/Neuman-<version>.pkg"
 ```
 
 A 200 is the publication check; `pkgutil` and `spctl` on the downloaded file

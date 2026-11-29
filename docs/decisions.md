@@ -3548,6 +3548,29 @@ Final until explicitly reversed here, with a new entry.
   a support call. Both are the point: a silent `Permission denied` from a tool
   is the failure this replaces.
 
+- **D117 — The signed macOS package is a GitHub Release asset, not a Workers
+  static asset.** Cloudflare Workers Assets caps an individual file at 25 MiB;
+  the signed package is about 28 MiB. A page in `public/neuman/` therefore
+  cannot carry it, and a build that includes it fails rather than publishing a
+  truncated download. The site keeps the package metadata and install steps;
+  the `.pkg` itself is attached to a `v<version>` release in
+  `lukebodmer/neuman`, and the page's `macUrl` points at the release download.
+  The artifact still has to pass `pkgutil`, `spctl` and `stapler validate`
+  before it is attached, and its checksum belongs in the release notes.
+
+  **Rejected: keeping the package under `public/neuman/`.** It is over the
+  limit and the deploy fails; discovering that after the page points at it
+  leaves a 404. **Rejected: splitting or repacking the signed package.** A
+  split installer is not the signed artifact a person can verify. **Rejected:
+  an R2 bucket for one file.** It would work and keeps the domain, but adds a
+  bucket, binding and credential for a download GitHub already hosts publicly.
+
+  **The costs:** the download depends on GitHub's availability and the release
+  staying published, so the page and the release have to be deployed together;
+  a deleted release is a dead link. The site's `macVersion` and the release tag
+  must name the same version, and a package cannot be replaced under a release
+  tag without changing what users verify.
+
 ## Platform ground truth
 
 Facts about Linux, Postgres, Python, and Nix that the design must assume.

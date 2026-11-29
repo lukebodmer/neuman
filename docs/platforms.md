@@ -216,9 +216,11 @@ download page is the way to a newer file.
   next starts.
 - Service hints: `launchctl print gui/$UID/dev.neuman.client` and
   `.../dev.neuman.client.browser`.
-- The install artifact is a signed and notarised `.pkg`: a `Neuman.app` in
-  `/Applications`, two user LaunchAgents in `/Library/LaunchAgents` and
-  `neuman-client`/`neuman-browser` shims in `/usr/local/bin`. The bundle is the
+- The install artifact is a signed and notarised `.pkg`, published as a
+  GitHub Release asset because it is larger than a Workers static asset (D117):
+  a `Neuman.app` in `/Applications`, two user LaunchAgents in
+  `/Library/LaunchAgents` and `neuman-client`/`neuman-browser` shims in
+  `/usr/local/bin`. The bundle is the
   TCC identity and the thing a `.pkg` can replace in one step; it is not built
   with Nix on the customer's machine.
 - **The first sign-in names the appliance.** The login card shows an address

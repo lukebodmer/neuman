@@ -109,7 +109,8 @@ client (D75). It runs on the Mac, not here: `pkgbuild`, `codesign` and
 The result is a signed `Neuman.app` in `/Applications`, two LaunchAgents and
 the `neuman-client`/`neuman-browser` shims; the customer needs no Python, Nix
 or terminal. `macos/README.md` has the build, signing, release/publish and
-test checklist.
+test checklist. The package is a GitHub Release asset, not a Workers static
+asset (D117).
 
 The client inside the bundle is the same package the deb carries — the same
 tools, manifests, UI and `session.json` format — and the server and contracts
