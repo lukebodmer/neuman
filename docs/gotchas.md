@@ -4704,3 +4704,36 @@ alternative on a machine with no third-party apt source is no browser at all.
 - **The check:** `test_the_branch_rail_is_drawn_behind_its_dots` asserts the
   dot's stacking position rather than a screenshot, because the failure is
   paint order and the two menus share the rule.
+
+### N192 — The macOS build denied its own interpreter was in the payload
+- **What:** `deploy/macos/build.sh` stopped in the payload step with
+  `.../python/bin/python3 is not under .../Contents/Resources; a bundled
+  interpreter has to live in the payload so the wrapper can name it relatively`.
+  The interpreter was exactly where the build had put it.
+- **Cause:** macOS spells `$TMPDIR` as `/var/folders/...`, and `/var` is a
+  symlink to `/private/var`. `mktemp` returned the `/var` spelling; the payload
+  builder resolved `--out` with `Path.resolve()` to `/private/var`, then compared
+  it against the interpreter path still spelled `/var`. Two names for one
+  directory, and a lexical `relative_to` sees two directories.
+- **Fix:** `build.sh` canonicalises `WORK` and `OUT` with `pwd -P` before creating
+  the stage, and `dev_payload._install_python` resolves the interpreter's parent
+  directory but leaves the final `python3` symlink intact. The final component
+  has to stay unresolved: it is the symlink the relocatable layout is built on.
+- **The check:** the target layout was rebuilt on Linux through a symlinked
+  `--out` directory, and its `doctor` ran from the resulting payload.
+
+### N193 — codesign refused the app because a shell script was nested code
+- **What:** the macOS build signed the Mach-O launcher, then failed signing
+  `Neuman.app` with `Neuman: code object is not signed at all` and
+  `In subcomponent: .../Contents/MacOS/neuman-browser-service`.
+- **Cause:** every executable in `Contents/MacOS` is nested code to `codesign`.
+  The launchd service wrappers are shell scripts, and a script cannot carry a
+  valid Mach-O signature. Signing them separately did not help; it made the
+  bundle validator see a signed script as a malformed subcomponent.
+- **Fix:** the two service wrappers live under `Contents/Resources/services`,
+  where they are resources sealed by the app's signature; the LaunchAgents name
+  that path. Only Mach-O files are signed individually, then the app bundle.
+  The build also clears `Contents/MacOS` and `Contents/Resources/services` first,
+  so a reused `WORK` cannot keep an older layout.
+- **The check:** the rebuilt package signed, passed `codesign --verify --deep
+  --strict`, was accepted by the notary service, and stapled.
