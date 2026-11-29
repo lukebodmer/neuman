@@ -216,6 +216,44 @@ Not blocking macOS, but required for the product model agreed separately:
 - **Signing identity.** Notarisation needs an Apple Developer account and
   network access; start the certificate work before Phase 4.
 
+## Friction log — first real install
+
+The first signed package was installed on an Apple-silicon MacBook Pro against
+`nemo.lan`. The client works — `doctor` is clean, `browse` drove Chrome, and a
+local model answered — but the path a client user has to walk is not the one
+the product promises. In order of how much it costs:
+
+| Step | What the first user had to do | What it should be |
+|---|---|---|
+| TLS trust | The appliance uses a self-signed certificate. Keychain trust made `curl` and Chrome accept it, but the bundled Python uses OpenSSL and still refused. The fix was `scp` the certificate from the server, `cat /etc/ssl/cert.pem` and the certificate into `ca.pem`, then `launchctl setenv SSL_CERT_FILE …` and restart the agent. | The login card recognises `CERTIFICATE_VERIFY_FAILED`, shows the certificate's subject and SHA-256 fingerprint, and offers **Trust this appliance**. It stores the certificate plus the public roots itself. An administrator can pre-seed the same file. |
+| Browser | Chrome was not installed. `open -a Neuman` produced no window: the client agent was up, but the browser agent had nothing to start. Installing Chrome fixed it. | The UI opens in the default browser when no Chromium is present; only `browse` needs Chrome, and the login card says so with a download link. |
+| Artifact | The signed `.pkg` was built on the Mac and installed locally. The download page points at `/neuman/Neuman-0.1.1.pkg`, which is not published yet. | A signed, notarised `.pkg` is a release artifact on the download page before a client user is asked to install it. |
+| TCC | Not yet exercised with a policy that reads `~/Documents`. `doctor` can report it, but only from Terminal. | The window says when a folder the role grants is withheld by macOS, with a button to the Full Disk Access pane and the interpreter path if TCC named that instead. |
+| Address | The user had to type `https://nemo.lan:8443`, a Neuman account and a password. That is correct, but every client user depends on an administrator to say the name. | Keep the card as the fallback; accept an administrator-provided link or MDM value so the address is not retyped. |
+| Update | A newer client is a `.pkg` installed by hand. The refusal card says to install one but has no link. | Keep the manual install (D75), but the card names the download page, and the app checks the installed build id at idle. |
+| Diagnostics | `doctor` is a terminal command; the window has no equivalent. | A **Connection** panel in Settings that shows the same facts: appliance, session, browser, socket, TCC. |
+
+### What to build, in order
+
+1. **Certificate trust in the login card (P0).** This is both the worst friction
+   and a security surface: the flow must show the fingerprint and require a
+   deliberate click, never trust silently, and never weaken verification for a
+   certificate the person did not approve. The `SSL_CERT_FILE` plumbing and the
+   `ca.pem` location already exist (`N194`); the work is the unverified fetch,
+   the fingerprint display, and writing the bundle.
+2. **Publish the package (P0).** Copy the signed `.pkg` to `public/neuman/` and
+   deploy the page. This is release work, not code.
+3. **The no-Chrome path (P1).** Open the UI in the default browser when
+   Chromium is absent; make `browse`'s absence a sentence, not a dead window.
+4. **TCC in the window (P1).** Report the OS refusal where the person is
+   already looking, with the right pane one click away.
+5. **Address and update links (P2).** An install link or MDM value, and a
+   download URL on the version card.
+6. **In-window diagnostics (P2).** The `doctor` facts without a terminal.
+
+What not to change: do not bundle Chromium (D108), do not trust a certificate
+without a person's click, and do not add an auto-updater (D75).
+
 ## Definition of done
 
 A business Mac user can install a signed package, log in to the existing Linux
