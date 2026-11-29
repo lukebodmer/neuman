@@ -4763,3 +4763,23 @@ alternative on a machine with no third-party apt source is no browser at all.
 - **The check:** the bundled Python fetched `/healthz` with the CA file set and
   failed without it; the client then signed in. `deploy/macos/README.md` carries
   the exact `cat` and test commands.
+
+### N195 — a signed package was not a distributable one
+- **What:** the first release build produced a package whose
+  `pkgutil --check-signature` said it was signed by a Developer ID, but
+  `spctl -a -vvv -t install` answered `rejected` with
+  `source=Unnotarized Developer ID`.
+- **Cause:** `deploy/macos/build.sh` submits to the notary service and staples
+  the ticket only when `NOTARY_PROFILE` is set. The build signed the package and
+  stopped there. A Developer ID signature and a notarisation ticket are two
+  different checks; `pkgutil` reports the first and says nothing useful about
+  the second.
+- **Fix:** submit the signed package with
+  `xcrun notarytool submit ... --keychain-profile neuman-notary --wait`, then
+  `xcrun stapler staple` and `xcrun stapler validate`. `spctl` must say
+  `accepted` with `source=Notarized Developer ID`; the stapling changes the file,
+  so take the release checksum afterwards.
+- **The check:** `pkgutil --check-signature` now also says
+  `Notarization: trusted by the Apple notary service`, and the installed package
+  passes the Gatekeeper check on a clean download. The release workflow in
+  `deploy/macos/README.md` carries the commands.

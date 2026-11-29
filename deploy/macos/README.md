@@ -99,7 +99,7 @@ NOTARY_PROFILE=neuman-notary \
 
 `NOTARY_PROFILE` is what makes the script submit with `--wait` and staple the
 ticket. Without it the script signs but produces an unnotarised package; that
-is a local test build, not a release (D75). `NEUMAN_MACOS_SKIP_PKG=1` is also
+is a local test build, not a release (D75, N195). `NEUMAN_MACOS_SKIP_PKG=1` is also
 only for a local app-bundle check. The `write: Permission denied` lines
 `pkgbuild` prints while it copies the read-only Python runtime are expected
 noise; the package is still written.
