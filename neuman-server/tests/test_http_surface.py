@@ -1456,13 +1456,14 @@ def test_every_route_the_browser_client_calls_exists():
         for method in (getattr(route, "methods", None) or set())
     }
 
-    # The `/api` paths the browser calls that this server does not serve: the
-    # running jobs live in the client daemon, so `/api/jobs` and its `/stop` are
-    # answered there (`neuman_client/ui.py`, D98). The client's own suite proves
-    # they exist and answer (`test_ui.py`); this test only has to know they are
-    # not supposed to be here, and a second local route has to be added here
-    # deliberately rather than silently skipped.
-    client_owned = ("/api/jobs",)
+    # The `/api` paths the browser calls that this server does not serve:
+    # running jobs, the certificate decision and this Mac's facts are facts
+    # about the client and the host, not the appliance (`neuman_client/ui.py`,
+    # D98, D115, D116). The client's own suite proves they exist and answer
+    # (`test_ui.py`); this test only has to know they are not supposed to be
+    # here, and a second local route has to be added here deliberately rather
+    # than silently skipped.
+    client_owned = ("/api/jobs", "/api/trust", "/api/health")
 
     for method, path in sorted(calls):
         # Template literals carry a JS expression where the router has a
