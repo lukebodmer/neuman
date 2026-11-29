@@ -29,5 +29,20 @@
 	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<!-- TCC asks per folder, and a missing purpose string makes the prompt
+	     generic or the read refused without one. The words say what the role
+	     grants, not what the app is allowed: macOS consent sits above policy
+	     and cannot widen it (D75, D116). -->
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Neuman reads Desktop files when the signed-in account's role grants them.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Neuman reads Documents files when the signed-in account's role grants them.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Neuman reads Downloads files when the signed-in account's role grants them.</string>
+	<!-- macOS 15 asks before an app reaches an address on the local network;
+	     the appliance is normally one. The prompt is the OS's, not a Neuman
+	     grant, and the client cannot reach past it either. -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Neuman connects to your appliance on the local network.</string>
 </dict>
 </plist>

@@ -249,7 +249,10 @@ download page is the way to a newer file.
   macOS until that consent exists: the client reports the OS's `Permission
   denied`, not a policy refusal, and **Settings › This Mac** lists each folder
   it can and cannot read, with the Full Disk Access pane one click away (D116).
-  `doctor` prints the same facts for a terminal.
+  `doctor` prints the same facts for a terminal. macOS 15 and later may also
+  ask for local network access the first time the client reaches a LAN
+  appliance; that prompt is the OS's too, and the bundle carries its purpose
+  string.
 - The LaunchAgent's `PATH` is launchd's, not a Terminal's. The packaged service
   adds `/opt/homebrew/bin` and `/usr/local/bin` so `shell`, `git` and a
   project's own tools see what the person's shell sees; a path outside those is
