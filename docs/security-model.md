@@ -209,8 +209,10 @@ confined by Neuman at all and is not meant to be: it *is* the human.
   re-checked against a second fetch before the write (D115). This is
   trust-on-first-use: the fingerprint is only as good as the channel the
   operator used to publish it, and a person who trusts the wrong appliance
-  gives it their Neuman password. The client never disables verification to
-  make the prompt go away.
+  gives it their Neuman password. The certificate display is the only
+  unverified connection; the login that carries the password is still verified
+  against the bundle, and the client never disables verification to make the
+  prompt go away.
 - **If it fell:** that human's own reach. A compromised client can lie about what
   it did; the record says so, and says it is a claim [^reported].
 
