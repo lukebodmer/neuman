@@ -3499,6 +3499,51 @@ Final until explicitly reversed here, with a new entry.
   `session.json`; the daemon can start before it exists; and a headless client
   (`--no-ui`) still has no card, so it still needs `login` or `--server`.
 
+- **D115 — A self-signed appliance is trusted from the login card, never
+  silently.** The macOS Keychain is not the bundled Python's trust store; a
+  certificate added with `security add-trusted-cert` is trusted by `curl` and
+  Chrome and still unknown to OpenSSL (N194). So a `CERTIFICATE_VERIFY_FAILED`
+  from the appliance turns the login card into a decision: the client fetches
+  the certificate without verifying it, shows its subject, names, validity and
+  SHA-256 fingerprint, and writes a PEM bundle of the public roots plus that
+  certificate only after a person presses **Trust**. The request carries the
+  fingerprint that was shown; the client fetches again and compares before
+  writing, so a certificate that changed between display and consent is a
+  refusal rather than a new decision. The bundle lives at
+  `~/Library/Application Support/Neuman/client/ca.pem` and the process sets
+  `SSL_CERT_FILE` to it, which every tool process inherits.
+
+  **Rejected: trusting the first certificate automatically.** It is the same
+  code and removes the one thing that makes first use safe, which is a person
+  comparing a fingerprint with what their administrator published. **Rejected:
+  turning verification off for the appliance.** A client that cannot tell the
+  appliance from anything else on the path has no use for TLS. **Rejected:
+  depending on the Keychain.** It is the wrong store for the Python process and
+  would make `curl` working look like the client should work.
+
+  **The costs:** first use is trust-on-first-use, the fingerprint is only as
+  good as the channel the administrator used to publish it, and only the leaf
+  certificate is fetched. A deployment behind a private CA should have the
+  administrator write the same `ca.pem` with that CA's certificate. The login
+  card is one more place a technical value is shown, which is the price of not
+  asking a client user to open Terminal.
+
+- **D116 — The window reports this Mac's own facts, because a terminal is not
+  part of the product.** `doctor` already knows the browser, profile, browse
+  socket, session, appliance and TCC state, but a person with a signed `.pkg`
+  has no reason to own a shell. Settings › **This Mac** reads `GET /api/health`,
+  answered by the client, and draws the same facts with a **Check again**
+  button. The TCC reading uses the same function as `doctor`, so the window and
+  the terminal cannot disagree, and a withheld folder is named where the
+  person is already looking, with the Full Disk Access pane one click away.
+  The facts are host state, not policy: nothing here grants anything, and the
+  route is behind the same loopback token as every other local route.
+
+  **The costs:** the window can prompt macOS for a folder the role grants (the
+  check is a read), and it shows paths an operator would otherwise see only in
+  a support call. Both are the point: a silent `Permission denied` from a tool
+  is the failure this replaces.
+
 ## Platform ground truth
 
 Facts about Linux, Postgres, Python, and Nix that the design must assume.

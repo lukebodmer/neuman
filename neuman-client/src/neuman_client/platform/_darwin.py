@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
 from pathlib import Path
 
 _APP_PATHS = (
@@ -87,6 +88,33 @@ def adopt_display() -> str | None:
 def display_args() -> list[str]:
     # No Wayland and no X11 on macOS; Chromium starts its normal native window.
     return []
+
+
+def tcc_status() -> dict[str, str]:
+    report: dict[str, str] = {}
+    for name in ("Desktop", "Documents", "Downloads"):
+        folder = home_dir() / name
+        if not folder.is_dir():
+            report[name] = "missing"
+            continue
+        try:
+            with os.scandir(folder) as entries:
+                next(entries, None)
+        except PermissionError:
+            report[name] = "denied"
+        except OSError:
+            report[name] = "error"
+        else:
+            report[name] = "ok"
+    return report
+
+
+def open_url(url: str) -> bool:
+    try:
+        subprocess.run(["/usr/bin/open", url], check=False, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return True
 
 
 def service_status_hint() -> str:

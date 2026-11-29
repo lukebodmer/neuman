@@ -151,6 +151,7 @@ the account:
 | File | What it is |
 |---|---|
 | `session.json` | The session cookie and the core's URL, `0600` from creation |
+| `ca.pem` | Public roots plus an appliance certificate the login card trusted, or an administrator pre-seeded; the launcher points `SSL_CERT_FILE` at it (D115) |
 | `ui-token` | The browser's token for the local UI, `0600`, stable across restarts |
 | `ui-url` | Where the UI is, token included — written once the UI is listening, and what `neuman-browser` opens |
 | `browse-tab` | The tab `browse` reuses; the client names the path so macOS state stays out of `~/.local` |

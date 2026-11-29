@@ -201,7 +201,16 @@ confined by Neuman at all and is not meant to be: it *is* the human.
   *less* than the human: Desktop, Documents and Downloads are withheld until
   the user (or an MDM profile) consents, and the refusal is the OS's, not a
   policy verdict. That is a limit above the client, not a boundary Neuman
-  enforces, and `doctor` reports it as the OS's.
+  enforces, and `doctor` and Settings › This Mac report it as the OS's (D116).
+- **Trusting a self-signed appliance is a person's decision.** The macOS
+  Keychain and the bundled Python's OpenSSL store are different, so the client
+  shows the appliance's certificate and SHA-256 fingerprint in the login card
+  and writes `ca.pem` only after **Trust** is pressed; the fingerprint is
+  re-checked against a second fetch before the write (D115). This is
+  trust-on-first-use: the fingerprint is only as good as the channel the
+  operator used to publish it, and a person who trusts the wrong appliance
+  gives it their Neuman password. The client never disables verification to
+  make the prompt go away.
 - **If it fell:** that human's own reach. A compromised client can lie about what
   it did; the record says so, and says it is a claim [^reported].
 

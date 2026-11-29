@@ -1932,6 +1932,7 @@ function showLogin(message) {
   $("context").classList.add("hidden");
   $("cwd-menu").classList.add("hidden");
   $("attach-menu").classList.add("hidden");
+  hideTrust();
   $("login-msg").textContent = message || "";
 }
 
@@ -2407,6 +2408,7 @@ const SETTINGS_TABS = [
   "assistant",
   "permissions",
   "usage",
+  "this-mac",
 ];
 
 function showSettingsTab(name) {
@@ -2417,10 +2419,87 @@ function showSettingsTab(name) {
   }
   // The heading names the pane, so the dialog says where you are without the
   // sidebar having to be read again.
-  $("settings-title").textContent = name[0].toUpperCase() + name.slice(1);
-  // Only usage needs a fetch, and only when it is actually looked at.
+  $("settings-title").textContent =
+    name === "this-mac" ? "This Mac" : name[0].toUpperCase() + name.slice(1);
+  // Only these need a fetch, and only when they are actually looked at.
   if (name === "usage") renderUsage();
+  if (name === "this-mac") loadThisMac();
 }
+
+// Settings › This Mac: the same facts `doctor` prints, without asking a person
+// to open Terminal. The TCC reading is the point: a folder the role grants can
+// be withheld by macOS, and the refusal belongs where the person is looking
+// (D115).
+async function loadThisMac() {
+  const facts = $("mac-facts");
+  const note = $("mac-note");
+  const access = $("mac-access");
+  const chrome = $("mac-chrome");
+  facts.replaceChildren();
+  note.textContent = "Checking…";
+  access.classList.add("hidden");
+  chrome.classList.add("hidden");
+
+  const row = (label, value) => {
+    const dt = el("dt", null, label);
+    const dd = el("dd", null, value);
+    facts.append(dt, dd);
+  };
+
+  try {
+    const data = await api("GET", "/api/health");
+    row("Computer", data.machine || "(unnamed)");
+    row("Appliance", data.server || "not configured");
+    row("Session", data.session ? "signed in" : "not signed in");
+    row("Browser", data.browser || "not found");
+    row("Profile", data.profile || "(none)");
+    row(
+      "Browse socket",
+      data.socket
+        ? `${data.socket} (${data.socket_length} of ${data.socket_limit} bytes)`
+        : "none",
+    );
+
+    const tcc = data.tcc || {};
+    const denied = Object.entries(tcc)
+      .filter(([, state]) => state === "denied")
+      .map(([name]) => name);
+    const broken = Object.entries(tcc)
+      .filter(([, state]) => state === "error")
+      .map(([name]) => name);
+    if (denied.length) {
+      row("macOS access", `${denied.join(", ")}: withheld`);
+      note.textContent =
+        "macOS is withholding " + denied.join(", ") + ". Grant Full Disk Access to " +
+        "Neuman, then check again.";
+      access.classList.remove("hidden");
+    } else if (broken.length) {
+      row("macOS access", `${broken.join(", ")}: unreadable`);
+      note.textContent = "macOS would not let this process read " + broken.join(", ") + ".";
+    } else if (data.platform === "darwin") {
+      row("macOS access", "Desktop, Documents and Downloads are readable");
+      note.textContent = "";
+    } else {
+      note.textContent = "This host does not use per-folder consent.";
+    }
+
+    if (!data.browser) {
+      chrome.classList.remove("hidden");
+      note.textContent =
+        (note.textContent ? note.textContent + " " : "") +
+        "Chrome or Chromium is needed for the browse tool; the window itself works in any browser.";
+    }
+  } catch (error) {
+    note.textContent = error.message;
+  }
+}
+
+$("mac-check").onclick = loadThisMac;
+$("mac-access").onclick = () => {
+  // The pane macOS 14 opens for Full Disk Access. If the browser refuses the
+  // scheme, the sentence above still says where to go.
+  window.location.href = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles";
+};
 
 function openSettings() {
   paintInterfacePrefs();
@@ -9427,8 +9506,66 @@ function send(frame, view = currentView) {
 
 // -- events -----------------------------------------------------------------
 
+// -- the appliance certificate ----------------------------------------------
+//
+// macOS Keychain trust is not the bundled Python's trust store, so a
+// self-signed appliance is the normal first-run case (N194). The certificate
+// is shown here, never trusted silently; the button is the consent, and the
+// fingerprint is what a person compares with what their administrator gave
+// them.
+let trustPending = null;
+
+function hideTrust() {
+  trustPending = null;
+  $("trust").classList.add("hidden");
+  $("trust-msg").textContent = "";
+  $("trust-go").disabled = false;
+}
+
+async function showTrust(server) {
+  $("login-msg").textContent = "";
+  $("trust").classList.remove("hidden");
+  $("trust-msg").textContent = "Reading the certificate…";
+  $("trust-go").disabled = true;
+  for (const id of ["trust-subject", "trust-issuer", "trust-names", "trust-valid", "trust-fingerprint"]) {
+    $(id).textContent = "";
+  }
+  try {
+    const data = await api("GET", `/api/trust?server=${encodeURIComponent(server)}`);
+    trustPending = { server: data.server, sha256: data.sha256 };
+    $("trust-subject").textContent = data.subject || "(no subject)";
+    $("trust-issuer").textContent = data.issuer || "(no issuer)";
+    $("trust-names").textContent = (data.names || []).join(", ") || "(none)";
+    $("trust-valid").textContent = data.not_before && data.not_after
+      ? `${data.not_before} → ${data.not_after}`
+      : "(unknown)";
+    $("trust-fingerprint").textContent = data.fingerprint;
+    $("trust-msg").textContent = "";
+    $("trust-go").disabled = false;
+  } catch (error) {
+    $("trust-msg").textContent = error.message;
+  }
+}
+
+$("trust-go").onclick = async () => {
+  if (!trustPending) return;
+  $("trust-go").disabled = true;
+  $("trust-msg").textContent = "Trusting…";
+  try {
+    await api("POST", "/api/trust", trustPending);
+    hideTrust();
+    await signIn();
+  } catch (error) {
+    $("trust-msg").textContent = error.message;
+    $("trust-go").disabled = false;
+  }
+};
+
+$("trust-cancel").onclick = hideTrust;
+
 async function signIn() {
   $("login-msg").textContent = "";
+  let server = localServer;
   try {
     const credentials = {
       username: $("username").value,
@@ -9439,6 +9576,7 @@ async function signIn() {
     if (!$("server").classList.contains("hidden")) {
       credentials.server = $("server").value;
     }
+    if (credentials.server) server = credentials.server;
     const body = await api("POST", "/api/login", credentials);
     csrf = body.csrf_token;
     $("password").value = "";
@@ -9461,6 +9599,10 @@ async function signIn() {
     loadSessions();
     startActive();
   } catch (error) {
+    if (error.code === "certificate_untrusted" && server) {
+      await showTrust(server);
+      return;
+    }
     // The server does not distinguish an unknown account from a wrong
     // password, and neither does this: anything else is an enumeration oracle.
     $("login-msg").textContent = error.message === "unauthenticated"
@@ -10342,6 +10484,9 @@ $("logout").onclick = async () => {
 // honest.
 const LINK_POLL_MS = 2000;
 let lastLink = null;
+// The appliance this client is configured for, if any. The login card uses it
+// when a stored address hits a certificate the Mac does not trust (N194).
+let localServer = "";
 
 async function loadLink() {
   let state;
@@ -10359,6 +10504,7 @@ async function loadLink() {
     return;
   }
   lastLink = state;
+  localServer = state && typeof state.server === "string" ? state.server : "";
   // The window's own computer, for comparing against the branch's. It arrives
   // on the same poll rather than from a second route: both facts come from this
   // process and a moment apart would be two answers to one question (D112).
@@ -10392,6 +10538,11 @@ function renderLink(state) {
   $("link-command").textContent = hasCommand ? state.command : "";
   $("link-command").classList.toggle("hidden", !hasCommand);
   $("link-copy").classList.toggle("hidden", !hasCommand);
+  // macOS has no command to copy; the fix is a new signed package.
+  const hasUrl = Boolean(state.url);
+  $("link-url").textContent = hasUrl ? "Download the new package" : "";
+  $("link-url").href = hasUrl ? state.url : "#";
+  $("link-url").classList.toggle("hidden", !hasUrl);
   // Retrying changes the answer for one state and no other: a version mismatch
   // is fixed by installing, and an update is fixed by waiting. A button that
   // cannot do anything is worse than no button.

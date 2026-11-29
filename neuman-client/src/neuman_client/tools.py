@@ -113,6 +113,7 @@ class ToolHost:
         bin_dir: str | Path,
         browse_socket: str | None = None,
         browse_tab: str | Path | None = None,
+        browser: bool = True,
         spill_dir: str | Path | None = None,
         drops_dir: str | Path | None = None,
     ) -> None:
@@ -130,6 +131,10 @@ class ToolHost:
         # dispatch, so this file is its memory; the client owns the location
         # because it is the side that knows the host's state layout.
         self._browse_tab = os.fspath(browse_tab) if browse_tab is not None else None
+        # Whether this host has a browser `browse` can drive. A Mac with no
+        # Chrome can still sign in through the default browser, but advertising
+        # a tool that cannot run would turn the first model call into a failure.
+        self._browser = browser
         # Where the executor writes spilled output. Readable whatever the
         # account's surfaces say, because it holds only this account's own
         # dispatch output and a spill note the model cannot follow is worth
@@ -218,7 +223,8 @@ class ToolHost:
         return frozenset(
             name
             for name, tool in self._tools.items()
-            if tool.daemon or self.resolve(name) is not None
+            if (tool.daemon or self.resolve(name) is not None)
+            and (self._browser or name != "browse")
         )
 
     def command(

@@ -497,6 +497,22 @@ def test_the_browse_tab_is_named_by_the_client(tmp_path):
     assert command.env["NEUMAN_BROWSE_TAB"] == str(tmp_path / "browse-tab")
 
 
+def test_a_host_without_a_browser_does_not_advertise_browse(tmp_path):
+    """A Mac with no Chrome still signs in; it just has no browser tool yet."""
+
+    manifests = tmp_path / "manifests"
+    _manifest(manifests, "browse", '[tool]\nname = "browse"\nexec = "browse"\n')
+    _manifest(manifests, "fs_read", '[tool]\nname = "fs_read"\nexec = "fs_read"\n')
+    bin_dir = tmp_path / "bin"
+    _install(bin_dir, "browse", "fs_read")
+
+    without = ToolHost(manifests_dir=manifests, bin_dir=bin_dir, browser=False)
+    with_browser = ToolHost(manifests_dir=manifests, bin_dir=bin_dir, browser=True)
+
+    assert without.names() == frozenset({"fs_read"})
+    assert "browse" in with_browser.names()
+
+
 def test_a_built_in_tool_has_no_host(tmp_path):
     manifests, bin_dir = _package_tree(tmp_path, "sh")
     _manifest(

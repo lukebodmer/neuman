@@ -24,7 +24,15 @@ if [ -z "${TMPDIR:-}" ]; then
     [ -n "$TMPDIR" ] && export TMPDIR
 fi
 
-"$app/Contents/MacOS/Neuman" run --ui-port 8642 >>"$logs/client.log" 2>&1
+# An administrator, or an MDM profile, can name the appliance once. The login
+# card remains the fallback when there is no value, and a user's own session
+# remains the authority after the first sign-in.
+core=$(/usr/bin/defaults read dev.neuman.client server 2>/dev/null || true)
+if [ -n "$core" ]; then
+    "$app/Contents/MacOS/Neuman" run --ui-port 8642 --server "$core" >>"$logs/client.log" 2>&1
+else
+    "$app/Contents/MacOS/Neuman" run --ui-port 8642 >>"$logs/client.log" 2>&1
+fi
 status=$?
 [ "$status" -eq 2 ] && exit 0
 exit "$status"

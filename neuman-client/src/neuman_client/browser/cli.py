@@ -43,6 +43,7 @@ from ..platform import (
     browser_profile_refusal,
     display_args,
     find_chromium,
+    open_url,
     runtime_hint,
     state_dir,
 )
@@ -220,6 +221,16 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     chromium = args.chromium or find_chromium()
     if not chromium:
+        # The UI is a local HTTP server and any browser can show the login
+        # card. `browse` still needs a Chromium-family browser, but a Mac with
+        # no Chrome should not look like a client that failed to start.
+        if open_url(args.url):
+            print(
+                "neuman-browser: no Chromium found; opened the UI in the default "
+                "browser. Install Chrome or Chromium for the browse tool.",
+                file=sys.stderr,
+            )
+            return 0
         print(
             "neuman-browser: no Chromium found; pass --chromium or set NEUMAN_BROWSER_CHROMIUM",
             file=sys.stderr,

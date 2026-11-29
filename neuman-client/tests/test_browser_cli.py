@@ -39,6 +39,22 @@ def test_a_chromium_below_the_floor_is_a_sentence(tmp_path, capsys):
     assert "Chromium 100" in error and "newer is required" in error
 
 
+def test_no_browser_opens_the_ui_in_the_default_one(tmp_path, capsys, monkeypatch):
+    """A Mac without Chrome should not leave the client looking dead (N194)."""
+
+    opened: list[str] = []
+    monkeypatch.setattr(browser_cli, "find_chromium", lambda: None)
+    monkeypatch.setattr(browser_cli, "open_url", lambda url: opened.append(url) or True)
+
+    code = browser_cli.main(
+        ["--url", "http://127.0.0.1:8642/?token=x", "--socket", str(tmp_path / "b.sock")]
+    )
+
+    assert code == 0
+    assert opened == ["http://127.0.0.1:8642/?token=x"]
+    assert "default browser" in capsys.readouterr().err
+
+
 def test_an_unreadable_version_is_let_through(tmp_path):
     """A binary that will not answer `--version` is not refused for that.
 

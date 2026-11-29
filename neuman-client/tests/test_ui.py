@@ -18,11 +18,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import ClassVar
 from urllib.error import HTTPError
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
 
 import pytest
 
+from neuman_client import trust
 from neuman_client.drops import GRACE_S, MAX_DROP_BYTES, DropStore
 from neuman_client.jobs import JobRegistry
 from neuman_client.link import Link, update_command
@@ -326,6 +327,119 @@ async def test_a_first_sign_in_without_an_address_is_a_sentence(setup_ui):
     assert payload["error"] == "server_required"
     assert "appliance" in payload["detail"]
     assert session.server() is None
+
+
+def _certificate() -> trust.Certificate:
+    return trust.Certificate(
+        pem="-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n",
+        sha256="ab" * 32,
+        subject="CN=nemo.lan",
+        issuer="CN=nemo.lan",
+        names=("DNS:nemo.lan", "IP Address:192.168.1.244"),
+        not_before="Nov 25 03:19:48 2026 GMT",
+        not_after="Nov 22 03:19:48 2036 GMT",
+        fingerprint="AB:AB",
+    )
+
+
+async def test_the_health_route_reports_the_same_facts_as_doctor(ui, monkeypatch):
+    server, _session = ui
+    monkeypatch.setattr(
+        "neuman_client.ui.find_chromium",
+        lambda: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    )
+    monkeypatch.setattr("neuman_client.ui.tcc_status", lambda: {"Documents": "denied"})
+
+    status, body = await asyncio.to_thread(
+        _get, server, "/api/health", cookie=f"neuman_client={TOKEN}"
+    )
+
+    assert status == 200
+    payload = json.loads(body)
+    assert payload["browser"].endswith("Google Chrome")
+    assert payload["tcc"] == {"Documents": "denied"}
+    assert payload["machine"] == ""
+    assert "socket_limit" in payload
+
+
+async def test_the_trust_route_shows_the_certificate_before_consent(ui, monkeypatch):
+    server, _session = ui
+    monkeypatch.setattr(trust, "fetch_certificate", lambda _server: _certificate())
+
+    status, body = await asyncio.to_thread(
+        _get,
+        server,
+        f"/api/trust?server={quote('https://nemo.lan:8443')}",
+        cookie=f"neuman_client={TOKEN}",
+    )
+
+    assert status == 200
+    payload = json.loads(body)
+    assert payload["subject"] == "CN=nemo.lan"
+    assert payload["sha256"] == "ab" * 32
+    assert payload["fingerprint"] == "AB:AB"
+    assert "DNS:nemo.lan" in payload["names"]
+
+
+async def test_trusting_a_certificate_writes_the_bundle_only_after_a_fingerprint_match(
+    ui, monkeypatch, tmp_path
+):
+    server, _session = ui
+    monkeypatch.setattr(trust, "fetch_certificate", lambda _server: _certificate())
+    written: list[trust.Certificate] = []
+    monkeypatch.setattr(
+        trust,
+        "write_ca_bundle",
+        lambda _state, certificate: written.append(certificate) or tmp_path / "ca.pem",
+    )
+
+    wrong, wrong_body = await asyncio.to_thread(
+        _post,
+        server,
+        "/api/trust",
+        cookie=f"neuman_client={TOKEN}",
+        origin=f"http://127.0.0.1:{server.port}",
+        data=json.dumps({"server": "https://nemo.lan:8443", "sha256": "00" * 32}).encode(),
+    )
+
+    assert wrong == 409
+    assert json.loads(wrong_body)["error"] == "certificate_changed"
+    assert written == []
+
+    ok, ok_body = await asyncio.to_thread(
+        _post,
+        server,
+        "/api/trust",
+        cookie=f"neuman_client={TOKEN}",
+        origin=f"http://127.0.0.1:{server.port}",
+        data=json.dumps({"server": "https://nemo.lan:8443", "sha256": "ab" * 32}).encode(),
+    )
+
+    assert ok == 200
+    assert json.loads(ok_body)["trusted"] is True
+    assert written and written[0].subject == "CN=nemo.lan"
+
+
+async def test_the_trust_route_needs_the_local_token(ui):
+    server, _session = ui
+    status, _body = await asyncio.to_thread(
+        _get, server, f"/api/trust?server={quote(server.server_url)}"
+    )
+
+    assert status == 401
+
+
+async def test_the_trust_route_is_not_for_plain_http(ui):
+    server, _session = ui
+    status, body = await asyncio.to_thread(
+        _get,
+        server,
+        "/api/trust?server=http%3A%2F%2Fnemo.lan%3A8443",
+        cookie=f"neuman_client={TOKEN}",
+    )
+
+    assert status == 400
+    assert "https" in json.loads(body)["detail"]
 
 
 async def test_a_first_sign_in_refuses_plain_http_to_a_remote_host(setup_ui):

@@ -209,7 +209,10 @@ download page is the way to a newer file.
   `--profile copy` seeds from `~/Library/Application Support/Google/Chrome`
   or `.../Chromium`, whichever exists.
 - Chrome or Chromium must be installed in `/Applications` or
-  `~/Applications`. The package does not bundle a browser (D108).
+  `~/Applications`. The package does not bundle a browser (D108). Without one,
+  the window opens in the Mac's default browser and `browse` is left out of the
+  tool advertisement; installing Chrome makes it available after the client
+  next starts.
 - Service hints: `launchctl print gui/$UID/dev.neuman.client` and
   `.../dev.neuman.client.browser`.
 - The install artifact is a signed and notarised `.pkg`: a `Neuman.app` in
@@ -219,18 +222,23 @@ download page is the way to a newer file.
   with Nix on the customer's machine.
 - **The first sign-in names the appliance.** The login card shows an address
   field while the installation has none, and stores it only after a successful
-  login (D114); `neuman-client login` remains for a scripted install. This is
-  what makes the package work with no terminal.
-- **TLS trust is the bundled Python's, not the Keychain's.** A self-signed
-  appliance certificate added to Keychain Access makes `curl` and Chrome trust
-  it but not `neuman-client`, whose OpenSSL store is separate. Put a PEM bundle
-  of the public roots plus the appliance certificate at
-  `~/Library/Application Support/Neuman/client/ca.pem`; the app's launcher sets
-  `SSL_CERT_FILE` to it. `deploy/macos/README.md` has the commands.
+  login (D114); `neuman-client login` remains for a scripted install. An
+  administrator can supply the address once with
+  `defaults write dev.neuman.client server https://appliance.example:8443` (or
+  an MDM profile), which removes even that field.
+- **TLS trust is the bundled Python's, not the Keychain's.** Adding a
+  self-signed appliance certificate to Keychain Access makes `curl` and Chrome
+  trust it but not `neuman-client`, whose OpenSSL store is separate (N194).
+  When login fails with `CERTIFICATE_VERIFY_FAILED`, the login card shows the
+  certificate's subject, names, validity and SHA-256 fingerprint and writes the
+  `ca.pem` bundle only after **Trust this appliance** is pressed (D115). An
+  administrator can pre-seed `~/Library/Application Support/Neuman/client/ca.pem`
+  with the public roots plus the appliance certificate; the app's launcher sets
+  `SSL_CERT_FILE` to it. `deploy/macos/README.md` has both paths.
 - **Updating is a new `.pkg`.** The running client compares its build id with
   the file in the bundle and exits `75` at its next idle moment, so a long job
   survives the install; the installer does not kill it (D111). There is no
-  auto-update.
+  auto-update; a version refusal links to the download page.
 - macOS TCC applies: Desktop, Documents and Downloads need the user's consent;
   a LaunchAgent may need Full Disk Access for paths a terminal-run process can
   already reach. The app bundle gives the grant a stable identity, and an MDM
@@ -239,8 +247,9 @@ download page is the way to a newer file.
   attributes a prompt to it rather than to the bundle, that file is the one to
   grant. A `$HOME/Documents` grant can be legal in Neuman and still refused by
   macOS until that consent exists: the client reports the OS's `Permission
-  denied`, not a policy refusal, and `doctor` lists each folder it can and
-  cannot read.
+  denied`, not a policy refusal, and **Settings › This Mac** lists each folder
+  it can and cannot read, with the Full Disk Access pane one click away (D116).
+  `doctor` prints the same facts for a terminal.
 - The LaunchAgent's `PATH` is launchd's, not a Terminal's. The packaged service
   adds `/opt/homebrew/bin` and `/usr/local/bin` so `shell`, `git` and a
   project's own tools see what the person's shell sees; a path outside those is

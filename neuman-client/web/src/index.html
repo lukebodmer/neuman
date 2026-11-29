@@ -96,6 +96,24 @@
   <input id="password" name="password" type="password" placeholder="password" autocomplete="current-password" required />
   <button class="primary" id="login-go">Sign in</button>
   <div class="msg" id="login-msg"></div>
+
+  <!-- A self-signed appliance is the normal case, and macOS Keychain trust is
+       not the bundled Python's trust store (N194). The certificate is shown,
+       never trusted silently, and the button is the consent. -->
+  <div id="trust" class="hidden">
+    <p id="trust-lead">This appliance uses a certificate this Mac does not trust yet.</p>
+    <dl id="trust-facts">
+      <dt>Subject</dt><dd id="trust-subject"></dd>
+      <dt>Issuer</dt><dd id="trust-issuer"></dd>
+      <dt>Names</dt><dd id="trust-names"></dd>
+      <dt>Valid</dt><dd id="trust-valid"></dd>
+      <dt>SHA-256</dt><dd id="trust-fingerprint"></dd>
+    </dl>
+    <p id="trust-note">Only continue if this fingerprint is the one your administrator gave you.</p>
+    <button class="primary" id="trust-go">Trust this appliance</button>
+    <button id="trust-cancel">Cancel</button>
+    <div class="msg" id="trust-msg"></div>
+  </div>
 </div>
 
 <!-- The session rail: the working set first, then past sessions. `GET
@@ -299,6 +317,8 @@
             aria-selected="false">Permissions</button>
     <button role="tab" id="tab-usage" aria-controls="pane-usage"
             aria-selected="false">Usage</button>
+    <button role="tab" id="tab-this-mac" aria-controls="pane-this-mac"
+            aria-selected="false">This Mac</button>
 
     <!-- Pinned to the bottom of the sidebar, away from the tabs, because it is
          not a section you visit — it is the way out of the appliance. -->
@@ -490,6 +510,26 @@
       <!-- Usage: today, against today's cap. -->
       <section id="pane-usage" role="tabpanel" aria-labelledby="tab-usage"
                class="hidden"></section>
+
+      <!-- This Mac: the facts `doctor` prints, for the window. A host fact,
+           not a policy reading, and the place TCC's refusal can be named
+           without asking someone to open Terminal (D115). -->
+      <section id="pane-this-mac" role="tabpanel" aria-labelledby="tab-this-mac"
+               class="hidden">
+        <div class="pref pref-block">
+          <span>
+            <span class="pref-name">This computer</span>
+            <span class="pref-what">What the client and this Mac can see. The
+              same facts as <code class="mono">neuman-client doctor</code>.</span>
+          </span>
+          <button id="mac-check" type="button">Check again</button>
+        </div>
+        <dl id="mac-facts" class="mac-facts"></dl>
+        <p id="mac-note" class="hint" role="status"></p>
+        <button id="mac-access" type="button" class="hidden">Open Full Disk Access settings</button>
+        <a id="mac-chrome" class="hidden" href="https://www.google.com/chrome/"
+           target="_blank" rel="noopener noreferrer">Install Google Chrome</a>
+      </section>
     </div>
   </div>
 </aside>
@@ -516,6 +556,7 @@
   <div class="link-actions">
     <code id="link-command" class="hidden"></code>
     <button id="link-copy" class="hidden" type="button">Copy</button>
+    <a id="link-url" class="hidden" target="_blank" rel="noopener noreferrer"></a>
     <button id="link-retry" type="button">Try again</button>
   </div>
 </div>

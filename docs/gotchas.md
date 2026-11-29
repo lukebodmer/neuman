@@ -4749,13 +4749,17 @@ alternative on a machine with no third-party apt source is no browser at all.
   `ssl.create_default_context()` reads OpenSSL's default verify paths (or
   `SSL_CERT_FILE`), not the Keychain. A self-signed deployment certificate is
   therefore trusted by the operating system and still unknown to the client.
-- **Fix:** `deploy/macos/launcher.c` sets `SSL_CERT_FILE` to
-  `~/Library/Application Support/Neuman/client/ca.pem` when that file exists
-  and the environment has not named another store. The file is a PEM bundle of
-  the public roots plus the appliance certificate, because `SSL_CERT_FILE`
+- **Fix:** the login card turns the failure into a decision (D115). It fetches
+  the certificate without verifying it, shows the subject and SHA-256
+  fingerprint, and writes `~/Library/Application Support/Neuman/client/ca.pem`
+  only after **Trust this appliance** is pressed; the request carries the
+  fingerprint and it is fetched again before writing. The file is a PEM bundle
+  of the public roots plus the appliance certificate, because `SSL_CERT_FILE`
   replaces the default store rather than adding to it; keeping the public roots
-  is what lets `web_fetch` reach the internet from the same process tree. An
-  explicit `SSL_CERT_FILE` wins.
+  is what lets `web_fetch` reach the internet from the same process tree.
+  `deploy/macos/launcher.c` points `SSL_CERT_FILE` at that file when the process
+  starts, so `doctor` and the tools inherit it; an explicit `SSL_CERT_FILE`
+  wins. An administrator can pre-seed the same file for an MDM install.
 - **The check:** the bundled Python fetched `/healthz` with the CA file set and
   failed without it; the client then signed in. `deploy/macos/README.md` carries
   the exact `cat` and test commands.

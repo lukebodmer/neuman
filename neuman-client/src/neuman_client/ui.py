@@ -32,15 +32,24 @@ import base64
 import hashlib
 import json
 import logging
+import os
 import secrets
 import ssl
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from . import trust
 from .drops import MAX_DROP_BYTES, DropStore
 from .jobs import Job, JobRegistry
 from .link import Link
+from .platform import (
+    browse_socket,
+    browser_profile_dir,
+    find_chromium,
+    tcc_status,
+)
 from .session import COOKIE as SESSION_COOKIE
 from .session import Session, normalize_server, secure_scheme, unreachable
 
@@ -177,6 +186,22 @@ def _api_error(status: int, code: str, detail: str) -> bytes:
         content_type="application/json",
         body=json.dumps({"error": code, "detail": detail}).encode("utf-8"),
     )
+
+
+def _query_value(request: _Request, name: str) -> str:
+    return parse_qs(urlsplit(request.target).query).get(name, [""])[0]
+
+
+def _trust_server_error(server: str) -> str | None:
+    """Why this address cannot be the subject of a certificate trust, or None.
+
+    The flow is only meaningful for TLS; an `http://` appliance is already
+    either loopback or a refusal, and a certificate is not what is in the way.
+    """
+
+    if not server.startswith("https://"):
+        return "Trusting a certificate only applies to an https appliance address."
+    return secure_scheme(server)
 
 
 def _job_rows(registry: JobRegistry | None) -> list[dict[str, object]]:
@@ -358,6 +383,16 @@ class UiServer:
             if request.path == "/api/local" or request.path == "/api/local/retry":
                 await self._api_local(request, writer)
                 return
+            # Local because the certificate is fetched by this process, not by
+            # the core: the core has no idea which TLS store this Mac has.
+            if request.path == "/api/trust":
+                await self._api_trust(request, writer)
+                return
+            # The same facts `doctor` prints, for Settings > This Mac. Local
+            # because they are facts about this machine (D115).
+            if request.path == "/api/health":
+                await self._api_health(request, writer)
+                return
             if request.path.startswith("/api/"):
                 await self._proxy_api(request, writer)
                 return
@@ -425,6 +460,148 @@ class UiServer:
                 "OK",
                 content_type=_CONTENT_TYPES.get(path.suffix, "application/octet-stream"),
                 body=path.read_bytes(),
+            )
+        )
+
+    async def _api_health(self, request: _Request, writer: asyncio.StreamWriter) -> None:
+        """What `doctor` would print, for the window (D115)."""
+
+        if not self._authorised(request):
+            writer.write(_not_this_client())
+            return
+        if request.method != "GET":
+            writer.write(_response(405, "Method Not Allowed"))
+            return
+
+        browser = find_chromium()
+        socket = browse_socket()
+        length = len(os.fsencode(str(socket))) if socket else 0
+        limit = 104 if sys.platform == "darwin" else 108
+        payload = {
+            "platform": sys.platform,
+            "machine": self._machine,
+            "server": self._server,
+            "session": bool(self._session.cookie()),
+            "browser": browser,
+            "profile": str(browser_profile_dir(browser)),
+            "socket": str(socket) if socket else None,
+            "socket_length": length,
+            "socket_limit": limit,
+            "tcc": tcc_status(),
+        }
+        writer.write(
+            _response(
+                200,
+                "OK",
+                content_type="application/json",
+                body=json.dumps(payload).encode("utf-8"),
+                headers={"Cache-Control": "no-store"},
+            )
+        )
+
+    async def _api_trust(self, request: _Request, writer: asyncio.StreamWriter) -> None:
+        """Show, then accept, the certificate an appliance presents (N194).
+
+        `GET` is the display half: fetch without verifying and return the
+        subject, names and fingerprint. `POST` is the consent half: the caller
+        returns the fingerprint it showed, the certificate is fetched again and
+        compared, and only a match writes the bundle. A changed certificate is a
+        refusal, not a new decision.
+        """
+
+        if not self._authorised(request):
+            writer.write(_not_this_client())
+            return
+
+        if request.method == "GET":
+            server = _query_value(request, "server")
+            if not server:
+                writer.write(_api_error(400, "invalid_request", "A server is required."))
+                return
+            server = normalize_server(server)
+            unsafe = _trust_server_error(server)
+            if unsafe:
+                writer.write(_api_error(400, "unsafe_server", unsafe))
+                return
+            try:
+                certificate = await asyncio.to_thread(trust.fetch_certificate, server)
+            except trust.TrustError as error:
+                writer.write(_api_error(400, "certificate_unreadable", str(error)))
+                return
+            writer.write(
+                _response(
+                    200,
+                    "OK",
+                    content_type="application/json",
+                    body=json.dumps(
+                        {"server": server, **certificate.short}, ensure_ascii=False
+                    ).encode("utf-8"),
+                    headers={"Cache-Control": "no-store"},
+                )
+            )
+            return
+
+        if request.method != "POST":
+            writer.write(_response(405, "Method Not Allowed"))
+            return
+        if not self._same_origin(request):
+            writer.write(_response(403, "Forbidden", body=b"origin_not_allowed"))
+            return
+
+        try:
+            body = json.loads(request.body or b"{}")
+        except ValueError:
+            writer.write(_api_error(400, "invalid_request", "The trust request was not JSON."))
+            return
+        typed = body.get("server") if isinstance(body, dict) else None
+        expected = body.get("sha256") if isinstance(body, dict) else None
+        if not isinstance(typed, str) or not typed.strip():
+            writer.write(_api_error(400, "invalid_request", "A server is required."))
+            return
+        if not isinstance(expected, str) or len(expected) != 64:
+            writer.write(
+                _api_error(400, "invalid_request", "The certificate fingerprint is required.")
+            )
+            return
+        server = normalize_server(typed)
+        unsafe = _trust_server_error(server)
+        if unsafe:
+            writer.write(_api_error(400, "unsafe_server", unsafe))
+            return
+
+        try:
+            certificate = await asyncio.to_thread(trust.fetch_certificate, server)
+        except trust.TrustError as error:
+            writer.write(_api_error(400, "certificate_unreadable", str(error)))
+            return
+        if certificate.sha256.lower() != expected.lower():
+            writer.write(
+                _api_error(
+                    409,
+                    "certificate_changed",
+                    "The appliance presented a different certificate than the one shown. "
+                    "Nothing was trusted; check the appliance address and try again.",
+                )
+            )
+            return
+
+        try:
+            path = await asyncio.to_thread(
+                trust.write_ca_bundle, self._session.path.parent, certificate
+            )
+        except trust.TrustError as error:
+            writer.write(_api_error(500, "trust_failed", str(error)))
+            return
+
+        writer.write(
+            _response(
+                200,
+                "OK",
+                content_type="application/json",
+                body=json.dumps(
+                    {"trusted": True, "path": str(path), "sha256": certificate.sha256}
+                ).encode("utf-8"),
+                headers={"Cache-Control": "no-store"},
             )
         )
 
@@ -778,10 +955,25 @@ class UiServer:
                 error.headers.get_all("Set-Cookie"),
             )
         except urllib.error.URLError as error:
+            reason = error.reason
+            text = str(reason)
+            if isinstance(reason, ssl.SSLCertVerificationError) or (
+                "CERTIFICATE_VERIFY_FAILED" in text
+            ):
+                # The login card offers to show and trust it; the technical
+                # sentence is for the trust panel, not the password form (N194).
+                detail = json.dumps(
+                    {
+                        "error": "certificate_untrusted",
+                        "detail": "This appliance's certificate is not trusted by this Mac.",
+                        "reason": text,
+                    }
+                )
+                return 502, {"content-type": "application/json"}, detail.encode(), None
             detail = json.dumps(
                 {
                     "error": "core_unreachable",
-                    "detail": unreachable(server or self._server, error.reason),
+                    "detail": unreachable(server or self._server, reason),
                 }
             )
             return 502, {"content-type": "application/json"}, detail.encode(), None

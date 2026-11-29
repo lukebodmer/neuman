@@ -215,6 +215,18 @@ class Link:
             return update_command()
         return ""
 
+    def url(self) -> str:
+        """Where to install a newer client, when there is no command to run.
+
+        The macOS package is a signed `.pkg` from the download page; a copy
+        button with an `apt` command would be a button that cannot work
+        (D75, D111). The page draws this as a link beside the sentence.
+        """
+
+        if sys.platform == "darwin" and self.state == REFUSED and self.direction() == "client":
+            return "https://privateai.solutions/download"
+        return ""
+
     def direction(self) -> str | None:
         """Which half is older, from the shapes both ends said they speak.
 
@@ -238,6 +250,7 @@ class Link:
             "title": self.title(),
             "body": self.body(),
             "command": self.command(),
+            "url": self.url(),
         }
 
 

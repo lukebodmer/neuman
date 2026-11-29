@@ -35,9 +35,11 @@ __all__ = [
     "find_chromium",
     "home_dir",
     "host_socket",
+    "open_url",
     "runtime_hint",
     "service_status_hint",
     "state_dir",
+    "tcc_status",
 ]
 
 # The environment the client uses to hand the browser bridge's location to the
@@ -201,6 +203,27 @@ def display_args() -> list[str]:
     """
 
     return _host.display_args()
+
+
+def tcc_status() -> dict[str, str]:
+    """What macOS lets this process read, per folder TCC guards.
+
+    Empty on a host without TCC. `doctor` and the Settings tab read the same
+    function, so the terminal and the window cannot disagree about a folder.
+    """
+
+    return _host.tcc_status()
+
+
+def open_url(url: str) -> bool:
+    """Open `url` in the host's default browser, or say it could not.
+
+    The fallback for a Mac with no Chrome: the client's UI is a local HTTP
+    server, and any browser can show the login card. `browse` still needs a
+    Chromium-family browser; this is only about not leaving the window dead.
+    """
+
+    return _host.open_url(url)
 
 
 def service_status_hint() -> str:

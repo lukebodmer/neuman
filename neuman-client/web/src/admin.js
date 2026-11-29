@@ -264,9 +264,8 @@ function showLogin(message = "") {
   loadSetup();
 }
 
+// Show the appliance field only while this client has no address (D114).
 async function loadSetup() {
-  """Show the appliance field only while this client has no address (D113)."""
-
   try {
     const state = await api("GET", "/api/local");
     const field = $("server");

@@ -9,6 +9,9 @@ command (the one thing a person can run).
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
+from neuman_client import link as link_module
 from neuman_client.link import (
     QUIET_S,
     REFUSED,
@@ -43,6 +46,16 @@ def test_a_client_below_the_floor_is_told_to_update_itself():
     # The sentence is the platform's: apt on Ubuntu, and nothing to run on a
     # Mac, where the fix is a new signed package (D75, D111).
     assert link.command() == update_command()
+
+
+def test_the_macos_update_is_a_download_link_not_a_command(monkeypatch):
+    """A Mac has no command that replaces a signed package (D75, D111)."""
+
+    monkeypatch.setattr(link_module, "sys", SimpleNamespace(platform="darwin"))
+    link = _refused(client_rpc=1, accepted=[2])
+
+    assert link.command() == ""
+    assert link.url() == "https://privateai.solutions/download"
 
 
 def test_a_client_above_the_appliance_is_told_the_appliance_needs_the_update():

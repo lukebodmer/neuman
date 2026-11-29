@@ -87,7 +87,10 @@ Open, or `sudo installer -pkg ... -target /`) but is not distributable.
 3. The client serves the login card on `http://127.0.0.1:8642`, and
    `neuman-browser` opens it. The card asks for the appliance address, username
    and password. The address is stored only after a successful login, together
-   with the session cookie (D114); nothing needs a terminal.
+   with the session cookie (D114); nothing needs a terminal. An administrator
+   can remove the address field with
+   `defaults write dev.neuman.client server https://appliance.example:8443`
+   for that user, or through an MDM profile.
 4. `neuman-client doctor` is the acceptance check. A clean exit is the first
    test; it names the interpreter, state, machine, release, session, appliance,
    Chrome, profile, browse socket and the macOS TCC state.
@@ -95,7 +98,9 @@ Open, or `sudo installer -pkg ... -target /`) but is not distributable.
 The browser the client opens is a separate Chrome instance with Neuman's own
 profile. A page that injects the model acts with none of the person's logins
 unless `--profile copy` is chosen, which seeds the profile once from their real
-Chrome profile.
+Chrome profile. If no Chrome or Chromium is installed, the browser agent opens
+the same login card in the Mac's default browser and `browse` is left out of the
+advertised tools; installing Chrome makes it available at the next client start.
 
 ## TCC and Full Disk Access
 
@@ -113,10 +118,11 @@ the bundle, grant that file Full Disk Access as well. That is the one part of
 this package a real Mac has to settle, and why the checklist below has a
 Documents test.
 
-`doctor` lists those three folders and fails if it cannot read one. That is a
-real limit, not a policy refusal: the tool's own error is the OS's
-`Permission denied`, and a role that grants `$HOME/Documents` is legal in
-Neuman while macOS still refuses it until consent exists.
+Settings › **This Mac** lists those three folders with a **Check again** button
+and opens the Full Disk Access pane when one is withheld; `doctor` prints the
+same facts. That is a real limit, not a policy refusal: the tool's own error is
+the OS's `Permission denied`, and a role that grants `$HOME/Documents` is legal
+in Neuman while macOS still refuses it until consent exists (D116).
 
 ## A self-signed appliance certificate
 
@@ -124,9 +130,15 @@ The bundled Python speaks TLS through OpenSSL, not the macOS Keychain. Adding
 the appliance's certificate in Keychain Access, or with
 `security add-trusted-cert`, makes `curl` and Chrome trust it; it does **not**
 make `neuman-client` trust it, and the login answers
-`CERTIFICATE_VERIFY_FAILED: self-signed certificate`.
+`CERTIFICATE_VERIFY_FAILED: self-signed certificate` (N194).
 
-Put a PEM bundle at:
+The login card handles this: on that failure it shows the certificate's
+subject, names, validity and SHA-256 fingerprint and writes the bundle only
+after **Trust this appliance** is pressed. The request echoes the fingerprint it
+showed and the client fetches once more to compare (D115).
+
+An administrator who wants to pre-seed the trust, especially for an MDM
+install, puts a PEM bundle at:
 
 ```
 ~/Library/Application Support/Neuman/client/ca.pem

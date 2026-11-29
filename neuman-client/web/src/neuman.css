@@ -1461,6 +1461,14 @@
 
   /* One preference: a checkbox, its name, and what it actually does. The whole
      row is the label, so the explanation is part of the hit area. */
+  /* This Mac: the doctor facts, as a definition list. Values wrap rather than
+     forcing the dialog wide; a socket path and a fingerprint are both long. */
+  .mac-facts { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px;
+    margin: 12px 0; font-size: 12px; }
+  .mac-facts dt { color: var(--dim); }
+  .mac-facts dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono, monospace); }
+  #pane-this-mac button, #pane-this-mac a { align-self: flex-start; margin-top: 4px; }
+
   .pref { display: flex; align-items: flex-start; gap: 10px; padding: 2px;
     cursor: pointer; }
   .pref input { margin: 2px 0 0; flex: none; accent-color: var(--accent); }
@@ -1628,6 +1636,7 @@
   #link-banner .link-actions {
     display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   }
+  #link-banner .link-actions a { color: var(--accent); font-size: 12.5px; }
   #link-banner code {
     font-family: ui-monospace, monospace;
     font-size: 12px;
@@ -2291,6 +2300,14 @@
   #login { margin: auto; display: flex; flex-direction: column; gap: 10px; width: 300px; }
   #login h1 { font-size: 17px; margin: 0 0 4px; }
   #login .msg { color: var(--bad); font-size: 13px; min-height: 18px; }
+  /* The certificate card is part of the login card: it appears where the
+     password was refused, and cancel returns to the same fields. */
+  #trust { border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+  #trust p { margin: 0; font-size: 12px; line-height: 1.45; color: var(--dim); }
+  #trust #trust-facts { display: grid; grid-template-columns: auto 1fr; gap: 3px 8px; margin: 0; font-size: 11.5px; }
+  #trust dt { color: var(--dim); }
+  #trust dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono, monospace); color: var(--text); }
+  #trust #trust-note { color: var(--warn, var(--dim)); }
   .hidden { display: none !important; }
 
   /* -- branches -------------------------------------------------------------

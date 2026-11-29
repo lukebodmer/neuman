@@ -108,8 +108,12 @@ The package puts `Neuman.app` in `/Applications`, two LaunchAgents in
 `/Library/LaunchAgents` and `neuman-client`/`neuman-browser` in
 `/usr/local/bin`; the running client is never root. `deploy/macos/README.md`
 has the build, signing, TCC and real-Mac checklist, and `docs/platforms.md`
-states what the platform does and does not support. `neuman-client doctor` is
-the acceptance check on either host.
+states what the platform does and does not support. A self-signed appliance
+certificate is shown in the login card for the person to compare and trust, or
+an administrator can pre-seed `ca.pem`; an MDM can also set the appliance
+address with `defaults write dev.neuman.client server https://…` so the card
+asks only for the account. `neuman-client doctor` is the acceptance check on
+either host, and **Settings › This Mac** shows the same facts in the window.
 
 **The administration page is the client's.** A server with no client anywhere
 is administered with `neuman-admin` over the socket; everything this document

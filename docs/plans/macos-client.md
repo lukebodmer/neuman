@@ -158,11 +158,12 @@ Run this on a clean Mac account before packaging:
 - [x] Install `Neuman.app` in `/Applications`, the CLI shims in `/usr/local/bin`
   and the payload inside the bundle.
 - [x] Install the LaunchAgents and the UI URL/token layout.
-- [ ] Build a signed `.pkg`; sign the payload and the installer; notarise and
-  staple. `deploy/macos/build.sh` does this when the Developer ID and notary
-  profile are present; the account work is outstanding.
-- [ ] Test install, first login, logout/login, upgrade over an existing
-  install, and uninstall (the checklist in `deploy/macos/README.md`).
+- [x] Build a signed `.pkg`; sign the payload and the installer; notarise and
+  staple. The first artifact signed, notarised, stapled, and installed on an
+  Apple-silicon Mac.
+- [ ] Test logout/login, upgrade over an existing install, and uninstall; the
+  first install, first login, `browse` and a local model have been exercised
+  (the rest of the checklist in `deploy/macos/README.md`).
 - [x] `neuman-client doctor` is in the installed payload and reports TCC.
 - [x] No auto-update in v1; the manual upgrade path is documented.
 
@@ -235,21 +236,24 @@ the product promises. In order of how much it costs:
 
 ### What to build, in order
 
-1. **Certificate trust in the login card (P0).** This is both the worst friction
-   and a security surface: the flow must show the fingerprint and require a
-   deliberate click, never trust silently, and never weaken verification for a
-   certificate the person did not approve. The `SSL_CERT_FILE` plumbing and the
-   `ca.pem` location already exist (`N194`); the work is the unverified fetch,
-   the fingerprint display, and writing the bundle.
-2. **Publish the package (P0).** Copy the signed `.pkg` to `public/neuman/` and
-   deploy the page. This is release work, not code.
-3. **The no-Chrome path (P1).** Open the UI in the default browser when
-   Chromium is absent; make `browse`'s absence a sentence, not a dead window.
-4. **TCC in the window (P1).** Report the OS refusal where the person is
-   already looking, with the right pane one click away.
-5. **Address and update links (P2).** An install link or MDM value, and a
-   download URL on the version card.
-6. **In-window diagnostics (P2).** The `doctor` facts without a terminal.
+1. [x] **Certificate trust in the login card (P0).** The card shows the
+   subject, names, validity and SHA-256 fingerprint, requires **Trust this
+   appliance**, re-fetches and compares the fingerprint, then writes `ca.pem`
+   and sets `SSL_CERT_FILE` (D115, N194).
+2. [ ] **Publish the package (P0).** The signed `.pkg` exists on the build Mac;
+   it still has to be copied to `public/neuman/` and the page deployed. This is
+   release work, not code.
+3. [x] **The no-Chrome path (P1).** The browser agent opens the UI in the
+   default browser when Chromium is absent, and `browse` is left out of the
+   advertised tools until one is installed.
+4. [x] **TCC in the window (P1).** Settings › This Mac draws the same reading
+   as `doctor`, names a withheld folder, and opens the Full Disk Access pane
+   (D116).
+5. [x] **Address and update links (P2).** `defaults write dev.neuman.client
+   server …` pre-seeds the address for an MDM or administrator, and a version
+   refusal on macOS links to the download page instead of offering a command.
+6. [x] **In-window diagnostics (P2).** Settings › This Mac has the `doctor`
+   facts, a **Check again** button and the browser/profile/socket detail.
 
 What not to change: do not bundle Chromium (D108), do not trust a certificate
 without a person's click, and do not add an auto-updater (D75).

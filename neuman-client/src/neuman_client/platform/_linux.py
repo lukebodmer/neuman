@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
 from pathlib import Path
 
 _CHROMIUM_NAMES = (
@@ -175,6 +176,22 @@ def display_args() -> list[str]:
 
     display = adopt_display()
     return [f"--ozone-platform={display}"] if display else []
+
+
+def tcc_status() -> dict[str, str]:
+    return {}
+
+
+def open_url(url: str) -> bool:
+    opener = shutil.which("xdg-open") or shutil.which("gio")
+    if opener is None:
+        return False
+    command = [opener, url] if Path(opener).name == "xdg-open" else [opener, "open", url]
+    try:
+        subprocess.run(command, check=False, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return True
 
 
 def service_status_hint() -> str:
