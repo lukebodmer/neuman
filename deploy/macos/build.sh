@@ -34,7 +34,14 @@ VERSION=$(awk -F'"' '/^version = / { print $2; exit }' "$ROOT/neuman-client/pypr
 [ -n "$VERSION" ] || { echo "build.sh: cannot read the version from pyproject.toml" >&2; exit 2; }
 
 WORK=${WORK:-$(mktemp -d "${TMPDIR:-/tmp}/neuman-pkg.XXXXXX")}
+# `$TMPDIR` is under `/var`, which is a symlink to `/private/var` on macOS.
+# Resolve the work and output directories once so every path the payload
+# builder and pkgbuild see is spelled the same way.
+mkdir -p "$WORK"
+WORK=$(CDPATH= cd -- "$WORK" && pwd -P)
 OUT=${OUT:-$HERE}
+mkdir -p "$OUT"
+OUT=$(CDPATH= cd -- "$OUT" && pwd -P)
 STAGE="$WORK/pkgroot"
 APP="$STAGE/Applications/Neuman.app"
 RES="$APP/Contents/Resources"
@@ -178,7 +185,6 @@ pkgbuild --root "$STAGE" \
 
 sed "s/@VERSION@/$VERSION/g" "$HERE/Distribution.xml.in" >"$WORK/Distribution.xml"
 
-mkdir -p "$OUT"
 rm -f "$OUT/Neuman-$VERSION.pkg"
 if [ -n "${INSTALLER_ID:-}" ]; then
     productbuild --distribution "$WORK/Distribution.xml" \

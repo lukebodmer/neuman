@@ -163,9 +163,13 @@ def _install_python(out: Path, python: Path, layout: str) -> Path:
 
     # Lexical, not resolved: a bundled interpreter's `bin/python3` is usually a
     # symlink to a real file inside the same tree, and resolving it out of the
-    # payload would refuse the layout that exists to be relocatable.
+    # payload would refuse the layout that exists to be relocatable. The
+    # *directory* is resolved, because macOS's `/var` is a symlink to
+    # `/private/var` and a staging path under `$TMPDIR` arrives spelled both
+    # ways; resolving only the parent keeps the final symlink intact.
     root = out.resolve()
     candidate = python if python.is_absolute() else root / python
+    candidate = candidate.parent.resolve() / candidate.name
     try:
         relative = candidate.relative_to(root)
     except ValueError as error:
