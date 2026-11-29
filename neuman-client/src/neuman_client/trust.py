@@ -251,16 +251,25 @@ def write_ca_bundle(state_dir: Path, certificate: Certificate) -> Path:
 
     path = state_dir / CA_FILE
     text = bundle_with_roots(certificate.pem)
+    temporary = None
     try:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        # Write beside the target and replace it: a crash must not leave a
+        # half-written store where the next login reads it.
+        handle, temporary = tempfile.mkstemp(prefix=".ca-", dir=path.parent)
         with os.fdopen(handle, "w", encoding="utf-8") as stream:
             stream.write(text)
-            # `O_CREAT` mode only applies to a new file; an existing `ca.pem`
-            # must not keep a broader mode from an earlier write.
             os.fchmod(stream.fileno(), 0o600)
+        os.replace(temporary, path)
+        temporary = None
     except OSError as error:
         raise TrustError(f"cannot write {path}: {error}") from error
+    finally:
+        if temporary is not None:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
 
     os.environ["SSL_CERT_FILE"] = str(path)
     return path
