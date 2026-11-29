@@ -68,6 +68,10 @@ PYTHON=${NEUMAN_BUILD_PYTHON:-$(command -v python3 || true)}
 "$PYTHON" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)' ||
     die "$PYTHON is older than 3.12"
 
+# A reused WORK must not keep a binary or a service script from an older
+# layout; the payload builder clears its own generated directories, and these
+# two are this script's.
+rm -rf "$APP/Contents/MacOS" "$APP/Contents/Resources/services"
 mkdir -p "$RES" "$APP/Contents/MacOS" "$STAGE/Library/LaunchAgents" "$STAGE/usr/local/bin"
 
 # -- the bundled interpreter -------------------------------------------------
