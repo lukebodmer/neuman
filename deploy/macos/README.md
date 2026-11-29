@@ -75,15 +75,90 @@ enforces.
 A build with `CODESIGN_ID` unset is usable for local testing (right-click →
 Open, or `sudo installer -pkg ... -target /`) but is not distributable.
 
+## Releasing a new client
+
+The package version is the client's version in `neuman-client/pyproject.toml`;
+`build.sh` reads it and writes `Neuman-<version>.pkg`. Bump it for any client
+change once a package has been published. If the current version was never
+published, rebuilding the same version is fine; never publish two different
+packages under one name. The client version does not have to match the server's:
+what the two negotiate is `rpc_version`.
+
+1. **Build from the release commit.** The Mac needs the Xcode command line
+tools and a Python 3.12+ (the bundled runtime is downloaded and hash-checked by
+the script).
+
+```bash
+git pull --ff-only
+NEUMAN_BUILD_PYTHON=/opt/homebrew/bin/python3.12 \
+CODESIGN_ID='Developer ID Application: ...' \
+INSTALLER_ID='Developer ID Installer: ...' \
+NOTARY_PROFILE=neuman-notary \
+./deploy/macos/build.sh
+```
+
+`NOTARY_PROFILE` is what makes the script submit with `--wait` and staple the
+ticket. Without it the script signs but produces an unnotarised package; that
+is a local test build, not a release (D75). `NEUMAN_MACOS_SKIP_PKG=1` is also
+only for a local app-bundle check. The `write: Permission denied` lines
+`pkgbuild` prints while it copies the read-only Python runtime are expected
+noise; the package is still written.
+
+2. **Verify the exact artifact.** Do this after notarisation and stapling,
+because the checksum changes when the ticket is added.
+
+```bash
+pkg=deploy/macos/Neuman-$(awk -F'"' '/^version = / { print $2; exit }' neuman-client/pyproject.toml).pkg
+pkgutil --check-signature "$pkg"
+spctl -a -vvv -t install "$pkg"
+xcrun stapler validate "$pkg"
+shasum -a 256 "$pkg"
+```
+
+`pkgutil` must say `Notarization: trusted by the Apple notary service` and
+`spctl` must say `accepted` with `source=Notarized Developer ID`. If the script
+was run without `NOTARY_PROFILE`, notarise it now:
+
+```bash
+xcrun notarytool submit "$pkg" --keychain-profile neuman-notary --wait
+xcrun stapler staple "$pkg"
+xcrun stapler validate "$pkg"
+```
+
+3. **Install and exercise it.** Install this file over the previous client and
+run the checklist below. For a release that changes first-run behaviour, test
+from a clean Mac account or clear `ca.pem` and `session.json` deliberately so
+the login card path is actually exercised. Record the final checksum; it is
+what support compares with a download.
+
+4. **Publish the tested bytes.** Copy the package into the site's
+`public/neuman/`, set `macVersion` in `src/pages/download.astro` to the same
+version, and push the site repository. Every push to `main` is a deployment;
+verify the public URL and install the downloaded file once:
+
+```bash
+curl -sI "https://privateai.solutions/neuman/Neuman-<version>.pkg"
+```
+
+A 200 is the publication check; `pkgutil` and `spctl` on the downloaded file
+are the integrity check. If the URL still serves an old response, wait for the
+deploy or purge the cache.
+
+5. **Record what changed.** A new failure mode belongs in `docs/gotchas.md`
+(N-numbers); a changed design belongs in `docs/decisions.md` (D-numbers). A
+routine version bump does not need either, but the release notes and the
+site's install steps must not describe a package that is no longer published.
+
 ## First run
 
 1. Install the `.pkg`. The `postinstall` starts the two agents for the person at
    the console if they are not already running; otherwise they load at the next
    login.
-2. Chrome or Chromium must be installed in `/Applications` or `~/Applications`.
-   The package does not bundle a browser (D108): owning a browser's security
-   updates on the path a model-injected page runs is a worse deal than using
-   the person's own.
+2. Chrome or Chromium is needed for `browse`, from `/Applications` or
+   `~/Applications`. The package does not bundle a browser (D108): owning a
+   browser's security updates on the path a model-injected page runs is a worse
+   deal than using the person's own. Without one the window falls back to the
+   default browser; only `browse` is unavailable.
 3. The client serves the login card on `http://127.0.0.1:8642`, and
    `neuman-browser` opens it. The card asks for the appliance address, username
    and password. The address is stored only after a successful login, together

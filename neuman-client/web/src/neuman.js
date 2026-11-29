@@ -2429,7 +2429,7 @@ function showSettingsTab(name) {
 // Settings › This Mac: the same facts `doctor` prints, without asking a person
 // to open Terminal. The TCC reading is the point: a folder the role grants can
 // be withheld by macOS, and the refusal belongs where the person is looking
-// (D115).
+// (D116).
 async function loadThisMac() {
   const facts = $("mac-facts");
   const note = $("mac-note");
@@ -9572,7 +9572,7 @@ async function signIn() {
       password: $("password").value,
     };
     // A client installed from a `.pkg` is told its appliance here, once. The
-    // field is hidden as soon as the client has an address (D113).
+    // field is hidden as soon as the client has an address (D114).
     if (!$("server").classList.contains("hidden")) {
       credentials.server = $("server").value;
     }
@@ -10514,7 +10514,7 @@ async function loadLink() {
   }
   // The address field exists only while there is no address. Hiding it again
   // after the first successful sign-in is what keeps the login card a login
-  // card rather than a settings form (D113).
+  // card rather than a settings form (D114).
   const serverField = $("server");
   if (serverField) {
     const setup = Boolean(state && state.setup);

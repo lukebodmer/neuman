@@ -1898,11 +1898,12 @@ Final until explicitly reversed here, with a new entry.
   platform the current host seam pretends to support.
 
 - **D75 — The macOS client is a native arm64 package, not a Nix install.**
-  Apple silicon only, macOS 14 or later. The first artifact is a signed and
+  Apple silicon only, macOS 14 or later. The artifact is a signed and
   notarised `.pkg` with two per-user LaunchAgents (the executor and the browser
-  host) and a bundled Python runtime; it
-  does not require Nix, Python or a terminal on the customer's Mac. Chrome or
-  Chromium must already be installed. Nix remains the Linux/appliance build and
+  host) and a bundled Python runtime; it does not require Nix, Python or a
+  terminal on the customer's Mac. Chrome or Chromium is needed for `browse`;
+  without one the window falls back to the default browser and `browse` is left
+  out of the advertised tools (D108). Nix remains the Linux/appliance build and
   a reference build for CI. The client's state is under
   `~/Library/Application Support/Neuman`, and its browser bridge is a Unix
   socket under `$TMPDIR`, not `XDG_RUNTIME_DIR`. The server stays Linux.
@@ -1931,8 +1932,8 @@ Final until explicitly reversed here, with a new entry.
   renders in — D111's own rejection of a privileged helper. The running client
   still notices its build id changed and exits `75` at its next idle moment, so
   an upgrade never kills a job. The cost is that macOS releases are installed
-  by a person, not overnight, and the version banner says so instead of showing
-  an `apt` command that does not exist.
+  by a person, not overnight, and the version banner says so, links to the
+  download page, and never shows an `apt` command that does not exist.
 
 - **D76 — The presets are data the server ships, and it holds entries to them.**
   The providers and models Neuman supports are JSON under
@@ -3172,13 +3173,15 @@ Final until explicitly reversed here, with a new entry.
   release, every shape it speaks and the oldest client it accepts; `/versions`
   says the same without a session, for `doctor`.
 
-  **A refusal is a sentence with a command in it.** When the intersection is
+  **A refusal is a sentence with a fix in it.** When the intersection is
   empty the server sends an `error` frame with `code: version_mismatch` naming
   both releases and both shapes, then closes `4406` — a code the daemon treats as
   terminal. It is recorded on a `Link` the UI server hands to the page, so the
   person sees *"Neuman needs an update on this computer"*, the two versions, and
   `sudo apt update && sudo apt install --only-upgrade neuman-client` with a copy
-  button. The same module's wording is what `doctor` prints. Without this the
+  button. On macOS the same `Link` has no command and a download URL instead;
+  the page draws that link. The same module's wording is what `doctor` prints.
+  Without this the
   page is served by the client and works while the client's socket is refused,
   so the agent simply has no tools: the person reads that as permissions being
   taken away, which is the wrong diagnosis in the wrong place (D50, N184's
@@ -3220,12 +3223,13 @@ Final until explicitly reversed here, with a new entry.
   triggered from the window a model's output renders in — the worst place for a
   root path, and against D108's no-root-component rule.
 
-  **The sentence has no command on macOS.** `Link.command()` is empty there:
-  the fix is installing a new signed `.pkg`, not a shell command in a copy
-  button, and `doctor` says so in words. The page already draws no button when
-  the command is empty. That is a deliberate exception to "a sentence with a
-  command in it", not a gap: a command would have to run a privileged installer
-  from the window, which this decision rejects below.
+  **The sentence has no command on macOS.** `Link.command()` is empty there and
+  `Link.url()` names the download page: the fix is installing a new signed
+  `.pkg`, not a shell command in a copy button, and `doctor` says so in words.
+  The page draws a link, not a button that runs an installer. That is a
+  deliberate exception to "a sentence with a command in it", not a gap: a
+  command would have to run a privileged installer from the window, which this
+  decision rejects below.
 
   **The costs.** Two shapes live in the server for a release, with tests for
   both, though only when a shape genuinely breaks: additive fields need no bump

@@ -495,7 +495,7 @@ def _doctor(args: argparse.Namespace) -> int:
         # A note is not a check. The same function the Settings tab uses reads
         # each folder, so the terminal and the window cannot disagree; the
         # failure on the other side of TCC is a plain `Permission denied` that
-        # names no policy (D75, D115).
+        # names no policy (D75, D116).
         for name, state in tcc_status().items():
             if state == "denied":
                 tcc_denied = True

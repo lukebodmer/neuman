@@ -389,7 +389,7 @@ class UiServer:
                 await self._api_trust(request, writer)
                 return
             # The same facts `doctor` prints, for Settings > This Mac. Local
-            # because they are facts about this machine (D115).
+            # because they are facts about this machine (D116).
             if request.path == "/api/health":
                 await self._api_health(request, writer)
                 return
@@ -464,7 +464,7 @@ class UiServer:
         )
 
     async def _api_health(self, request: _Request, writer: asyncio.StreamWriter) -> None:
-        """What `doctor` would print, for the window (D115)."""
+        """What `doctor` would print, for the window (D116)."""
 
         if not self._authorised(request):
             writer.write(_not_this_client())

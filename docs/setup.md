@@ -107,9 +107,10 @@ password — there is no `login` command to run and no Python or Nix to install.
 The package puts `Neuman.app` in `/Applications`, two LaunchAgents in
 `/Library/LaunchAgents` and `neuman-client`/`neuman-browser` in
 `/usr/local/bin`; the running client is never root. `deploy/macos/README.md`
-has the build, signing, TCC and real-Mac checklist, and `docs/platforms.md`
-states what the platform does and does not support. A self-signed appliance
-certificate is shown in the login card for the person to compare and trust, or
+has the build, signing, release/publish workflow, TCC and real-Mac checklist,
+and `docs/platforms.md` states what the platform does and does not support. A
+self-signed appliance certificate is shown in the login card for the person to
+compare and trust, or
 an administrator can pre-seed `ca.pem`; an MDM can also set the appliance
 address with `defaults write dev.neuman.client server https://…` so the card
 asks only for the account. `neuman-client doctor` is the acceptance check on

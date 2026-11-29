@@ -108,8 +108,8 @@ client (D75). It runs on the Mac, not here: `pkgbuild`, `codesign` and
 `notarytool` are the platform's, and the bundled CPython is a macOS artifact.
 The result is a signed `Neuman.app` in `/Applications`, two LaunchAgents and
 the `neuman-client`/`neuman-browser` shims; the customer needs no Python, Nix
-or terminal. `macos/README.md` has the build, signing, first-run and test
-checklist.
+or terminal. `macos/README.md` has the build, signing, release/publish and
+test checklist.
 
 The client inside the bundle is the same package the deb carries — the same
 tools, manifests, UI and `session.json` format — and the server and contracts

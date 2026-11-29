@@ -220,8 +220,8 @@ exercising the code was a fake that agreed with it.
   fail, and what was done about it. Read before changing a boundary.
 
 **`docs/*.md` is published.** [privateai.solutions/docs] fetches every
-top-level file in `docs/` from the head of `main` at each build (`docs/plans/`
-is not published) and renders it as a page: the title from its H1, the card
+top-level file in `docs/` from the head of `main` at each build and renders it
+as a page: the title from its H1, the card
 blurb from its first paragraph. So they are public-facing writing, not just
 internal notes: a sentence that only makes sense next to the code will be read
 by someone who has never seen it, and the first paragraph has to stand on its

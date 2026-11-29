@@ -198,8 +198,9 @@ download page is the way to a newer file.
 
 - Apple silicon only. Minimum macOS 14 (Sonoma). Built and signed with
   `deploy/macos/build.sh`; the customer needs no Python, Nix or terminal. The
-  clean-Mac checklist in `deploy/macos/README.md` is the acceptance test, and
-  nothing in `nix flake check` substitutes for it.
+  release workflow — version, build, notarise, verify, publish — and the
+  clean-Mac checklist are in `deploy/macos/README.md`; nothing in
+  `nix flake check` substitutes for the latter.
 - State: `~/Library/Application Support/Neuman/client`. Logs:
   `~/Library/Logs/Neuman`.
 - Browser bridge: `$TMPDIR/neuman-browse.sock`, mode `0600` in the user's
@@ -208,7 +209,7 @@ download page is the way to a newer file.
 - Browser profile: `~/Library/Application Support/Neuman/browser`;
   `--profile copy` seeds from `~/Library/Application Support/Google/Chrome`
   or `.../Chromium`, whichever exists.
-- Chrome or Chromium must be installed in `/Applications` or
+- Chrome or Chromium is needed for `browse`, from `/Applications` or
   `~/Applications`. The package does not bundle a browser (D108). Without one,
   the window opens in the Mac's default browser and `browse` is left out of the
   tool advertisement; installing Chrome makes it available after the client
