@@ -209,6 +209,13 @@ def test_the_settings_dialog_is_opened_directly_by_the_account_chip():
         assert gone not in markup, f"{gone} is still in the markup"
         assert gone not in script, f"the client still wires {gone}"
 
+    # This Mac left the dialog — it is a host fact, not a setting — and its pane
+    # and the script that filled it went together: a `$("mac-check")` on a page
+    # without that button is a TypeError before anything else is wired.
+    for gone in ("pane-this-mac", "mac-facts", "mac-check", "mac-access"):
+        assert gone not in markup, f"{gone} is still in the markup"
+        assert gone not in script, f"the client still wires {gone}"
+
     # Sign out came with it, into the sidebar.
     assert 'id="logout"' in markup
 
@@ -4855,7 +4862,47 @@ def test_the_instruction_limit_agrees_across_every_place_that_names_it():
     assert len(numbers) == 1, f"instruction limits disagree: {sorted(numbers)}"
 
 
-def test_the_assistant_pane_rides_with_the_identity_and_saves_on_a_press():
+def test_the_settings_body_is_the_scrollport_for_every_section():
+    """A pane taller than the dialog scrolls; it is not clipped by the dialog.
+
+    The body is a flex child of a grid item, so its `overflow-y: auto` only
+    engages when both boxes above it may be shorter than their content. A grid
+    item's automatic minimum is the height of what it contains: without
+    `min-height: 0` on the second column that column grew to the tallest pane
+    and the dialog's own `overflow: hidden` cut off the end — the default model
+    selects and the end of the Permissions reading were simply not reachable.
+
+    One declaration fixes it and one declaration silently undoes it, which is
+    why it is pinned rather than left to look redundant. The offset is reset per
+    section for the same reason: the body is one scrollport for every pane, so
+    a section left scrolled would hand its position to the next one.
+    """
+
+    css = re.sub(r"/\*.*?\*/", "", (WEB / "neuman.css").read_text(), flags=re.S)
+    script = (WEB / "neuman.js").read_text()
+
+    column = re.search(r"#settings-main \{([^}]*)\}", css)
+    assert column, "the settings column is gone; this test would pass vacuously"
+    assert "min-height: 0" in column.group(1), (
+        "the column is back to its content's height, so the body cannot scroll "
+        "and every long pane is cut off at the dialog's edge"
+    )
+
+    body = re.search(r"#settings-body \{([^}]*)\}", css)
+    assert body, "the settings body is gone; this test would pass vacuously"
+    assert "overflow-y: auto" in body.group(1), "the body is not a scrollport"
+    assert "min-height: 0" in body.group(1), (
+        "a flex child's automatic minimum is its content's height"
+    )
+
+    tab = re.search(r"function showSettingsTab\(name\) \{(.*?)\n\}", script, re.S)
+    assert tab, "showSettingsTab is gone; this test would pass vacuously"
+    assert '$("settings-body").scrollTop = 0' in tab.group(1), (
+        "a section opens at the offset the last one was left at"
+    )
+
+
+def test_the_model_pane_rides_with_the_identity_and_saves_on_a_press():
     """Two identity paths, one pane, and a write the person asks for.
 
     The field rides on `/api/login` and `/api/me`; a client that read it from
@@ -4872,12 +4919,15 @@ def test_the_assistant_pane_rides_with_the_identity_and_saves_on_a_press():
     markup = (WEB / "index.html").read_text()
     script = (WEB / "neuman.js").read_text()
 
-    assert 'id="tab-assistant"' in markup
-    assert 'id="pane-assistant"' in markup
+    # The pane is called Model: it holds what the model is told and which one a
+    # new conversation starts with, and "Assistant" named only the first. The id
+    # follows the label, so the sidebar and the DOM cannot drift apart.
+    assert 'id="tab-model"' in markup
+    assert 'id="pane-model"' in markup
     assert 'id="pref-instructions"' in markup
 
     tabs = re.search(r"const SETTINGS_TABS = \[([^\]]*)\]", script)
-    assert tabs and '"assistant"' in tabs.group(1), "the Assistant tab is not selectable"
+    assert tabs and '"model"' in tabs.group(1), "the Model tab is not selectable"
 
     # The field is read in one place, from the payload every caller has.
     assert "payload.instructions" in script, (

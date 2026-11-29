@@ -3604,7 +3604,7 @@ will undo the blank it has just measured.
 
 ### N156 — A saved instruction cleared the box that had just stored it
 
-**The failure.** The Assistant pane's Save called `applyInstructions(await
+**The failure.** The Model pane's Save called `applyInstructions(await
 api("PATCH", "/api/me/instructions", …))`. That reply is `{instructions: "…"}`,
 and the function took a *string*: `typeof text === "string" ? text : ""`. The
 object became `""`, `applyInstructions` wrote it into the textarea, and a
@@ -4144,7 +4144,7 @@ select was per window rather than per conversation.
 **Fix:** the select has an explicit `(no model)` option with value `""`, and
 `loadPolicy` never selects a model on its own. The account has a default model
 and reasoning level (`accounts.default_model`, `default_reasoning`, set in
-Settings › Assistant), and a branch restores its own pair, falling back to that
+Settings › Model), and a branch restores its own pair, falling back to that
 default only when the branch has never chosen. A default whose model is no
 longer granted or registered leaves the composer on "no model" and says which
 name is missing, rather than substituting the first granted one;

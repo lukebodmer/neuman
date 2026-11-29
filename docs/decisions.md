@@ -3589,21 +3589,24 @@ Final until explicitly reversed here, with a new entry.
   card is one more place a technical value is shown, which is the price of not
   asking a client user to open Terminal.
 
-- **D116 — The window reports this Mac's own facts, because a terminal is not
-  part of the product.** `doctor` already knows the browser, profile, browse
+- **D116 — The window reported this Mac's own facts, because a terminal is not
+  part of the product.** `doctor` already knew the browser, profile, browse
   socket, session, appliance and TCC state, but a person with a signed `.pkg`
-  has no reason to own a shell. Settings › **This Mac** reads `GET /api/health`,
-  answered by the client, and draws the same facts with a **Check again**
-  button. The TCC reading uses the same function as `doctor`, so the window and
-  the terminal cannot disagree, and a withheld folder is named where the
-  person is already looking, with the Full Disk Access pane one click away.
-  The facts are host state, not policy: nothing here grants anything, and the
-  route is behind the same loopback token as every other local route.
+  has no reason to own a shell. Settings › **This Mac** read `GET /api/health`,
+  answered by the client, and drew the same facts with a **Check again**
+  button. The TCC reading used the same function as `doctor`, so the window and
+  the terminal could not disagree, and a withheld folder was named where the
+  person was already looking, with the Full Disk Access pane one click away.
+  The facts were host state, not policy: nothing there granted anything, and the
+  route sat behind the same loopback token as every other local route.
 
-  **The costs:** the window can prompt macOS for a folder the role grants (the
-  check is a read), and it shows paths an operator would otherwise see only in
-  a support call. Both are the point: a silent `Permission denied` from a tool
-  is the failure this replaces.
+  **The costs:** the window could prompt macOS for a folder the role grants (the
+  check is a read), and it showed paths an operator would otherwise see only in
+  a support call. Both were the point: a silent `Permission denied` from a tool
+  was the failure this replaced.
+
+  **Removed by D121.** The section and its route are gone, and the cost this
+  entry accepted — a refusal reachable only from a terminal — is paid again.
 
 - **D117 — The signed macOS package is a GitHub Release asset, not a Workers
   static asset.** Cloudflare Workers Assets caps an individual file at 25 MiB;
@@ -3781,6 +3784,27 @@ Final until explicitly reversed here, with a new entry.
   preference would give those paths a setting they never asked for. **Rejected:
   storing the default as a complete list of every granted tool.** It would
   silently withhold a tool installed tomorrow, the failure D50 already refuses.
+
+- **D121 — Settings is for what an account chooses and what it may reach, so
+  this Mac's facts left it.** Settings › **This Mac** was a support report in a
+  dialog about the account: `doctor`'s browser, profile, browse socket, session,
+  appliance and TCC reading, served by a client-local `GET /api/health`, in the
+  one section that described the computer rather than the person using it. The
+  section is gone, and so is the route behind it.
+
+  **This reverses D116**, which put those facts in the window because a person
+  with a signed `.pkg` has no reason to own a shell. The cost it accepted comes
+  back with the section: a macOS TCC refusal — a folder the role grants that the
+  OS withholds — is named only by `neuman-client doctor` again, so that support
+  call starts by opening a terminal. What survives is the half the transcript
+  carries: the tool result says the OS refused rather than policy, so the
+  diagnosis is still visible in the window even though its cause is no longer
+  shown there.
+
+  **Rejected: keeping the route with the section gone.** Nothing else calls
+  `/api/health`, and an endpoint with no reader is dead code with a URL — the
+  next person has to prove it is unused before removing it, and until then it is
+  a surface nobody promised.
 
 ## Platform ground truth
 

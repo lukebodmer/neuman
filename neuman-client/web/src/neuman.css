@@ -1393,7 +1393,7 @@
 
   /* Settings: a centered modal over a scrim.
      It was a 360px card pinned under the account chip, which was right while it
-     held one read-only policy list. Four sections need two axes — a column of
+     held one read-only policy list. Several sections need two axes — a column of
      tabs and a body wide enough for a reading — and a 640px dialog anchored to a
      corner control would hang off the edge of a narrow window. Centered instead,
      which is also what "the thing you are looking at" looks like.
@@ -1420,7 +1420,7 @@
     overflow: hidden;
   }
 
-  /* The sidebar: who you are, the four sections, and the way out. A column
+  /* The sidebar: who you are, the sections, and the way out. A column
      rather than a row of tabs across the top — the names read faster stacked,
      and stacking leaves room for the name above and Sign out below, so this one
      strip is the whole account surface. */
@@ -1454,7 +1454,13 @@
   #logout:hover, #logout:focus-visible { background: var(--hover); color: var(--bad);
     outline: none; }
 
-  #settings-main { display: flex; flex-direction: column; min-width: 0; }
+  #settings-main { display: flex; flex-direction: column; min-width: 0;
+    /* A grid item's automatic minimum is its content's height, so without this
+       the column grows past the dialog and `#settings-body` never scrolls —
+       the body has all the height it asks for and the dialog's own
+       `overflow: hidden` clips the last of every long pane. Zero here is what
+       hands the overflow to the body's scrollport. */
+    min-height: 0; }
   #settings-head { display: flex; align-items: center; gap: 10px;
     padding: 12px 14px; border-bottom: 1px solid var(--line); }
   #settings-head h2 { margin: 0; font-size: 13px; font-weight: 600;
@@ -1472,14 +1478,6 @@
 
   /* One preference: a checkbox, its name, and what it actually does. The whole
      row is the label, so the explanation is part of the hit area. */
-  /* This Mac: the doctor facts, as a definition list. Values wrap rather than
-     forcing the dialog wide; a socket path and a fingerprint are both long. */
-  .mac-facts { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px;
-    margin: 12px 0; font-size: 12px; }
-  .mac-facts dt { color: var(--dim); }
-  .mac-facts dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono, monospace); }
-  #pane-this-mac button, #pane-this-mac a { align-self: flex-start; margin-top: 4px; }
-
   .pref { display: flex; align-items: flex-start; gap: 10px; padding: 2px;
     cursor: pointer; }
   .pref input { margin: 2px 0 0; flex: none; accent-color: var(--accent); }

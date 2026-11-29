@@ -255,9 +255,9 @@ download page is the way to a newer file.
   attributes a prompt to it rather than to the bundle, that file is the one to
   grant. A `$HOME/Documents` grant can be legal in Neuman and still refused by
   macOS until that consent exists: the client reports the OS's `Permission
-  denied`, not a policy refusal, and **Settings › This Mac** lists each folder
-  it can and cannot read, with the Full Disk Access pane one click away (D116).
-  `doctor` prints the same facts for a terminal. macOS 15 and later may also
+  denied`, not a policy refusal, and `neuman-client doctor` lists each folder it
+  can and cannot read (D116, D121).
+  macOS 15 and later may also
   ask for local network access the first time the client reaches a LAN
   appliance; that prompt is the OS's too, and the bundle carries its purpose
   string.

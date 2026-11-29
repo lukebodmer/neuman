@@ -2330,7 +2330,7 @@ function applyDefaults(payload) {
   applyCurrentChoices();
 }
 
-// The two selects in Settings › Assistant. Only a registered model is offered:
+// The two selects in Settings › Model. Only a registered model is offered:
 // a granted name with no catalog entry cannot run, and a default that cannot
 // run is how a conversation starts in a state the composer has to correct.
 // The reasoning list is the chosen model's own declaration, not a global list.
@@ -2443,11 +2443,10 @@ const SETTINGS_TABS = [
   "interface",
   "account",
   "sessions",
-  "assistant",
+  "model",
   "tools",
   "permissions",
   "usage",
-  "this-mac",
 ];
 
 function showSettingsTab(name) {
@@ -2458,91 +2457,18 @@ function showSettingsTab(name) {
   }
   // The heading names the pane, so the dialog says where you are without the
   // sidebar having to be read again.
-  $("settings-title").textContent =
-    name === "this-mac" ? "This Mac" : name[0].toUpperCase() + name.slice(1);
+  $("settings-title").textContent = name[0].toUpperCase() + name.slice(1);
+  // Every section opens at its top. The body is one scrollport for all of them,
+  // so without this a section left scrolled hands its offset to the next one and
+  // the reader lands in the middle of a pane they have not read.
+  $("settings-body").scrollTop = 0;
   // Only these need a fetch, and only when they are actually looked at.
   if (name === "usage") renderUsage();
-  if (name === "this-mac") loadThisMac();
   // The chooser reads the catalog and the account's default, both of which can
   // have changed since the dialog was last open. It is cheap: no request, just
   // a repaint of what is already in hand.
   if (name === "tools") paintDefaultTools();
 }
-
-// Settings › This Mac: the same facts `doctor` prints, without asking a person
-// to open Terminal. The TCC reading is the point: a folder the role grants can
-// be withheld by macOS, and the refusal belongs where the person is looking
-// (D116).
-async function loadThisMac() {
-  const facts = $("mac-facts");
-  const note = $("mac-note");
-  const access = $("mac-access");
-  const chrome = $("mac-chrome");
-  facts.replaceChildren();
-  note.textContent = "Checking…";
-  access.classList.add("hidden");
-  chrome.classList.add("hidden");
-
-  const row = (label, value) => {
-    const dt = el("dt", null, label);
-    const dd = el("dd", null, value);
-    facts.append(dt, dd);
-  };
-
-  try {
-    const data = await api("GET", "/api/health");
-    row("Computer", data.machine || "(unnamed)");
-    row("Appliance", data.server || "not configured");
-    row("Session", data.session ? "signed in" : "not signed in");
-    row("Browser", data.browser || "not found");
-    row("Profile", data.profile || "(none)");
-    row(
-      "Browse socket",
-      data.socket
-        ? `${data.socket} (${data.socket_length} of ${data.socket_limit} bytes)`
-        : "none",
-    );
-
-    const tcc = data.tcc || {};
-    const denied = Object.entries(tcc)
-      .filter(([, state]) => state === "denied")
-      .map(([name]) => name);
-    const broken = Object.entries(tcc)
-      .filter(([, state]) => state === "error")
-      .map(([name]) => name);
-    if (denied.length) {
-      row("macOS access", `${denied.join(", ")}: withheld`);
-      note.textContent =
-        "macOS is withholding " + denied.join(", ") + ". Grant Full Disk Access to " +
-        "Neuman, then check again.";
-      access.classList.remove("hidden");
-    } else if (broken.length) {
-      row("macOS access", `${broken.join(", ")}: unreadable`);
-      note.textContent = "macOS would not let this process read " + broken.join(", ") + ".";
-    } else if (data.platform === "darwin") {
-      row("macOS access", "Desktop, Documents and Downloads are readable");
-      note.textContent = "";
-    } else {
-      note.textContent = "This host does not use per-folder consent.";
-    }
-
-    if (!data.browser) {
-      chrome.classList.remove("hidden");
-      note.textContent =
-        (note.textContent ? note.textContent + " " : "") +
-        "Chrome or Chromium is needed for the browse tool; the window itself works in any browser.";
-    }
-  } catch (error) {
-    note.textContent = error.message;
-  }
-}
-
-$("mac-check").onclick = loadThisMac;
-$("mac-access").onclick = () => {
-  // The pane macOS 14 opens for Full Disk Access. If the browser refuses the
-  // scheme, the sentence above still says where to go.
-  window.location.href = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles";
-};
 
 function openSettings() {
   paintInterfacePrefs();

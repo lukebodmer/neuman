@@ -342,26 +342,6 @@ def _certificate() -> trust.Certificate:
     )
 
 
-async def test_the_health_route_reports_the_same_facts_as_doctor(ui, monkeypatch):
-    server, _session = ui
-    monkeypatch.setattr(
-        "neuman_client.ui.find_chromium",
-        lambda: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    )
-    monkeypatch.setattr("neuman_client.ui.tcc_status", lambda: {"Documents": "denied"})
-
-    status, body = await asyncio.to_thread(
-        _get, server, "/api/health", cookie=f"neuman_client={TOKEN}"
-    )
-
-    assert status == 200
-    payload = json.loads(body)
-    assert payload["browser"].endswith("Google Chrome")
-    assert payload["tcc"] == {"Documents": "denied"}
-    assert payload["machine"] == ""
-    assert "socket_limit" in payload
-
-
 async def test_the_trust_route_shows_the_certificate_before_consent(ui, monkeypatch):
     server, _session = ui
     monkeypatch.setattr(trust, "fetch_certificate", lambda _server: _certificate())

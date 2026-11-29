@@ -312,8 +312,8 @@
             aria-selected="false">Account</button>
     <button role="tab" id="tab-sessions" aria-controls="pane-sessions"
             aria-selected="false">Sessions</button>
-    <button role="tab" id="tab-assistant" aria-controls="pane-assistant"
-            aria-selected="false">Assistant</button>
+    <button role="tab" id="tab-model" aria-controls="pane-model"
+            aria-selected="false">Model</button>
     <!-- The one tool control outside the composer's chip. It is the account's
          *default* for new conversations, not a second place to choose this
          conversation's tools — that remains the chip (D50, D120). -->
@@ -323,8 +323,6 @@
             aria-selected="false">Permissions</button>
     <button role="tab" id="tab-usage" aria-controls="pane-usage"
             aria-selected="false">Usage</button>
-    <button role="tab" id="tab-this-mac" aria-controls="pane-this-mac"
-            aria-selected="false">This Mac</button>
 
     <!-- Pinned to the bottom of the sidebar, away from the tabs, because it is
          not a section you visit — it is the way out of the appliance. -->
@@ -459,17 +457,21 @@
         </div>
       </section>
 
-      <!-- Assistant: the person's own standing instructions, the middle tier
-           between the operator's text in the administration page and the
-           working directory's `AGENTS.md` (D65). Account-scoped rather than per
-           session, because a style preference is not something to retype in
-           every conversation.
+      <!-- Model: the account's standing choices about the model itself — what
+           it is told, and which one a new conversation starts with. The first
+           is the person's own instructions, the middle tier between the
+           operator's text in the administration page and the working
+           directory's `AGENTS.md` (D65); the second is the default this account
+           begins from. Both are the account's rather than this conversation's,
+           because a style preference is not retyped per session and the
+           per-turn choice is the composer's status line.
 
-           Additive: it cannot replace the generated prompt, so it cannot drop
-           the identity or the untrusted-output rule, and it grants nothing —
-           reach is policy. That is the one part of Open WebUI's per-account
-           system prompt this deliberately does not copy. -->
-      <section id="pane-assistant" role="tabpanel" aria-labelledby="tab-assistant"
+           The instructions are additive: they cannot replace the generated
+           prompt, so they cannot drop the identity or the untrusted-output
+           rule, and they grant nothing — reach is policy. That is the one part
+           of Open WebUI's per-account system prompt this deliberately does not
+           copy. -->
+      <section id="pane-model" role="tabpanel" aria-labelledby="tab-model"
                class="hidden">
         <div class="pref pref-block">
           <span>
@@ -540,26 +542,6 @@
       <!-- Usage: today, against today's cap. -->
       <section id="pane-usage" role="tabpanel" aria-labelledby="tab-usage"
                class="hidden"></section>
-
-      <!-- This Mac: the facts `doctor` prints, for the window. A host fact,
-           not a policy reading, and the place TCC's refusal can be named
-           without asking someone to open Terminal (D116). -->
-      <section id="pane-this-mac" role="tabpanel" aria-labelledby="tab-this-mac"
-               class="hidden">
-        <div class="pref pref-block">
-          <span>
-            <span class="pref-name">This computer</span>
-            <span class="pref-what">What the client and this Mac can see. The
-              same facts as <code class="mono">neuman-client doctor</code>.</span>
-          </span>
-          <button id="mac-check" type="button">Check again</button>
-        </div>
-        <dl id="mac-facts" class="mac-facts"></dl>
-        <p id="mac-note" class="hint" role="status"></p>
-        <button id="mac-access" type="button" class="hidden">Open Full Disk Access settings</button>
-        <a id="mac-chrome" class="hidden" href="https://www.google.com/chrome/"
-           target="_blank" rel="noopener noreferrer">Install Google Chrome</a>
-      </section>
     </div>
   </div>
 </aside>

@@ -32,10 +32,8 @@ import base64
 import hashlib
 import json
 import logging
-import os
 import secrets
 import ssl
-import sys
 from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -44,12 +42,6 @@ from . import trust
 from .drops import MAX_DROP_BYTES, DropStore
 from .jobs import Job, JobRegistry
 from .link import Link
-from .platform import (
-    browse_socket,
-    browser_profile_dir,
-    find_chromium,
-    tcc_status,
-)
 from .session import COOKIE as SESSION_COOKIE
 from .session import Session, normalize_server, secure_scheme, unreachable
 
@@ -388,11 +380,6 @@ class UiServer:
             if request.path == "/api/trust":
                 await self._api_trust(request, writer)
                 return
-            # The same facts `doctor` prints, for Settings > This Mac. Local
-            # because they are facts about this machine (D116).
-            if request.path == "/api/health":
-                await self._api_health(request, writer)
-                return
             if request.path.startswith("/api/"):
                 await self._proxy_api(request, writer)
                 return
@@ -460,44 +447,6 @@ class UiServer:
                 "OK",
                 content_type=_CONTENT_TYPES.get(path.suffix, "application/octet-stream"),
                 body=path.read_bytes(),
-            )
-        )
-
-    async def _api_health(self, request: _Request, writer: asyncio.StreamWriter) -> None:
-        """What `doctor` would print, for the window (D116)."""
-
-        if not self._authorised(request):
-            writer.write(_not_this_client())
-            return
-        if request.method != "GET":
-            writer.write(_response(405, "Method Not Allowed"))
-            return
-
-        browser = find_chromium()
-        socket = browse_socket()
-        length = len(os.fsencode(str(socket))) if socket else 0
-        limit = 104 if sys.platform == "darwin" else 108
-        # The TCC read may prompt macOS; it must not hold the UI's event loop.
-        tcc = await asyncio.to_thread(tcc_status)
-        payload = {
-            "platform": sys.platform,
-            "machine": self._machine,
-            "server": self._server,
-            "session": bool(self._session.cookie()),
-            "browser": browser,
-            "profile": str(browser_profile_dir(browser)),
-            "socket": str(socket) if socket else None,
-            "socket_length": length,
-            "socket_limit": limit,
-            "tcc": tcc,
-        }
-        writer.write(
-            _response(
-                200,
-                "OK",
-                content_type="application/json",
-                body=json.dumps(payload).encode("utf-8"),
-                headers={"Cache-Control": "no-store"},
             )
         )
 

@@ -204,14 +204,13 @@ the bundle, grant that file Full Disk Access as well. That is the one part of
 this package a real Mac has to settle, and why the checklist below has a
 Documents test.
 
-Settings › **This Mac** lists those three folders with a **Check again** button
-and opens the Full Disk Access pane when one is withheld; `doctor` prints the
-same facts. That is a real limit, not a policy refusal: the tool's own error is
+`neuman-client doctor` lists those three folders and says whether each one is
+readable. That is a real limit, not a policy refusal: the tool's own error is
 the OS's `Permission denied`, and a role that grants `$HOME/Documents` is legal
-in Neuman while macOS still refuses it until consent exists (D116). The bundle
-carries the purpose strings for those folders and for local network access, so
-the first connection to a LAN appliance on macOS 15+ gets a named prompt rather
-than a silent refusal.
+in Neuman while macOS still refuses it until consent exists (D116, D121). The
+bundle carries the purpose strings for those folders and for local network
+access, so the first connection to a LAN appliance on macOS 15+ gets a named
+prompt rather than a silent refusal.
 
 ## A self-signed appliance certificate
 

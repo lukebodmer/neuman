@@ -497,9 +497,9 @@ written.
 
 ## Settings, a centred modal
 
-Five sections — **Interface**, **Sessions**, **Assistant**, **Permissions**,
-**Usage** — chosen from a column of tabs on the left, with the account's name
-above them and Sign out pinned below.
+Seven sections — **Interface**, **Account**, **Sessions**, **Model**, **Tools**,
+**Permissions**, **Usage** — chosen from a column of tabs on the left, with the
+account's name above them and Sign out pinned below.
 
 **It is not a corner card, and not a column.** It was both, in that order. A
 resizable full-height column was more furniture than a reading needed; a 360px
@@ -512,6 +512,19 @@ viewport so it shrinks instead of overflowing.
 
 It deliberately does **not** fill the window. This is opened mid-conversation,
 and the transcript staying visible around it is how you keep your place.
+
+**Bounded, so the body is the one scrollport.** The dialog is
+`min(460px, calc(100vh - 64px))` tall, and a pane longer than that has to scroll
+inside the body — the Model pane's two selects and the end of the Permissions
+reading were both cut off instead. The body's `overflow-y: auto` was there and
+never engaged:
+the column it sits in is a grid item, and a grid item's automatic minimum is the
+height of its content, so the column grew to the tallest pane and the dialog's
+own `overflow: hidden` cut the end off. `min-height: 0` on that column is the
+whole fix, and it is load-bearing rather than tidy — the same trap is one level
+down, which is why the body carries it too. Every section opens at its own top,
+because one scrollport serves all seven and a section left scrolled would hand
+its offset to the next one.
 
 **A scrim makes it modal rather than merely on top.** The generic click-away
 loop below infers dismissal from "the press was not inside any listed card"; a
@@ -561,16 +574,29 @@ one value the client acts on immediately rather than at the next sweep: the
 window is the whole feature, so its smallest value has to close a session as the
 reader leaves it.
 
-**Assistant** holds the account's own standing instructions for the model — the
-middle prompt tier between the operator's text in the administration page and a
-directory's `AGENTS.md` (D65). They are text, not a control, so they are
-written on an explicit **Save** rather than on every keystroke, and the button
-is disabled until the box differs from what is stored. The counter beside it and
-`maxlength` on the box are the same 2,000 the server refuses beyond; four
-places name that number and a test holds them together. The pane is additive:
-the text becomes one more section of the system prompt and cannot replace it,
-so it cannot drop the identity or the untrusted-output rule, and it grants
-nothing.
+**Model** holds the account's standing choices about the model itself: what it
+is told, and which model and reasoning level a new conversation starts with. It
+was called **Assistant**, which named the first of those and not the second —
+the default model is what most people open the pane for, and the instructions
+are the one place the account says how it wants the model to answer. Both halves
+are the account's rather than the conversation's: a style preference is not
+retyped per session, and the per-turn choice lives on the composer's status line.
+
+The instructions are the middle prompt tier between the operator's text in the
+administration page and a directory's `AGENTS.md` (D65). They are text, not a
+control, so they are written on an explicit **Save** rather than on every
+keystroke, and the button is disabled until the box differs from what is stored.
+The counter beside it and `maxlength` on the box are the same 2,000 the server
+refuses beyond; four places name that number and a test holds them together. The
+pane is additive: the text becomes one more section of the system prompt and
+cannot replace it, so it cannot drop the identity or the untrusted-output rule,
+and it grants nothing.
+
+The two selects are the default the next conversation begins from
+(`/api/me/defaults`). Only a registered model is offered, and a model's
+reasoning levels are its own declaration rather than a global list, because a
+granted name with no catalog entry cannot run and a default that cannot run is a
+conversation the composer has to correct.
 
 **Permissions** is a reading, never a control. Tools are deliberately absent:
 the composer's tool chip is where they are seen and chosen (D50), and the old

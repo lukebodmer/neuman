@@ -114,7 +114,9 @@ compare and trust, or
 an administrator can pre-seed `ca.pem`; an MDM can also set the appliance
 address with `defaults write dev.neuman.client server https://…` so the card
 asks only for the account. `neuman-client doctor` is the acceptance check on
-either host, and **Settings › This Mac** shows the same facts in the window.
+either host. It is the only place the window's own facts — the browser, the
+profile, the browse socket, the session and macOS's TCC reading — are printed
+(D116, D121).
 
 **The administration page is the client's.** A server with no client anywhere
 is administered with `neuman-admin` over the socket; everything this document

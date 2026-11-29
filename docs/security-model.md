@@ -201,7 +201,7 @@ confined by Neuman at all and is not meant to be: it *is* the human.
   *less* than the human: Desktop, Documents and Downloads are withheld until
   the user (or an MDM profile) consents, and the refusal is the OS's, not a
   policy verdict. That is a limit above the client, not a boundary Neuman
-  enforces, and `doctor` and Settings › This Mac report it as the OS's (D116).
+  enforces, and `neuman-client doctor` reports it as the OS's (D116, D121).
 - **Trusting a self-signed appliance is a person's decision.** The macOS
   Keychain and the bundled Python's OpenSSL store are different, so the client
   shows the appliance's certificate and SHA-256 fingerprint in the login card
