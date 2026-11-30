@@ -1157,14 +1157,9 @@
     left: 0;
     right: 0;
     margin-bottom: 8px;
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 9px;
-    box-shadow: 0 6px 24px rgb(var(--shadow) / 0.35);
     /* No padding of its own: the filter field and the crumb row carry theirs,
        so the strip of panels can run to the card's edges and be clipped by its
        radius. */
-    padding: 0;
     /* **A fixed height, not a maximum.** The card used to grow and shrink with
        whichever panel had the most rows in it, so a two-row folder followed by a
        preview of a ten-row one dragged the whole box — and the path you were
@@ -1192,19 +1187,20 @@
   /* Three panels, one per level, separated by the hairline the strip's own
      background draws through a 1px gap. Each panel scrolls its own rows: the
      heads and the crumb bar stay put, so the path you are choosing is always on
-     screen while the list under it moves. */
+     screen while the list under it moves. The whole strip is one inset card,
+     so the three columns read as one object rather than three bars. */
   .chooser-strip { flex: 1; min-height: 0; display: grid;
     grid-template-columns: 1fr 1fr 1fr; gap: 1px; background: var(--line);
-    border-top: 1px solid var(--line); }
+    border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
   .chooser-panel { min-width: 0; min-height: 0; display: flex; flex-direction: column;
     background: var(--panel); }
-  /* The sides recede by scale and opacity, not by blur or by rotation. A
-     `backdrop-filter` over a live transcript costs a re-blur on every frame of
-     the glide, and a `rotateY` foreshortens the column you are stepping back
-     into by about a tenth — which truncates the names at exactly the moment you
-     need to read them. */
-  .chooser-panel.left { opacity: .7; transform: scale(.94); transform-origin: right center; }
-  .chooser-panel.right { opacity: .7; transform: scale(.94); transform-origin: left center; }
+  /* The sides recede by opacity, not by blur or by a scale. A `backdrop-filter`
+     over a live transcript costs a re-blur on every frame of the glide, and the
+     scale that used to be here foreshortened the column you were stepping back
+     into by about a tenth — which truncated the names at exactly the moment you
+     needed to read them. */
+  .chooser-panel.left { opacity: .7; }
+  .chooser-panel.right { opacity: .7; }
   /* A side panel with nothing in it: the column stays, so the centre does not
      jump sideways, but it is the strip's own ground — what shows around a
      receded panel — rather than a panel. The head goes with it, and being
@@ -1216,7 +1212,7 @@
   .chooser-panel.right .chooser-head { cursor: pointer; }
   .chooser-panel.left .chooser-head:hover,
   .chooser-panel.right .chooser-head:hover { color: var(--text); }
-  .chooser-head { flex: none; padding: 5px 10px 4px; font-size: 10px;
+  .chooser-head { flex: none; padding: 6px 9px 5px; font-size: 10px; font-weight: 600;
     letter-spacing: .05em; text-transform: uppercase; color: var(--dim);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     border-bottom: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
@@ -1236,7 +1232,7 @@
      the menu's own ground. */
   .chooser-filter {
     flex: none;
-    margin: 8px 8px 7px;
+    margin: 0 0 7px;
     padding: 6px 10px;
     background: var(--bg);
     border: 1px solid var(--line);
@@ -1256,7 +1252,7 @@
      a control that moves with the text is hard to aim at. */
   #cwd-menu .path, #attach-menu .path { display: grid;
     grid-template-columns: 18px minmax(0, 1fr) max-content; align-items: center;
-    gap: 8px; padding: 5px 6px 5px 12px; font-family: ui-monospace, monospace;
+    gap: 8px; padding: 5px 8px; border-radius: 6px; font-family: ui-monospace, monospace;
     font-size: 12.5px; }
   #cwd-menu .path.pickable, #attach-menu .path.pickable { cursor: pointer; }
   #cwd-menu .path:hover, #attach-menu .path:hover { background: var(--hover); }
@@ -1265,15 +1261,18 @@
      behind as it looks, so it has to be quiet. */
   #cwd-menu .path.selected, #attach-menu .path.selected { background: var(--track); }
   #cwd-menu .path.current, #attach-menu .path.current { color: var(--accent); }
-  #cwd-menu .path-icon, #attach-menu .path-icon { text-align: center;
-    font-size: 14px; opacity: 0.7; }
+  #cwd-menu .path-icon, #attach-menu .path-icon { display: flex; align-items: center;
+    justify-content: center; opacity: 0.7; }
+  #cwd-menu .path-icon svg, #attach-menu .path-icon svg { width: 15px; height: 15px; }
   #cwd-menu .path-name, #attach-menu .path-name { overflow: hidden;
     text-overflow: ellipsis; white-space: nowrap; }
   /* The check says "this is the one in effect"; the chip says "take this". One
      right-hand column so the two never compete for the same pixels. */
   #cwd-menu .path-actions, #attach-menu .path-actions { display: flex;
     align-items: center; gap: 6px; align-self: stretch; }
-  #cwd-menu .path-check, #attach-menu .path-check { color: var(--accent); }
+  #cwd-menu .path-check, #attach-menu .path-check { color: var(--accent);
+    display: flex; align-items: center; }
+  #cwd-menu .path-check svg, #attach-menu .path-check svg { width: 14px; height: 14px; }
   #cwd-menu .path-pick, #attach-menu .path-pick { border: 1px solid var(--line);
     background: transparent; color: var(--dim); border-radius: 4px; font: inherit;
     font-size: 10px; letter-spacing: .04em; text-transform: uppercase;
@@ -1296,7 +1295,7 @@
   #cwd-menu .path-pick:hover, #attach-menu .path-pick:hover {
     color: var(--accent); border-color: var(--accent); }
   #cwd-menu .crumbs, #attach-menu .crumbs { display: flex; align-items: center;
-    gap: 2px; padding: 0 8px 6px; margin-bottom: 0; font-size: 12px;
+    gap: 2px; padding: 0 2px 7px; margin-bottom: 0; font-size: 12px;
     color: var(--dim); }
   /* Three ways back — the history pair and the step out — drawn as buttons so
      they are aimed at rather than guessed at. They sit where the eye looks for
@@ -1322,13 +1321,13 @@
   #cwd-menu .crumb-use, #attach-menu .crumb-use {
     border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line));
     background: color-mix(in srgb, var(--accent) 10%, transparent);
-    color: var(--text); border-radius: 5px; font: inherit; font-size: 11px;
+    color: var(--text); border-radius: 6px; font: inherit; font-size: 11px;
     padding: 3px 9px; cursor: pointer; white-space: nowrap; max-width: 26ch;
     overflow: hidden; text-overflow: ellipsis; }
   #cwd-menu .crumb-use:hover, #attach-menu .crumb-use:hover {
     border-color: var(--accent);
     background: color-mix(in srgb, var(--accent) 18%, transparent); }
-  #cwd-menu .none, #attach-menu .none { padding: 6px 10px 6px 14px;
+  #cwd-menu .none, #attach-menu .none { padding: 6px 8px;
     color: var(--dim); font-size: 12px; }
 
   /* The model chip. Just the name and its level — the memory bar and the GB
@@ -1348,49 +1347,40 @@
   #models { position: absolute; bottom: 100%; right: 0; margin-bottom: 8px;
     width: min(560px, calc(100vw - 32px));
     max-height: min(72vh, 760px, var(--headroom-cap));
-    overflow-y: auto; z-index: 20; background: var(--panel);
-    border: 1px solid var(--line); border-radius: 10px;
-    box-shadow: 0 12px 40px rgb(var(--shadow) / 0.45); font-size: 13px; }
-  /* Sticky, so the capacity figure stays in view while a long inventory scrolls
-     under it — "will this fit" is asked about the rows below. */
-  #models .panel-head { position: sticky; top: 0; z-index: 1; display: flex;
-    align-items: center; gap: 10px; padding: 10px 14px;
-    background: var(--panel); border-bottom: 1px solid var(--line);
-    border-radius: 10px 10px 0 0; }
-  #models h2 { font-size: 13px; margin: 0; color: var(--accent); font-weight: 600; }
-  #models .panel-gpu { display: flex; align-items: center; gap: 8px; margin-left: auto;
-    color: var(--dim); font-size: 12px; }
+    overflow-y: auto; z-index: 20; }
   #models .panel-gpu .dev { max-width: 24ch; overflow: hidden; text-overflow: ellipsis;
     white-space: nowrap; }
-  #models .panel-gpu .bar { display: inline-block; width: 56px; height: 6px;
+  #models .panel-gpu .bar { display: inline-block; width: 42px; height: 5px;
     border-radius: 3px; background: var(--track); overflow: hidden; }
   #models .panel-gpu .fill { display: block; height: 100%; width: 0;
     background: var(--accent); transition: width 0.4s ease; }
   #models .panel-gpu .fill.full { background: var(--bad); }
   #models .panel-gpu .gb { font-family: ui-monospace, monospace; }
-  #models .panel-body { padding: 8px 14px 14px; }
-  #models .none { color: var(--dim); padding: 3px 0; }
-  #models .also { color: var(--dim); font-size: 12px; font-style: italic; padding: 6px 0 0; }
-  /* Name flexes; badge, detail and actions sit at the right edge in the same
-     place on every row, so rows compare down the list. */
-  #models .model { display: grid;
-    grid-template-columns: 10px minmax(0, 1fr) max-content max-content max-content;
-    align-items: center; gap: 8px; padding: 6px 0; }
-  #models .model + .model { border-top: 1px solid var(--line); }
-  #models .model-name { font-family: ui-monospace, monospace; overflow: hidden;
-    text-overflow: ellipsis; white-space: nowrap; }
-  #models .badge { font-size: 11px; padding: 0 6px; border-radius: 999px;
-    border: 1px solid var(--line); color: var(--dim); }
-  #models .badge.cloud { color: var(--warn); border-color: var(--edge-warn); }
-  #models .model-meta, #models .model-note { color: var(--dim); font-size: 12px; }
-  #models .model-actions { display: flex; align-items: center; gap: 6px; }
-  #models .model-actions button { padding: 2px 9px; font-size: 11px; }
-  #models .model-actions .in-use { color: var(--accent); }
+  #models .none { color: var(--dim); padding: 3px 8px; font-size: 12px; }
+  #models .also { margin: 8px 8px 1px; color: var(--dim); font-size: 11.5px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Two groups divided by a caption and a hairline, not by a box: where a model
+     runs is one fact about the inventory, and a second surface for it would give
+     the division more weight than the choice it qualifies. */
+  #models .model-group + .model-group { margin-top: 10px; }
+  /* The row is the pick target; `Unload` is its one exception. The pick button
+     owns the whole width up to that control, so the name is part of the press
+     rather than a label beside a button. */
+  #models .model { display: flex; align-items: center; gap: 8px; padding: 0; }
+  #models .model-pick { flex: 1; min-width: 0; display: grid;
+    grid-template-columns: 16px minmax(0, 1fr) max-content 14px;
+    align-items: center; gap: 8px; padding: 7px 8px; margin: 0;
+    border: 0; border-radius: 7px; background: none; color: var(--text);
+    font: inherit; text-align: left; cursor: pointer; }
+  #models .model-pick:hover:not(:disabled),
+  #models .model-pick:focus-visible { background: var(--hover); outline: none; }
+  #models .model-pick:focus-visible .model-name { color: var(--accent); }
+  #models .model-name { font-family: ui-monospace, monospace; }
   #models .dot { width: 8px; height: 8px; border-radius: 50%; }
-  /* The dot marks the *choice*; whether a local model is loaded is its button. */
+  /* The dot and accent name mark the *choice*; whether a local model is loaded is
+     its meta (resident GB versus a tilde estimate) and its `Unload` control. */
   #models .dot.picked { background: var(--accent); }
   #models .dot.idle { background: var(--inert); }
-  /* The selected model, marked so the choice is visible without reading the buttons. */
   #models .chat-model.chosen .model-name { color: var(--accent); }
   #gpu-model { font-family: ui-monospace, monospace; color: var(--text); }
 
@@ -1577,29 +1567,30 @@
     color: var(--text); }
   #pane-usage .of { color: var(--dim); font-size: 13px; }
 
-  /* The approval picker: three coloured chips, each carrying the mode's own
+  /* The approval picker: three coloured rows, each carrying the mode's own
      name. The name is not decoration — red/amber/green is exactly the palette a
      colour-blind reader cannot separate, and `never`/`safe`/`yolo` is what the
      audit chain, `neuman-admin` and the policy view all say. A select would
-     hide the two choices you are not on, which is the comparison being offered. */
-  #approval-choices { display: flex; gap: 6px; flex-wrap: wrap; }
-  #approval-choices button { display: flex; align-items: center; gap: 7px;
-    padding: 6px 11px; font-size: 12px; text-align: left; }
+     hide the two choices you are not on, which is the comparison being offered.
+
+     Stacked least to most permissive, the order the array already ranks the
+     ceiling against: a row leaves "low" and "high" at opposite ends of a line
+     whose direction nothing names, while a column makes the page's own down
+     direction the ramp. */
+  #approval-choices { display: flex; flex-direction: column; gap: 2px; }
+  #approval-choices .mode-name { font-family: ui-monospace, monospace; font-size: 12px; }
   /* The dot carries the colour; the label carries the name at full contrast — a
      red or amber *label* on this background reads far worse than white text
      beside a red dot, and this control is read at a glance. */
-  #approval-choices .dot { width: 9px; height: 9px; border-radius: 50%;
+  #approval-choices .dot { width: 8px; height: 8px; border-radius: 50%;
     flex: none; background: var(--dim); }
   #approval-choices .never .dot { background: var(--bad); }
   #approval-choices .safe  .dot { background: var(--warn); }
   #approval-choices .yolo  .dot { background: var(--ok); }
-  /* The current mode, marked by border rather than fill: a filled button reads
-     as "press me", which is wrong for the one you are already on. */
-  #approval-choices button[aria-pressed="true"] { border-color: var(--accent);
-    color: var(--text); }
   /* Above the ceiling. Drawn disabled rather than hidden, so the limit is
-     visible — a missing third option looks like a client that forgot it. */
-  #approval-choices button:disabled { opacity: 0.4; cursor: not-allowed; }
+     visible — a missing third option looks like a client that forgot it. The
+     row's own trail names the limit; there is no caption under the list. */
+  #approval-choices button:disabled { opacity: 0.45; cursor: default; }
   #approval-choices button:disabled .dot { background: var(--line); }
   #settings .hint { margin: 8px 0 0; color: var(--dim); font-size: 12px; }
   #settings .hint:empty { display: none; }
@@ -1964,13 +1955,8 @@
   #approval-menu {
     position: absolute; bottom: 100%; left: 0; margin-bottom: 8px;
     min-width: 260px; max-width: 360px;
-    max-height: var(--headroom-cap); overflow-y: auto;
-    background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
-    box-shadow: 0 6px 24px rgb(var(--shadow) / 0.35); padding: 10px 12px; z-index: 20;
+    max-height: var(--headroom-cap); overflow-y: auto; z-index: 20;
   }
-  #approval-menu .hint { margin: 8px 0 0; color: var(--dim); font-size: 12px;
-    font-family: ui-sans-serif, system-ui, sans-serif; }
-  #approval-menu .hint:empty { display: none; }
 
   /* The reasoning picker: the same upward popover as approval, above its own
      chip. `placeAbove` aligns its left edge to the reasoning chip; the shared
@@ -1979,21 +1965,18 @@
   #reasoning-menu {
     position: absolute; bottom: 100%; left: 0; margin-bottom: 8px;
     min-width: 180px;
-    max-height: var(--headroom-cap); overflow-y: auto;
-    background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
-    box-shadow: 0 6px 24px rgb(var(--shadow) / 0.35); padding: 10px 12px; z-index: 20;
+    max-height: var(--headroom-cap); overflow-y: auto; z-index: 20;
   }
-  /* One button per declared level, each carrying its own place on the meter.
-     The one in force is marked by border and colour rather than a fill, which
-     reads as "press me" — the same rule the approval picker follows. The bars
-     beside each name are what make the order visible: the list is otherwise
-     four or five bare words, and a menu is where the ramp should be legible.
-     Still no coloured dots — a level is a depth, not a coloured state. */
-  #reasoning-choices { display: flex; gap: 6px; flex-wrap: wrap; }
-  #reasoning-choices button { display: inline-flex; align-items: center; gap: 6px;
-    padding: 6px 11px; font-size: 12px; }
-  #reasoning-choices button[aria-pressed="true"] { border-color: var(--accent);
-    color: var(--accent); }
+  /* One row per declared level, each carrying its own place on the meter, in
+     the declared order — the contract says that is "the order the client offers
+     them", and the catalogs order it cheapest-first. Stacked rather than
+     wrapped: the bars are what make the order visible, and a column makes the
+     ramp fill down the page instead of leaving its direction to a left-to-right
+     reading no control states. The one in force is marked by border and colour
+     rather than a fill, which reads as "press me" — the same rule the approval
+     picker follows. Still no coloured dots — a level is a depth, not a coloured
+     state. */
+  #reasoning-choices { display: flex; flex-direction: column; gap: 2px; }
 
   /* The context panel: what the gauge is measuring. Right-anchored to the
      context chip by `placeAbove`, because a panel centred on a chip at the end
@@ -2001,35 +1984,33 @@
   #context-menu {
     position: absolute; bottom: 100%; right: 0; margin-bottom: 8px;
     width: min(320px, calc(100vw - 32px));
-    max-height: var(--headroom-cap); overflow-y: auto;
-    background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
-    box-shadow: 0 6px 24px rgb(var(--shadow) / 0.35); padding: 10px 12px; z-index: 20;
+    max-height: var(--headroom-cap); overflow-y: auto; z-index: 20;
   }
-  /* Two questions, one card: how much room the context has left, and what today
-     has cost. The rule between them is what keeps seven rows from reading as
-     one list. */
-  #context-menu .context-head { margin-top: 10px; padding-top: 10px;
-    border-top: 1px solid var(--line); }
+  /* The reading the chip summarises: a figure, the meter, and the two numbers
+     the meter is a fraction of. */
+  .context-reading { padding: 6px 8px 9px; }
+  .context-reading-top { display: flex; align-items: baseline; gap: 8px; }
+  .context-big { color: var(--text); font: 600 21px ui-monospace, monospace;
+    letter-spacing: -0.02em; }
+  .context-what { color: var(--dim); font-size: 11.5px; }
+  .context-meter { height: 5px; margin: 9px 0 6px; overflow: hidden;
+    border-radius: 3px; background: var(--track); }
+  .context-meter span { display: block; width: 0; height: 100%;
+    background: var(--accent); }
+  .context-reading-line { display: flex; justify-content: space-between;
+    color: var(--dim); font: 10.5px ui-monospace, monospace; }
   /* Label left, figure right, monospace so the decimal points line up down the
      column. The two-column shape `#trust` uses, for the same reason: these are
      facts about one thing, not prose. */
   .context-facts { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr);
-    gap: 3px 12px; margin: 6px 4px 0; font-size: 12px; }
+    gap: 4px 12px; margin: 3px 8px 7px; font-size: 12px; }
   .context-facts dt { color: var(--dim); }
   /* One line per row, and the backstop is an ellipsis rather than a wrap: a
      figure is read as a figure, and a value that splits across two lines stops
-     being one. The values that reach here are short by construction. */
+     being one. */
   .context-facts dd { margin: 0; text-align: right; color: var(--text);
     font-family: ui-monospace, monospace; white-space: nowrap;
     overflow: hidden; text-overflow: ellipsis; }
-  /* The day's figure is the point of the second section, so it is a figure
-     rather than a count badge: a `~$0.0142+` in a 9.5px pill reads as a tally
-     of something, and the two marks are what say how much to trust it. */
-  #context-today { margin-left: auto; color: var(--text);
-    font: 12px ui-monospace, monospace; }
-  #context-menu .hint { margin: 8px 4px 0; color: var(--dim); font-size: 12px;
-    font-family: ui-sans-serif, system-ui, sans-serif; }
-  #context-menu .hint:empty { display: none; }
 
   /* The tool chooser. Right-anchored to its chip by `placeAbove`, for the same
      reason as the context panel: the chip is at the far end of the status line.
@@ -2041,23 +2022,13 @@
     width: min(420px, calc(100vw - 32px));
     max-height: min(60vh, 520px, var(--headroom-cap));
     overflow-y: auto; z-index: 20;
-    background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
-    box-shadow: 0 6px 24px rgb(var(--shadow) / 0.35); padding: 10px 12px; font-size: 13px;
   }
-  #tools-menu .tools-head { display: flex; align-items: baseline; gap: 10px;
-    margin-bottom: 8px; }
-  #tools-menu .tools-head strong { font-size: 12px; color: var(--accent);
-    font-weight: 600; }
-  #tools-all { margin-left: auto; padding: 2px 9px; font-size: 11px; }
-  #tools-menu .hint { margin: 8px 0 0; color: var(--dim); font-size: 12px;
-    font-family: ui-sans-serif, system-ui, sans-serif; }
-  #tools-menu .hint:empty { display: none; }
 
   /* One row per tool: a checkbox, the name, and what it does. The whole row is
      the label so the description is part of the hit area — a 13px checkbox is a
      small target for a list someone works through. */
   .tool-row { display: flex; align-items: flex-start; gap: 9px;
-    padding: 5px 6px; border-radius: 6px; cursor: pointer; }
+    padding: 7px 8px; border-radius: 7px; cursor: pointer; }
   .tool-row:hover { background: var(--hover); }
   .tool-row input { margin: 2px 0 0; flex: none; accent-color: var(--accent); }
   .tool-row .tool-name { font-family: ui-monospace, monospace; font-size: 12px;
@@ -2099,11 +2070,14 @@
      per-tool ones. Both are needed: a package says "this is one capability",
      while `blender_view` without `blender` is the read-only/asking split D100
      gave the Blender package. */
-  .tool-section-head { margin: 4px 0 6px; color: var(--dim); font-size: 10.5px;
+  .tool-section-head { display: flex; align-items: center; gap: 8px;
+    margin: 4px 8px 6px; color: var(--dim); font-size: 10.5px;
     font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em;
     font-family: ui-sans-serif, system-ui, sans-serif; }
+  .tool-section-head::after { content: ""; flex: 1; height: 1px;
+    background: var(--line); }
   .tool-package-grid { display: grid; gap: 8px;
-    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
   .tool-package { min-width: 0; padding: 8px; border: 1px solid var(--line);
     border-radius: 8px; background: var(--surface-raised); }
   /* The whole package is on: the same accent border the Tools page gives an
@@ -2349,7 +2323,6 @@
      it, because 8% alone is nearly invisible. `color-mix` degrades to the flat
      `--panel` on a browser without it rather than breaking. */
   #sessions { --hue: var(--accent); }
-  #models { --hue: var(--violet); }
   #settings { --hue: var(--ok); }
   /* The choosers wear the accent, not amber. The amber said "a separate window"
      about the two surfaces that are the composer's own and are opened from the
@@ -2361,24 +2334,16 @@
      though it is parented to `body` rather than nested inside it. */
   .row-menu { --hue: var(--accent); }
 
-  #sessions, #models, #settings, #cwd-menu, #attach-menu, .row-menu,
+  #sessions, #settings, #cwd-menu, #attach-menu, .row-menu,
   #sessions-sort-menu {
     background: color-mix(in srgb, var(--panel) calc(100% - var(--wash)), var(--hue) var(--wash));
     border-color: color-mix(in srgb, var(--line) calc(100% - var(--edge)), var(--hue) var(--edge));
   }
-  /* The models header is sticky over a scrolling body, so it has to stay opaque
-     and take the same wash rather than the flat panel. */
-  #models .panel-head {
-    background: color-mix(in srgb, var(--panel) calc(100% - var(--wash)), var(--hue) var(--wash));
-    border-bottom-color: color-mix(in srgb, var(--line) calc(100% - var(--edge)), var(--hue) var(--edge));
-  }
   #settings-head, #sessions-head, #cwd-menu .crumbs, #attach-menu .crumbs {
     border-bottom-color: color-mix(in srgb, var(--line) calc(100% - var(--edge)), var(--hue) var(--edge));
   }
-  /* The caption wears the hue, so the identity is in the words too. The
-     settings heading rather than its whole head: the head also holds the close
-     button, and tinting that would make the ✕ read as part of the title. */
-  #models h2, #settings-title { color: var(--hue); }
+  /* The settings heading wears the hue, so the identity is in the words too. */
+  #settings-title { color: var(--hue); }
 
   /* The toggle wears its window's hue all the time, not only while that window
      is open: the mapping is the point, and a button that shows its colour only
@@ -2470,51 +2435,25 @@
   #machine-menu {
     position: absolute; bottom: 100%; left: 0; margin-bottom: 8px;
     min-width: 220px; max-width: 340px;
-    max-height: var(--headroom-cap); overflow-y: auto;
-    background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
-    box-shadow: 0 6px 24px rgb(var(--shadow) / 0.35); padding: 8px; z-index: 20;
+    max-height: var(--headroom-cap); overflow-y: auto; z-index: 20;
   }
-  #machine-menu .hint { margin: 8px 4px 2px; color: var(--dim); font-size: 12px;
+  #machine-menu .hint { margin: 4px 8px 8px; color: var(--dim); font-size: 11.5px;
     font-family: ui-sans-serif, system-ui, sans-serif; }
   #machine-choices { display: flex; flex-direction: column; gap: 2px; }
-  #machine-choices .machine-choice {
-    display: flex; align-items: center; gap: 8px; width: 100%;
-    padding: 7px 9px;
-    border: 1px solid transparent; border-radius: 6px;
-    background: none; color: var(--text); font: inherit; font-size: 13px;
-    text-align: left; cursor: pointer; overflow: hidden;
-  }
-  #machine-choices .machine-choice:hover,
-  #machine-choices .machine-choice:focus-visible {
-    background: var(--hover); color: var(--accent); outline: none;
-  }
-  #machine-choices .machine-choice.current { border-color: var(--accent); color: var(--accent); }
-  #machine-choices .machine-name { overflow: hidden; text-overflow: ellipsis;
-    white-space: nowrap; }
-  #machine-choices .machine-state {
-    margin-left: auto; color: var(--dim); font-size: 11px;
-    font-family: ui-monospace, monospace; white-space: nowrap;
-  }
   #machine-choices .machine-choice.offline .machine-name { opacity: 0.6; }
-  /* A machine offered only for a new conversation is disabled when it is not
-     connected (D118), but it must still read as a machine that exists. */
-  #machine-choices .machine-choice:disabled { opacity: 0.55; cursor: default; }
-  #machine-choices .machine-choice:disabled:hover {
-    background: none; color: var(--text);
-  }
 
   #branch-menu {
     position: absolute; bottom: 100%; left: 0; margin-bottom: 8px;
     min-width: 220px; max-width: 340px;
-    max-height: var(--headroom-cap); overflow-y: auto;
-    background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
-    box-shadow: 0 6px 24px rgb(var(--shadow) / 0.35); padding: 8px; z-index: 20;
+    max-height: var(--headroom-cap); overflow-y: auto; z-index: 20;
   }
+  #branch-menu .fork-tree { margin-top: 0; }
   #branch-choices { display: flex; flex-direction: column; gap: 2px; }
   /* The depth is on the row, and the rail for every ancestor is positioned
      from it, so one level's rail can cross another level's subtree on its way
      to a later sibling. */
   #branch-choices .fork-row {
+    padding-top: 8px; padding-bottom: 8px;
     padding-left: calc(9px + var(--depth, 0) * 23px);
   }
   #branch-choices .tree-rail {
@@ -2525,10 +2464,25 @@
     position: absolute; height: 1px;
     background: color-mix(in srgb, var(--line) 85%, transparent);
   }
+  /* A live state is a pill at the trailing edge, so it reads as a fact about
+     the branch rather than another word in its name. */
   #branch-choices .branch-state {
-    margin-left: auto; flex: none; color: var(--dim);
-    font: 11px ui-monospace, monospace; white-space: nowrap;
+    flex: none; padding: 1px 6px;
+    border: 1px solid var(--line); border-radius: 999px;
+    color: var(--dim); font: 9.5px ui-monospace, monospace; white-space: nowrap;
   }
+  #branch-choices .branch-state.running {
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 50%, var(--line));
+  }
+  #branch-choices .branch-state.finished {
+    color: var(--ok);
+    border-color: color-mix(in srgb, var(--ok) 40%, var(--line));
+  }
+  /* The shared row's hover is a lifted surface, not a change of ink. The fork
+     menu's rows keep their own hover; only the branch list opts out. */
+  #branch-choices .pop-row:hover:not(.current),
+  #branch-choices .pop-row:focus-visible:not(.current) { color: var(--text); }
 
   /* The branch count on an Active row, and the fork glyph at a fork point. Both
      are quiet: a branch is a way of reading a conversation, not a second
@@ -2750,4 +2704,143 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .edit-action { transition: none; }
+  }
+
+  /* ===========================================================================
+     THE POPOVER SYSTEM
+
+     Every surface a chip opens — approval, reasoning, machine, branch, context,
+     tools, models, and both choosers — is one object: a header band, a body,
+     and rows on the same rhythm. The shell lives here rather than in each
+     menu's rule, because four copies of a radius is how four surfaces come to
+     look like four families.
+
+     The cost: a menu that needs a different frame has to say so explicitly
+     instead of inheriting its own rule, and all eight share a scroll behaviour
+     whether or not a particular list needs it. */
+  #approval-menu, #reasoning-menu, #machine-menu, #branch-menu, #context-menu,
+  #tools-menu, #models, #cwd-menu, #attach-menu {
+    padding: 0;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    box-shadow: 0 18px 52px rgb(var(--shadow) / 0.46);
+    font-size: 13px;
+  }
+
+  .pop-head {
+    position: sticky; top: 0; z-index: 1;
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 13px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+    border-radius: 12px 12px 0 0;
+  }
+  .pop-title {
+    color: var(--text);
+    font: 600 12.5px/1.45 ui-sans-serif, system-ui, -apple-system, sans-serif;
+    letter-spacing: 0.005em;
+    white-space: nowrap;
+  }
+  .pop-meta {
+    display: flex; align-items: center; gap: 8px;
+    margin-left: auto;
+    color: var(--dim);
+    font: 11px ui-monospace, monospace;
+    white-space: nowrap;
+  }
+  .pop-body { padding: 7px; }
+
+  .pop-caption,
+  #models .model-group-head {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 8px 3px;
+    color: var(--dim);
+    font: 600 10px/1.4 ui-sans-serif, system-ui, -apple-system, sans-serif;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .pop-caption::after,
+  #models .model-group-head::after {
+    content: ""; flex: 1; height: 1px;
+    background: var(--line);
+  }
+
+  .pop-row {
+    display: flex; align-items: center; gap: 9px;
+    width: 100%;
+    padding: 7px 8px;
+    border: 0; border-radius: 7px;
+    background: none; color: var(--text);
+    font: inherit; text-align: left; cursor: pointer;
+  }
+  .pop-row:hover:not(:disabled) { background: var(--hover); }
+  .pop-row:focus-visible { background: var(--hover); outline: none; }
+  .pop-row:disabled { opacity: 0.45; cursor: default; }
+  .pop-row:disabled:hover { background: none; }
+  .pop-mark {
+    width: 16px; flex: none;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .pop-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--dim);
+  }
+  .pop-dot.ok { background: var(--ok); }
+  .pop-dot.idle { background: var(--inert); }
+  .pop-label {
+    flex: 1; min-width: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .pop-check {
+    width: 14px; height: 14px; flex: none;
+    color: var(--accent); opacity: 0;
+  }
+  .pop-trail {
+    flex: none; color: var(--dim);
+    font: 11px ui-monospace, monospace; white-space: nowrap;
+  }
+  .pop-action {
+    flex: none; padding: 2px 8px;
+    border: 1px solid var(--line); border-radius: 6px;
+    background: transparent; color: var(--dim);
+    font: 11px ui-sans-serif, system-ui, -apple-system, sans-serif;
+    cursor: pointer;
+  }
+  .pop-action:hover:not(:disabled) { border-color: var(--accent); color: var(--text); }
+  .pop-action:disabled { opacity: 0.5; cursor: default; }
+
+  /* "Current" is the same mark in every list: a faint accent wash, accent ink,
+     and a check at the trailing edge. The check is always in the layout, so a
+     row does not shift when it becomes current. */
+  #approval-choices .pop-row.current,
+  #reasoning-choices .pop-row.current,
+  #machine-choices .pop-row.current,
+  #branch-choices .pop-row.current,
+  #models .pop-row.current {
+    background: color-mix(in srgb, var(--accent) 9%, transparent);
+    color: var(--accent);
+    border-color: transparent;
+  }
+  .pop-row.current .pop-check { opacity: 1; }
+
+  /* A model row's wash belongs to the row, not the pick button: `Unload` sits
+     beside the button and must read as part of the same selected line. */
+  #models .chat-model.chosen {
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--accent) 9%, transparent);
+  }
+  #models .model-pick.current { background: transparent; }
+
+  /* The branch's own labels are already flex-less; the shared row gives them
+     the same name column as every other list without changing the rail maths. */
+  #branch-choices .fork-row .fork-name { flex: 1; }
+  #machine-choices .pop-row .machine-name { flex: 1; }
+
+  /* The chooser is a fixed-height card with its own internal scroll, so its
+     body has to take the height the header leaves and hand it to the strip. */
+  #cwd-menu .pop-body, #attach-menu .pop-body {
+    display: flex; flex-direction: column;
+    flex: 1; min-height: 0;
+    padding: 7px;
   }

@@ -635,59 +635,71 @@
        Enter goes there directly, which is the part that makes a deep tree
        bearable — the alternative was a click per level. -->
   <div id="cwd-menu" class="hidden" aria-label="Working directory">
-    <input id="cwd-filter" class="chooser-filter" type="text" spellcheck="false"
-           autocomplete="off" autocapitalize="off" placeholder="Filter, or type a path…"
-           aria-label="Filter directories, or type an absolute path"
-           aria-controls="cwd-rows" />
-    <!-- Three panels, one per level: where the directory sits (left), the
-         directory itself (centre), and the contents of the row highlighted there
-         (right). The centre is the only panel a choice is taken from; the sides
-         are context, and they are what stopped the chevron on the right of a row
-         from being the only way into a folder. Each panel scrolls on its own — a
-         filter that scrolls off the top of the list it filters is worse than
-         none.
+    <div class="pop-head">
+      <span class="pop-title">Working directory</span>
+      <span class="pop-meta">policy roots</span>
+    </div>
+    <div class="pop-body">
+      <input id="cwd-filter" class="chooser-filter" type="text" spellcheck="false"
+             autocomplete="off" autocapitalize="off" placeholder="Filter, or type a path…"
+             aria-label="Filter directories, or type an absolute path"
+             aria-controls="cwd-rows" />
+      <!-- Three panels, one per level: where the directory sits (left), the
+           directory itself (centre), and the contents of the row highlighted there
+           (right). The centre is the only panel a choice is taken from; the sides
+           are context, and they are what stopped the chevron on the right of a row
+           from being the only way into a folder. Each panel scrolls on its own — a
+           filter that scrolls off the top of the list it filters is worse than
+           none.
 
-         The crumb bar is a container rather than a built element because the
-         path and the button change on every navigation and every selection, and
-         `paintCrumbs` is the one writer of both. -->
-    <div id="cwd-crumbs" class="crumbs"></div>
-    <div class="chooser-strip">
-      <div class="chooser-panel left">
-        <div id="cwd-left-head" class="chooser-head"></div>
-        <div id="cwd-left" class="chooser-rows" role="listbox" aria-label="Parent directory"></div>
-      </div>
-      <div class="chooser-panel">
-        <div id="cwd-centre-head" class="chooser-head"></div>
-        <div id="cwd-rows" class="chooser-rows" role="listbox" tabindex="-1"
-             aria-label="Directories"></div>
-      </div>
-      <div class="chooser-panel right">
-        <div id="cwd-right-head" class="chooser-head"></div>
-        <div id="cwd-right" class="chooser-rows" role="listbox"
-             aria-label="Contents of the highlighted folder"></div>
+           The crumb bar is a container rather than a built element because the
+           path and the button change on every navigation and every selection, and
+           `paintCrumbs` is the one writer of both. -->
+      <div id="cwd-crumbs" class="crumbs"></div>
+      <div class="chooser-strip">
+        <div class="chooser-panel left">
+          <div id="cwd-left-head" class="chooser-head"></div>
+          <div id="cwd-left" class="chooser-rows" role="listbox" aria-label="Parent directory"></div>
+        </div>
+        <div class="chooser-panel">
+          <div id="cwd-centre-head" class="chooser-head"></div>
+          <div id="cwd-rows" class="chooser-rows" role="listbox" tabindex="-1"
+               aria-label="Directories"></div>
+        </div>
+        <div class="chooser-panel right">
+          <div id="cwd-right-head" class="chooser-head"></div>
+          <div id="cwd-right" class="chooser-rows" role="listbox"
+               aria-label="Contents of the highlighted folder"></div>
+        </div>
       </div>
     </div>
   </div>
   <div id="attach-menu" class="hidden" aria-label="Attach a file">
-    <input id="attach-filter" class="chooser-filter" type="text" spellcheck="false"
-           autocomplete="off" autocapitalize="off" placeholder="Filter, or type a path…"
-           aria-label="Filter files, or type an absolute path"
-           aria-controls="attach-rows" />
-    <div id="attach-crumbs" class="crumbs"></div>
-    <div class="chooser-strip">
-      <div class="chooser-panel left">
-        <div id="attach-left-head" class="chooser-head"></div>
-        <div id="attach-left" class="chooser-rows" role="listbox" aria-label="Parent directory"></div>
-      </div>
-      <div class="chooser-panel">
-        <div id="attach-centre-head" class="chooser-head"></div>
-        <div id="attach-rows" class="chooser-rows" role="listbox" tabindex="-1"
-             aria-label="Files and directories"></div>
-      </div>
-      <div class="chooser-panel right">
-        <div id="attach-right-head" class="chooser-head"></div>
-        <div id="attach-right" class="chooser-rows" role="listbox"
-             aria-label="Contents of the highlighted folder"></div>
+    <div class="pop-head">
+      <span class="pop-title">Attach a file</span>
+      <span class="pop-meta">policy paths</span>
+    </div>
+    <div class="pop-body">
+      <input id="attach-filter" class="chooser-filter" type="text" spellcheck="false"
+             autocomplete="off" autocapitalize="off" placeholder="Filter, or type a path…"
+             aria-label="Filter files, or type an absolute path"
+             aria-controls="attach-rows" />
+      <div id="attach-crumbs" class="crumbs"></div>
+      <div class="chooser-strip">
+        <div class="chooser-panel left">
+          <div id="attach-left-head" class="chooser-head"></div>
+          <div id="attach-left" class="chooser-rows" role="listbox" aria-label="Parent directory"></div>
+        </div>
+        <div class="chooser-panel">
+          <div id="attach-centre-head" class="chooser-head"></div>
+          <div id="attach-rows" class="chooser-rows" role="listbox" tabindex="-1"
+               aria-label="Files and directories"></div>
+        </div>
+        <div class="chooser-panel right">
+          <div id="attach-right-head" class="chooser-head"></div>
+          <div id="attach-right" class="chooser-rows" role="listbox"
+               aria-label="Contents of the highlighted folder"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -935,39 +947,53 @@
   </div>
 
   <div id="branch-menu" class="hidden" role="menu" aria-label="Branches">
-    <div class="fork-menu-head">
-      <span class="fork-menu-title">Branches</span>
-      <span class="fork-menu-count" id="branch-count"></span>
+    <div class="pop-head">
+      <span class="pop-title">Branches</span>
+      <span class="pop-meta" id="branch-count"></span>
     </div>
-    <div id="branch-choices" class="fork-tree"></div>
+    <div class="pop-body">
+      <div id="branch-choices" class="fork-tree"></div>
+    </div>
   </div>
 
-  <div id="machine-menu" class="hidden" role="menu" aria-label="Choose Machine">
-    <div class="fork-menu-head">
-      <span class="fork-menu-title">Choose Machine</span>
-      <span class="fork-menu-count" id="machine-count"></span>
+  <div id="machine-menu" class="hidden" role="menu" aria-label="Machine">
+    <div class="pop-head">
+      <span class="pop-title">Machine</span>
+      <span class="pop-meta" id="machine-count"></span>
     </div>
-    <div id="machine-choices"></div>
+    <div class="pop-body">
+      <div id="machine-choices"></div>
+    </div>
   </div>
 
   <!-- What the gauge is measuring, in figures rather than in a hover. It opens
-       from the gauge itself: the fill is the one reading a status line can
-       carry, and everything that makes it mean something — the window, the
-       point compaction fires, what the branch and the session have spent today
-       — is a press away. Two sections because they are two questions: how much
-       room is left, and what today has cost (D37). -->
+       from the gauge itself: the reading the chip can carry, then the counts,
+       the window, the point compaction fires, and what the branch and the
+       session have spent today — a press away. The reading is a figure and a
+       meter; the facts under it are the two sections that answer "how much room
+       is left" and "what today has cost" (D37). -->
   <div id="context-menu" class="hidden" role="dialog" aria-label="Context">
-    <div class="fork-menu-head">
-      <span class="fork-menu-title">Context</span>
-      <span class="fork-menu-count" id="context-percent"></span>
+    <div class="pop-head">
+      <span class="pop-title">Context</span>
+      <span class="pop-meta" id="context-percent"></span>
     </div>
-    <dl id="context-facts" class="context-facts"></dl>
-    <div class="fork-menu-head context-head">
-      <span class="fork-menu-title">Today</span>
-      <span id="context-today"></span>
+    <div class="pop-body">
+      <div class="context-reading">
+        <div class="context-reading-top">
+          <span class="context-big" id="context-remaining"></span>
+          <span class="context-what" id="context-remaining-label"></span>
+        </div>
+        <div class="context-meter"><span id="context-panel-fill"></span></div>
+        <div class="context-reading-line">
+          <span id="context-in-context"></span>
+          <span id="context-ceiling"></span>
+        </div>
+      </div>
+      <div class="pop-caption">Last model call</div>
+      <dl id="context-facts" class="context-facts"></dl>
+      <div class="pop-caption">Today</div>
+      <dl id="context-costs" class="context-facts"></dl>
     </div>
-    <dl id="context-costs" class="context-facts"></dl>
-    <p class="hint" id="context-note"></p>
   </div>
 
   <!-- The three modes, opened from the chip. Rendered by `renderApproval`, the
@@ -977,14 +1003,16 @@
        Titled like the machine and branch menus rather than explained: the three
        rows are the modes and the dot beside each is its state, so a sentence
        summarising the mode in force restated what the pressed row already says.
-       The ceiling stays, because that one is not on screen anywhere else — a
-       disabled row without it reads as a missing option. -->
-  <div id="approval-menu" class="hidden" role="menu" aria-label="Approval Level">
-    <div class="fork-menu-head">
-      <span class="fork-menu-title">Approval Level</span>
+       A mode above the ceiling carries its own "not permitted" trail, so the
+       limit is visible without a caption under the list. -->
+  <div id="approval-menu" class="hidden" role="menu" aria-label="Approval">
+    <div class="pop-head">
+      <span class="pop-title">Approval</span>
+      <span class="pop-meta">this branch</span>
     </div>
-    <div id="approval-choices"></div>
-    <p class="hint" id="approval-ceiling"></p>
+    <div class="pop-body">
+      <div id="approval-choices"></div>
+    </div>
   </div>
 
   <!-- The reasoning levels the current model declares, one button each. A menu
@@ -993,11 +1021,14 @@
        shift the status line was built to avoid. Titled like the menus beside
        it; the meter on every row already says what the list is a ramp of, so
        the sentence explaining it was a caption the rows had outgrown. -->
-  <div id="reasoning-menu" class="hidden" role="menu" aria-label="Reasoning Level">
-    <div class="fork-menu-head">
-      <span class="fork-menu-title">Reasoning Level</span>
+  <div id="reasoning-menu" class="hidden" role="menu" aria-label="Reasoning">
+    <div class="pop-head">
+      <span class="pop-title">Reasoning</span>
+      <span class="pop-meta" id="reasoning-model"></span>
     </div>
-    <div id="reasoning-choices"></div>
+    <div class="pop-body">
+      <div id="reasoning-choices"></div>
+    </div>
   </div>
 
   <!-- The tools this conversation may use. Built-in tools are one checkbox
@@ -1011,15 +1042,17 @@
        see the whole surface, and a tool silently absent reads as a missing
        feature rather than an ungranted one. -->
   <aside id="tools-menu" class="hidden" role="dialog" aria-label="Tools">
-    <div class="tools-head">
-      <strong>Tools for this conversation</strong>
+    <div class="pop-head">
+      <span class="pop-title">Tools</span>
+      <span class="pop-meta" id="tools-meta"></span>
       <!-- One control, two states. A separate "clear" would mean two buttons
            where the question is binary, and the label says which way the press
            goes rather than naming the state it is already in. -->
-      <button id="tools-all"></button>
+      <button id="tools-all" class="pop-action"></button>
     </div>
-    <div id="tools-rows"></div>
-    <p class="hint" id="tools-hint"></p>
+    <div class="pop-body">
+      <div id="tools-rows"></div>
+    </div>
   </aside>
 
   <!-- What this appliance serves, what is resident, and what it costs.

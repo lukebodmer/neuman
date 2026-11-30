@@ -140,8 +140,10 @@ under the name people will see. Adding a model grants it to nobody; a role's
 A local model's tile downloads and verifies its weights, and says whether it
 fits your GPU. Once added, its settings are behind its tile: context size,
 reply length, how it is held in GPU memory, and whether it stays loaded. In the
-chat window, an administrator's model chooser also shows what is loaded on the
-GPU now, and loads and unloads models. [Setup](setup.md#6-local-models) has the
+chat window, an administrator's model chooser lists local models above cloud
+ones and shows what is loaded on the GPU now; choosing a row switches to that
+model, loading it first if it is local and not resident, and **Unload** frees
+one without switching. [Setup](setup.md#6-local-models) has the
 details.
 
 ### Tools

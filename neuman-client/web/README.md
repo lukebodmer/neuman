@@ -146,6 +146,14 @@ shape is drawn — an operator's chip that opens the models card, or a plain
 `<select>` for everyone else, whose only chooser it is because
 `/api/models/state` is operator-only (D32).
 
+**The model list is the control.** A row is a button: pressing it selects the
+model, and a local model that is not resident loads in the same press. `Unload`
+is the one action that is not selection, so it sits beside the row's button
+rather than inside it — a button within a button is not describable by a browser
+or a screen reader. The list is split into Local above Cloud, because the local
+rows are where residency is managed and the GPU figure in the header describes
+the memory they compete for; a group with no models is not drawn.
+
 **The reasoning mark is a meter, not a badge.** The chip carried a sparkle that
 never changed, so the word beside it carried the whole state — a mark worth
 nobody's glance. It is now one bar per *live* level, filled to the one in
@@ -156,8 +164,9 @@ the approval dot's three colours. That mapping works because red/amber/green
 reasoning level is not good or bad, so a hue here would invent a judgement and
 spend the three semantic colours where they must keep meaning danger. The same
 meter is drawn on every row of the popover, because the list of level names is
-otherwise a set of bare words whose order says nothing. `paintReasoning` reads
-the ramp off the declared list, which the catalogs order cheapest-first; the
+otherwise a set of bare words whose order says nothing. The rows stack in the
+declared order, so the ramp fills downward as the levels deepen. `paintReasoning`
+reads the ramp off the declared list, which the catalogs order cheapest-first; the
 off spellings are the one thing it cannot read there, so the client keeps them
 in `OFF_LEVELS` and a test holds that list to the server's.
 
@@ -743,13 +752,10 @@ now survive only as prose, in `index.html` and in this README, which is how the
 rule stopped being enforced — the examples that justified it had gone, so nothing
 pointed at what it forbade.
 
-Eight typed pictographs are live, in seven places:
+Five typed pictographs are live, in four places:
 
 | Where | Character | What it is |
 |---|---|---|
-| `chooserRow`, `.path-icon` | `U+1F5C0` | the directory row icon, both choosers |
-| `chooserRow`, `.path-icon` | `U+1F5CB` | the file row icon |
-| `chooserRow`, `.path-check` | `U+2713` | the mark on the chosen path |
 | the attachment chip, `#settings-close` | `U+2715` | removing an attachment, closing Settings |
 | the session row's `.more` | `U+22EE` | the row's action menu |
 | `paintCrumbs` | `U+2039`, `U+203A` | back and forward in the chooser's crumb bar |
@@ -759,20 +765,56 @@ The table names the function or element rather than a line number, because the
 line numbers it used to carry had drifted twice — a reference that points at the
 wrong line is worse than one that names the function it lives in.
 
-The folder is the one that matters. `#cwd-pick` in the composer is a **drawn SVG
-folder**, and the chooser rows carry the same glyph as a pictograph a few hundred
-pixels away in the same view — so the client draws a folder and types a folder, and
-a reader comparing them is looking at the rule being broken on one side of it.
+The folder was the one that mattered. `#cwd-pick` in the composer is a **drawn SVG
+folder**, and the chooser rows used to carry the same thing as a pictograph a few
+hundred pixels away in the same view. Both are drawn paths now, and the row's
+check is the same drawing as the current mark on every popover row.
 
-What is *not* established here is how any of the eight actually render on the
+What is *not* established here is how any of the five actually render on the
 appliance's font stack. That has not been measured, and the case for changing them
 is consistency with the rule rather than a screenshot of them misbehaving. The fix
-is small: each becomes a path, and `#cwd-pick` already has the folder's.
+is small: each becomes a path, as the chooser's folder and check now do.
+
+## The popovers
+
+Eight surfaces open from the status line and the composer: approval, reasoning,
+machine, branch, context, tools, models, and the working-directory chooser. They
+are one object with eight bodies. The attachment chooser is the same widget as
+the working-directory chooser and wears the same shell, though it opens from the
+plus rather than a chip.
+
+**The shell is one rule.** All eight take `--panel`, a 1px `--line` border, a 12px
+radius and the same shadow. A header band carries the title and a right-aligned
+reading; the body is 7px of padding around rows. The shell lives in one grouped
+selector, so a menu that needs a different frame has to say so explicitly.
+
+**A row is the same shape.** The leading 16px mark slot holds a dot, a meter or
+nothing; the label takes the slack; a trailing reading is mono and dim; the last
+14px column is a check that is present but transparent until the row is current.
+The current row is a faint accent wash, accent ink and the check. Hover is a
+lifted panel, not a change of ink. The check is reserved in every row, so
+becoming current does not move the name.
+
+**Captions divide groups** — 10px uppercase with a hairline. They label Local and
+Cloud in the model inventory, Packages and Built in in the tools list, and the
+Last model call / Today halves of the context panel. The chooser's three panel
+heads use the same shape.
+
+**There is no footer row.** The caveats that used to sit under a menu are either
+in the row that needs them (a mode above the ceiling says `not permitted`) or in
+the figure itself (`~$0.0142+` marks an estimate and a floor). The working
+directory keeps its commit control in the crumb bar, where the target has a name;
+it has no separate bottom row.
+
+The cost: the eight share a scroll behaviour and a row height whether or not a
+particular list wants them, and a surface that needs a different header now has
+to override the shared rule instead of owning its own.
 
 ## The approval picker
 
 A **chip in the composer's footer** — a coloured dot and the mode name — opening
-a menu of three buttons: red `never`, amber `safe`, green `yolo`. Colours
+a menu of three stacked buttons, least to most permissive: red `never`, amber
+`safe`, green `yolo`. Colours
 *beside* the mode names, not instead of them: the colour is the faster read, but
 those three words are what the audit chain, `neuman-admin policy show` and the
 policy view all say, so dropping them would make all three unsearchable from the
@@ -799,7 +841,8 @@ This is the one policy field a user may author for themselves, and what makes
 that safe is `auto_accept_max` — the operator's ceiling. A mode above it is
 drawn *disabled* rather than hidden, so the limit is visible rather than
 mysterious, and the server refuses it independently: the picker is a
-convenience, not the check.
+convenience, not the check. The row's own trailing note says `not permitted`;
+there is no caption under the list to say the same thing twice.
 
 `PUT /api/policy/auto-accept` goes through `decision.policy.ops` like every
 other policy mutation, so it is validated, audited and generation-bumped by the
@@ -883,10 +926,9 @@ contributes nothing (D37). A `~` prefix means part of the figure was computed
 from the operator's declared rates rather than billed by the provider —
 OpenRouter reports what it charged and is shown exactly, DeepSeek reports none
 and is priced from its cache-hit/miss split. A `+` means a floor: some of
-today's steps could not be priced, and the note under the figure says how many.
-A local model with no rates shows `unpriced` rather than `$0.00`, because "free"
-and "not priced" are different claims and the zero is the one that gets
-believed. Sub-cent totals keep four decimals for the same reason.
+today's steps could not be priced. A local model with no rates shows `unpriced`
+rather than `$0.00`, because "free" and "not priced" are different claims and
+the zero is the one that gets believed. Sub-cent totals keep four decimals for the same reason.
 
 ## The protocol
 
@@ -1138,8 +1180,8 @@ under `prefers-reduced-motion`. The panels do not rotate and the surface does no
 blur: `backdrop-filter` over a live transcript re-blurs on every frame of the
 glide, and `rotateY` foreshortens the column you are stepping back into by about
 a tenth, which is exactly enough to truncate the name you are trying to read.
-The sides recede through opacity and a 0.94 scale, which costs nothing and dims
-nothing that is needed.
+The sides recede through opacity alone; the scale that used to shrink them
+foreshortened the very names you were stepping back into.
 
 - The field replaces an invisible filter. Printable keys were already captured
   and matched against rows, with nothing on screen showing what had been typed —

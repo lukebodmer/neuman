@@ -2729,6 +2729,66 @@ def test_the_model_control_moved_to_the_status_line():
     assert "--bar-height" not in script, "a bar height is still being measured"
 
 
+def test_the_model_chooser_picks_from_the_row_and_splits_local_from_cloud():
+    """The row is the choice, and the list is two labelled groups.
+
+    The pick button owns the row up to `Unload` — the one action that is not
+    selection, kept beside the button rather than nested inside it. The groups
+    put local above cloud: the local rows are where residency is managed and the
+    GPU figure in the header describes their memory, and a group with no models
+    is not drawn.
+    """
+
+    src = WEB
+    script = (src / "neuman.js").read_text()
+    styles = (src / "neuman.css").read_text()
+
+    row = re.search(r"function chatRow\(model\)\s*\{(.*?)\n\}", script, re.S)
+    assert row, "chatRow is gone; this test would pass vacuously"
+    body = row.group(1)
+    assert 'el("button", "pop-row model-pick"' in body, (
+        "the row has no pick button, so the name is not the control"
+    )
+    assert "pick.onclick = () => chooseModel(model)" in body, (
+        "pressing the row does not select the model"
+    )
+    assert 'pick.setAttribute("aria-pressed", String(current))' in body, (
+        "the chosen model is no longer communicated to assistive technology"
+    )
+    assert 'el("button", "model-unload", "Unload")' in body, (
+        "a loaded local model has no unload control"
+    )
+    # The row builds exactly two controls: the pick button and the optional
+    # `Unload`. A third per-row action is the regression this pins.
+    assert body.count('el("button",') == 2, "a row grew a third action button"
+
+    panel = re.search(r"function renderModelPanel\(body\)\s*\{(.*?)\n\}", script, re.S)
+    assert panel, "renderModelPanel is gone; this test would pass vacuously"
+    panel_body = panel.group(1)
+    local = panel_body.index('appendModelGroup(wrap, "Local"')
+    cloud = panel_body.index('appendModelGroup(wrap, "Cloud"')
+    assert local < cloud, "cloud models are drawn above the local ones"
+
+    group = re.search(
+        r"function appendModelGroup\(wrap, label, models\)\s*\{(.*?)\n\}", script, re.S
+    )
+    assert group, "appendModelGroup is gone; this test would pass vacuously"
+    assert "if (!models.length) return;" in group.group(1), (
+        "an empty group draws a heading over no choice"
+    )
+
+    # The row is a grid inside a button that takes the width up to `Unload`.
+    pick = re.search(r"#models \.model-pick \{([^}]*)\}", styles)
+    assert pick, "#models .model-pick is gone; this test would pass vacuously"
+    assert "display: grid" in pick.group(1), "the pick target does not lay out the row"
+    assert "flex: 1" in pick.group(1), "the pick target does not fill the row"
+    head = re.search(r"#models \.model-group-head \{([^}]*)\}", styles)
+    assert head, "#models .model-group-head is gone; this test would pass vacuously"
+    assert "text-transform: uppercase" in head.group(1), (
+        "the group label is not a caption, so the division outweighs the choice"
+    )
+
+
 def test_the_sessions_are_grouped_and_filterable():
     """A fifty-row wall becomes a few dated lists, with a type-ahead over them.
 
@@ -3220,7 +3280,7 @@ def test_the_machine_chip_is_a_glyph_and_the_menu_holds_the_names():
     )
     menu = re.search(r"function renderMachineMenu\(.*?\n\}", script, re.S)
     assert menu, "renderMachineMenu() is gone; this test would pass vacuously"
-    assert 'el("span", "machine-name", machine.label)' in menu.group(0), (
+    assert 'el("span", "pop-label machine-name", machine.label)' in menu.group(0), (
         "the menu does not show the machine names"
     )
 
@@ -3879,8 +3939,9 @@ def test_the_gauge_opens_the_reading_instead_of_carrying_a_caption():
     assert "contextReading(" in body, "the panel computes its numbers separately"
 
     # What the panel has to show: the figures the gauge cannot, and both prices.
-    for fragment in ("until summarizing", "in context", "model window", "last model call"):
+    for fragment in ("until summarizing", "in context", "model window"):
         assert fragment in body, f"the panel does not show {fragment!r}"
+    assert "Last model call" in markup, "the panel does not caption the last call"
     assert "costLine(cost)" in body, "the panel does not show the branch's day"
     assert "whole session" in body, "the panel does not show the session's day"
 
@@ -4003,13 +4064,61 @@ def test_the_approval_picker_shows_the_mode_names():
 
     script = (WEB / "neuman.js").read_text()
 
-    assert 'el("span", "label", entry.mode)' in script, (
+    assert 'el("span", "pop-label mode-name", entry.mode)' in script, (
         "the button label does not carry the mode name, so `never`/`safe`/`yolo` "
         "cannot be found from the UI"
     )
     # The colour is a swatch beside the word, not a replacement for it.
     assert 'el("span", "dot")' in script, "the colour cue is gone"
     assert "button.title = `${entry.mode}" in script, "the mode name is not in the title either"
+
+
+def test_the_approval_and_reasoning_choosers_stack_lowest_first():
+    """Both pickers are ramps, and a column is what says which end is which.
+
+    Approval runs from `never` to `yolo`; reasoning runs in the model's declared
+    order, which the catalogs write cheapest-first. Each list was a wrapping
+    row, so "up" for more permissive or deeper was a left-to-right reading no
+    label states — and the reasoning meter filled sideways. Stacked in the
+    declared order, the ramp fills down the page.
+
+    Asserted on the container rules rather than on a screenshot: the failure
+    this catches is a later tidy-up restoring `flex-wrap`, which would turn a
+    short window's column into a second side-by-side column instead of the
+    menu's own scroll.
+    """
+
+    src = WEB
+    styles = (src / "neuman.css").read_text()
+    script = (src / "neuman.js").read_text()
+
+    for selector in ("#approval-choices", "#reasoning-choices"):
+        rule = re.search(rf"{selector} \{{([^}}]*)\}}", styles)
+        assert rule, f"{selector} has no rule; this test would pass vacuously"
+        assert "flex-direction: column" in rule.group(1), (
+            f"{selector} is not a column, so the ramp has no stated direction"
+        )
+        assert "flex-wrap" not in rule.group(1), (
+            f"{selector} wraps, so a short window draws a second column beside the first"
+        )
+
+    # The order in the DOM is the declared order, not a sorted copy: the
+    # approval array is the permissiveness ranking the ceiling clamps against,
+    # and the reasoning levels arrive in the order the contract says the client
+    # offers them.
+    modes = re.search(r"const APPROVAL_MODES = \[(.*?)\n\];", script, re.S)
+    assert modes, "APPROVAL_MODES is gone; this test would pass vacuously"
+    assert re.findall(r'mode: "([^"]+)"', modes.group(1)) == ["never", "safe", "yolo"], (
+        "the approval modes are not ordered least to most permissive"
+    )
+    assert "APPROVAL_MODES.entries()" in script, (
+        "the picker does not draw the modes in their declared order"
+    )
+    paint = re.search(r"function paintReasoning\(\)\s*\{(.*?)\n\}", script, re.S)
+    assert paint, "paintReasoning is gone; this test would pass vacuously"
+    assert "for (const level of levels)" in paint.group(1), (
+        "the reasoning rows are not drawn in the declared order"
+    )
 
 
 def test_the_tool_card_hides_its_controls_until_approval_is_required():

@@ -654,6 +654,32 @@ function el(tag, className, text) {
   return node;
 }
 
+// The trailing check every popover row reserves. An SVG rather than a typed
+// tick: a glyph's weight and baseline move with the platform font, and this
+// mark sits in the same 14px column on every row. The span is always present
+// and only its opacity changes, so becoming current does not shift the row.
+const POP_CHECK =
+  '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+  'stroke-linecap="round" stroke-linejoin="round"><path d="m3.2 8.4 3.1 3.1 6.5-7"/></svg>';
+
+function popCheck() {
+  const check = el("span", "pop-check");
+  check.setAttribute("aria-hidden", "true");
+  check.innerHTML = POP_CHECK;
+  return check;
+}
+
+// The chooser's two marks. SVG rather than a glyph for the same reason the rest
+// of the client draws its icons: a glyph's weight and baseline move with the
+// platform font, and a directory icon is read at a glance.
+const PATH_FOLDER_SVG =
+  '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" ' +
+  'stroke-linejoin="round"><path d="M3 6.2A1.7 1.7 0 0 1 4.7 4.5h3.1l1.6 2h5.9A1.7 1.7 0 0 1 ' +
+  '17 8.2v5.6a1.7 1.7 0 0 1-1.7 1.7H4.7A1.7 1.7 0 0 1 3 13.8z"/></svg>';
+const PATH_FILE_SVG =
+  '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" ' +
+  'stroke-linejoin="round"><path d="M4 3.5h7l4 4v9H4z"/><path d="M11 3.5v4h4"/></svg>';
+
 // One external link, the shape every URL in a card takes: a new tab so the
 // conversation stays on screen behind it, and `noopener noreferrer` because the
 // target is untrusted content fetched on the model's behalf.
@@ -2595,6 +2621,10 @@ function settingsOpen() {
 // `neuman-admin` and the policy view all say. The sentence is not on the button:
 // three descriptions were a wall, so one line below says what the mode *in
 // force* means.
+//
+// The modes are ordered least to most permissive, and that order is load-bearing
+// twice: the picker stacks them in it, and `renderApproval` clamps by index, so
+// the array's order is the ranking the ceiling is compared against.
 const APPROVAL_MODES = [
   {
     mode: "never",
@@ -2628,32 +2658,33 @@ function renderApproval(policy) {
   const current = APPROVAL_MODES[chosen].mode;
 
   for (const [index, entry] of APPROVAL_MODES.entries()) {
-    const button = el("button", entry.mode);
-    button.appendChild(el("span", "dot"));
-    button.appendChild(el("span", "label", entry.mode));
+    const button = el("button",
+      `pop-row ${entry.mode}${entry.mode === current ? " current" : ""}`);
+    const mark = el("span", "pop-mark");
+    mark.appendChild(el("span", "dot"));
+    button.appendChild(mark);
+    button.appendChild(el("span", "pop-label mode-name", entry.mode));
     button.setAttribute("aria-pressed", String(entry.mode === current));
     button.title = `${entry.mode} — ${entry.detail}`;
 
     // Above the ceiling. Disabled rather than absent, so the limit is visible:
-    // a missing option reads as a client that forgot it.
+    // a missing option reads as a client that forgot it. The trail is where the
+    // row says why, because the menu no longer carries a caption for it.
     if (allowed >= 0 && index > allowed) {
       button.disabled = true;
       button.title = `${entry.mode} — not permitted for this account; an operator sets the ceiling.`;
+      button.appendChild(el("span", "pop-trail", "not permitted"));
     } else {
       button.onclick = () => chooseApproval(entry.mode);
     }
+    button.appendChild(popCheck());
     host.appendChild(button);
   }
 
-  // The mode in force is the pressed row, so the menu says nothing else about
+  // The mode in force is the current row, so the menu says nothing else about
   // it; the chip's title is where the one name that does not read as its
   // behaviour — `never` means "never auto-accept" — is disambiguated.
   const selected = APPROVAL_MODES.find((entry) => entry.mode === current) || APPROVAL_MODES[1];
-
-  $("approval-ceiling").textContent =
-    allowed >= 0 && allowed < APPROVAL_MODES.length - 1
-      ? `An operator has capped this account at ${ceiling}.`
-      : "";
 
   // The chip in the composer's footer, which is what this control looks like
   // when it is not open. Painted here rather than by its own reader, so the
@@ -3431,14 +3462,22 @@ function chooserRow(menuId, role, { path, name, kind }) {
   // centre is pressable. Only the centre's rows select.
   if (role !== "centre") row.classList.add("pickable");
 
-  row.appendChild(el("span", "path-icon", kind === "d" ? "🗀" : "🗋"));
+  const icon = el("span", "path-icon");
+  icon.setAttribute("aria-hidden", "true");
+  icon.innerHTML = kind === "d" ? PATH_FOLDER_SVG : PATH_FILE_SVG;
+  row.appendChild(icon);
   const label = el("span", "path-name", name);
   // The name is ellipsized; the tooltip is the only way to the full value.
   label.title = path;
   row.appendChild(label);
 
   const actions = el("span", "path-actions");
-  if (path === currentWorkingDir || attached) actions.appendChild(el("span", "path-check", "✓"));
+  if (path === currentWorkingDir || attached) {
+    const check = el("span", "path-check");
+    check.setAttribute("aria-hidden", "true");
+    check.innerHTML = POP_CHECK;
+    actions.appendChild(check);
+  }
   // A folder in the directory menu can be taken as the working directory; a file
   // in the attachment menu can be attached. A folder in the attachment menu has
   // nothing to take, so it has no chip and the row is the whole of it.
@@ -3978,7 +4017,10 @@ async function loadModelState(after = null) {
     body = await api("GET", path);
   } catch (error) {
     $("models").innerHTML = "";
-    const wrap = el("div", "panel-body");
+    const head = el("div", "pop-head");
+    head.appendChild(el("span", "pop-title", "Models"));
+    $("models").appendChild(head);
+    const wrap = el("div", "pop-body");
     wrap.appendChild(el("div", "none", `Could not read model state: ${error.message}`));
     $("models").appendChild(wrap);
     return null;
@@ -4025,15 +4067,18 @@ function renderModelPanel(body) {
   const device = (body.gpu && body.gpu.devices && body.gpu.devices[0]) || null;
   panel.appendChild(panelHead(device, body.gpu));
 
-  const wrap = el("div", "panel-body");
+  const wrap = el("div", "pop-body");
   const chat = body.chat || [];
   const models = body.models || [];
 
-  // The chat models a person may pick, cloud and local in one list. The old panel
-  // drew the choosable models and the loadable runtimes as two lists, so a local
-  // model appeared twice and neither row said which control was the real one.
+  // Granted models, split by where they run: local above cloud. The local rows
+  // are the ones with residency to manage, and the GPU figure in the header is
+  // the capacity they compete for — so they are the half a reader opens this
+  // card to change. A section with no models is not drawn: a heading over an
+  // empty list promises a choice that does not exist.
   if (chat.length) {
-    for (const model of chat) wrap.appendChild(chatRow(model));
+    appendModelGroup(wrap, "Local", chat.filter((model) => model.local));
+    appendModelGroup(wrap, "Cloud", chat.filter((model) => !model.local));
     // Declared on the appliance but not granted: kept in view so an operator can
     // still read the inventory, without letting it look selectable.
     const granted = new Set(chat.map((m) => m.name));
@@ -4050,19 +4095,30 @@ function renderModelPanel(body) {
   panel.appendChild(wrap);
 }
 
+// One labelled half of the list. The label is a caption with a hairline rather
+// than a card header: where a model runs is one fact about the inventory, and a
+// second surface for it would give the division more weight than the choice.
+function appendModelGroup(wrap, label, models) {
+  if (!models.length) return;
+  const group = el("div", "model-group");
+  group.appendChild(el("div", "model-group-head", label));
+  for (const model of models) group.appendChild(chatRow(model));
+  wrap.appendChild(group);
+}
+
 // The card's header: what it is, and the capacity the local models compete for. The
 // GPU figures live here as well as in the header chip, so "will this fit" is
 // answerable from inside the window that loads it. There is no close button: the
 // toggle that opened it closes it, and so does a click outside or Escape.
 function panelHead(device, gpu) {
-  const head = el("div", "panel-head");
-  head.appendChild(el("h2", null, "Models"));
+  const head = el("div", "pop-head");
+  head.appendChild(el("span", "pop-title", "Models"));
   head.appendChild(gpuSummary(device, gpu));
   return head;
 }
 
 function gpuSummary(device, gpu) {
-  const box = el("span", "panel-gpu");
+  const box = el("span", "pop-meta panel-gpu");
   if (!device) {
     box.appendChild(el("span", "dev", "no GPU"));
     const why = gpu && gpu.unavailable_because;
@@ -4093,24 +4149,28 @@ function closeModelsPanel({ refocus = false } = {}) {
   if (refocus) $("gpu-toggle").focus();
 }
 
-// One row of the model list. Cloud and local differ in what the meta says — a
-// price per million tokens, or a size — and local rows carry the residency
-// control the old "chat runtimes" section used to own, so the same model no
-// longer appears twice.
+// One row of the model list. The whole row is the pick target: the dot, name
+// and detail all select the model, because selecting is one act. `Unload` is the
+// one action that is not selection, so it is a sibling of the row's pick button
+// rather than nested inside it: a button in a button is not a thing a browser or
+// a screen reader can describe.
 function chatRow(model) {
   const current = model.name === $("model").value;
   const row = el("div", "model chat-model" + (current ? " chosen" : ""));
 
-  row.appendChild(el("span", "dot " + (current ? "picked" : "idle")));
-  row.appendChild(el("span", "model-name", model.name));
-  // Local or cloud, derived from the endpoint by the server. This is the fact a user
-  // most needs and the dropdown never showed, so it is a column rather than a note.
-  row.appendChild(el("span", "badge " + (model.local ? "local" : "cloud"),
-    model.local ? "local" : "cloud"));
+  const pick = el("button", "pop-row model-pick" + (current ? " current" : ""));
+  pick.type = "button";
+  // The button carries the choice for assistive technology, because the dot and
+  // the accent name are visual only.
+  pick.setAttribute("aria-pressed", String(current));
+  const mark = el("span", "pop-mark");
+  mark.appendChild(el("span", "dot " + (current ? "picked" : "idle")));
+  pick.appendChild(mark);
+  pick.appendChild(el("span", "pop-label model-name", model.name));
 
   // Numbers only. A size answers "will it fit" and a price answers "what does a
-  // turn cost"; state words beside them repeated what the buttons and the dot
-  // already say, and were read as noise (the user removed them).
+  // turn cost"; a state word beside them would repeat what the dot and the meta
+  // already say.
   const bits = [];
   if (model.vision) bits.push("vision");
   if (model.local) {
@@ -4130,34 +4190,31 @@ function chatRow(model) {
   // Why the last load failed, when the runtime saw why: a model that ran out of
   // GPU memory otherwise looks the same as one nobody has loaded yet.
   if (model.local && model.loaded !== true && model.error) bits.push(`could not load: ${model.error}`);
-  row.appendChild(el("span", "model-meta", bits.join(" · ")));
+  // A granted name with no catalog row is shown and not offered; the reason is
+  // the trailing fact rather than a second note outside the row.
+  if (!model.registered) bits.push("unavailable");
+  pick.appendChild(el("span", "pop-trail", bits.join(" · ")));
+  pick.appendChild(popCheck());
 
-  const actions = el("span", "model-actions");
-  if (!model.registered) {
-    // Granted but not in the catalog: selecting it would answer `model_error`, so it
-    // is shown and not offered.
-    actions.appendChild(el("span", "model-note", "unavailable"));
-  } else if (model.local && model.loaded === true) {
-    if (current) {
-      actions.appendChild(el("span", "model-note in-use", "in use"));
-    } else {
-      const use = el("button", null, "Use");
-      use.onclick = () => chooseModel(model);
-      actions.appendChild(use);
-    }
+  if (model.registered) {
+    pick.onclick = () => chooseModel(model);
+    if (current) pick.title = `${model.name} — the current model`;
+  } else {
+    // Granted but not in the catalog: selecting it would answer `model_error`, so
+    // it is shown and not offered.
+    pick.disabled = true;
+    pick.title = `${model.name} is not in the model catalog; selecting it would fail.`;
+  }
+  row.appendChild(pick);
+
+  if (model.registered && model.local && model.loaded === true) {
     // Unloadable whether or not it is the one in use, so VRAM can be freed without
     // switching models.
-    const off = el("button", null, "Unload");
+    const off = el("button", "model-unload", "Unload");
+    off.classList.add("pop-action");
     off.onclick = () => actOnModel(model.name, "unload", off);
-    actions.appendChild(off);
-  } else {
-    const use = el("button", null,
-      current ? "in use" : model.local && model.loaded === false ? "Use & load" : "Use");
-    use.disabled = current;
-    if (!current) use.onclick = () => chooseModel(model);
-    actions.appendChild(use);
+    row.appendChild(off);
   }
-  row.appendChild(actions);
 
   return row;
 }
@@ -4242,6 +4299,7 @@ function paintReasoning() {
   const chosen = chosenLevel(model);
   chip.classList.remove("hidden");
   $("reasoning-level").textContent = chosen;
+  $("reasoning-model").textContent = model;
 
   // The mark carries the level, and the word names it. Both, because they say
   // different things: bars are read at a glance and a word is read exactly, and
@@ -4260,15 +4318,19 @@ function paintReasoning() {
   const host = $("reasoning-choices");
   host.innerHTML = "";
   for (const level of levels) {
-    const button = el("button", null, level);
+    const button = el("button", `pop-row${level === chosen ? " current" : ""}`);
     // The same meter on every row, filled to that row's depth: the menu is
     // where the ramp should be legible, since the list is otherwise a few bare
     // words whose order says nothing about which end is which.
+    const mark = el("span", "pop-mark");
     const meter = el("span", "depth");
     meter.setAttribute("aria-hidden", "true");
     const row = reasoningDepth(levels, level);
     fillBars(meter, row.at, row.of);
-    button.prepend(meter);
+    mark.appendChild(meter);
+    button.appendChild(mark);
+    button.appendChild(el("span", "pop-label", level));
+    button.appendChild(popCheck());
     button.setAttribute("aria-pressed", String(level === chosen));
     button.onclick = () => chooseReasoning(level);
     host.appendChild(button);
@@ -4554,19 +4616,18 @@ function renderMachineMenu() {
     ? currentView.machine
     : (draftMachine || defaultDraftMachine() || localMachine);
   for (const machine of choices) {
-    const row = el("button", "machine-choice");
+    const row = el("button", "pop-row machine-choice");
     row.type = "button";
     row.dataset.machine = machine.label;
     if (machine.label === active) row.classList.add("current");
     if (!machine.online) row.classList.add("offline");
-    row.append(el("span", "machine-name", machine.label));
-    row.append(
-      el(
-        "span",
-        "machine-state",
-        machine.online ? "connected" : "not connected"
-      )
-    );
+    const mark = el("span", "pop-mark");
+    mark.appendChild(el("span", "pop-dot " + (machine.online ? "ok" : "idle")));
+    row.appendChild(mark);
+    row.appendChild(el("span", "pop-label machine-name", machine.label));
+    row.appendChild(el("span", "pop-trail",
+      machine.online ? "connected" : "not connected"));
+    row.appendChild(popCheck());
     // Offline is offered rather than disabled on an open branch: choosing it is
     // how someone says "this conversation belongs on the DGX" and then goes and
     // starts it. A disabled row would make the intent impossible to record.
@@ -4703,7 +4764,7 @@ const BRANCH_DOT_CENTRE = 13;
 // local fork view does not: a branch left behind may still be working.
 function branchMenuRow(branch, depth, active, hasChildren) {
   const view = views.get(branch.id);
-  const row = el("button", "fork-row");
+  const row = el("button", "pop-row fork-row");
   row.type = "button";
   row.setAttribute("role", "menuitem");
   row.style.setProperty("--depth", depth);
@@ -4745,7 +4806,9 @@ function branchMenuRow(branch, depth, active, hasChildren) {
   const label = branch.id === currentView.id
     ? branchLabel(currentView)
     : branchRecordLabel(branch, view);
-  row.append(dot, el("span", "fork-name", label));
+  // The dot stays a direct child: the rail x is measured from its centre, and
+  // a wrapper of a different width would move every ancestor's line.
+  row.append(dot, el("span", "pop-label fork-name", label));
   if (branch.id === currentView.id) {
     row.classList.add("current");
     row.setAttribute("aria-current", "true");
@@ -4758,6 +4821,7 @@ function branchMenuRow(branch, depth, active, hasChildren) {
   // running behind the visible one is the reason the menu exists.
   if (view && view.running) row.append(el("span", "branch-state", "running"));
   if (view && view.unread) row.append(el("span", "branch-state", "finished"));
+  row.appendChild(popCheck());
   row.onclick = () => switchBranch(branch.id);
   return row;
 }
@@ -5035,6 +5099,11 @@ async function sendEdited(view, content) {
 }
 
 async function chooseModel(model) {
+  // Already the branch's model, and (for a local one) already resident: the
+  // press is a no-op rather than a persist and repaint that loses the panel's
+  // scroll. A chosen local model that is not loaded still falls through,
+  // because pressing its row is how it gets loaded.
+  if ($("model").value === model.name && !(model.local && model.loaded === false)) return;
   $("model").value = model.name;
   // The level belongs to the model, so a model change resets it to that model's
   // declared default rather than carrying a name the new model does not have.
@@ -5044,16 +5113,20 @@ async function chooseModel(model) {
   paintReasoning();
   if (model.local && model.loaded === false) {
     note(`Loading ${model.name}…`);
-    await actOnModel(model.name, "load", el("button"));
+    await actOnModel(model.name, "load");
     return;
   }
   note(`Using ${model.name}.`);
   await loadModelState();
 }
 
-async function actOnModel(name, action, button) {
-  button.disabled = true;
-  button.textContent = action === "load" ? "Loading…" : "Stopping…";
+async function actOnModel(name, action, button = null) {
+  // Only `Unload` passes a button to relabel; the row's own press loads with no
+  // button to write into, so the guard keeps the two callers on one route.
+  if (button) {
+    button.disabled = true;
+    button.textContent = action === "load" ? "Loading…" : "Stopping…";
+  }
   try {
     // The verb is written out per branch rather than interpolated: `load` and
     // `unload` are two routes, not one route with a parameter, and a URL built
@@ -5068,7 +5141,7 @@ async function actOnModel(name, action, button) {
     await loadModelState();
   } catch (error) {
     note(`Could not ${action} ${name}: ${error.message}`);
-    button.disabled = false;
+    if (button) button.disabled = false;
   }
 }
 
@@ -5476,6 +5549,7 @@ function paintTools() {
   chip.classList.remove("hidden");
 
   const active = activeTools();
+  $("tools-meta").textContent = `${active.size} of ${granted.length}`;
   const count = $("tools-count");
   // Silent at the default and loud when narrowed — the chip's whole job is to
   // explain, later, why the model did not reach for something.
@@ -5496,11 +5570,6 @@ function paintTools() {
     toggle: toggleTool,
     package: togglePackage,
   });
-
-  const hint = $("tools-hint");
-  hint.textContent = active.size
-    ? "Tools that are off are not offered to the model at all."
-    : "The model will have no tools and must answer from the conversation.";
 }
 
 // The "Select all" / "Select none" control, one control with two states. The
@@ -8552,7 +8621,21 @@ function renderContextMenu(view) {
   const reading =
     frame && contextReading(frame.usage, frame.context_tokens, frame.compacts_above);
   if (!reading) return;
-  $("context-percent").textContent = `${reading.percent}%`;
+  $("context-percent").textContent = `${reading.percent}% used`;
+
+  // The reading the gauge cannot carry: the figure that is left, the meter, and
+  // the two numbers the meter is a fraction of. The chip has the percentage;
+  // this is what it is a percentage *of*.
+  const remaining = Math.max(reading.ceiling - reading.used, 0);
+  $("context-remaining").textContent = remaining.toLocaleString();
+  $("context-remaining-label").textContent = reading.summarizes
+    ? "until summarizing"
+    : "tokens left";
+  $("context-panel-fill").style.width = `${(reading.fraction * 100).toFixed(1)}%`;
+  $("context-in-context").textContent =
+    `${reading.used.toLocaleString()} in context`;
+  $("context-ceiling").textContent =
+    `${reading.ceiling.toLocaleString()} ${reading.summarizes ? "to summarize" : "ceiling"}`;
 
   const facts = $("context-facts");
   facts.replaceChildren();
@@ -8560,55 +8643,31 @@ function renderContextMenu(view) {
     facts.append(el("dt", null, label));
     facts.append(el("dd", null, value));
   };
-  const remaining = Math.max(reading.ceiling - reading.used, 0);
-  fact(
-    reading.summarizes ? "until summarizing" : "room left",
-    `${remaining.toLocaleString()} tokens`,
-  );
-  fact(
-    "in context",
-    `${reading.used.toLocaleString()} of ${reading.ceiling.toLocaleString()}`,
-  );
-  if (reading.capacity) fact("model window", `${reading.capacity.toLocaleString()} tokens`);
   const usage = frame.usage || {};
-  const call = [];
-  if (usage.prompt_tokens != null) call.push(`${usage.prompt_tokens.toLocaleString()} in`);
+  if (usage.prompt_tokens != null) fact("prompt", usage.prompt_tokens.toLocaleString());
   if (usage.completion_tokens != null) {
-    call.push(`${usage.completion_tokens.toLocaleString()} out`);
+    fact("reply", usage.completion_tokens.toLocaleString());
   }
-  if (call.length) fact("last model call", call.join(" · "));
+  if (reading.capacity) fact("model window", `${reading.capacity.toLocaleString()} tokens`);
 
   // The spend: this branch's day, and the session's when the two differ. The
   // open branch's figure comes from the frame rather than the session list,
   // which is only as fresh as the last open (D37).
   const cost = frame.cost_today || null;
   const branch = costLine(cost) || "unpriced";
-  $("context-today").textContent = branch;
   const costs = $("context-costs");
   costs.replaceChildren();
+  costs.append(el("dt", null, "this branch"));
+  costs.append(el("dd", null, branch));
   const session = sessionCostToday(view, cost);
   const whole = session ? costLine(session) || "unpriced" : null;
   // Two rows only when they say different things: with one branch, or with
-  // branches whose figures add up to this one's, the badge above is already the
+  // branches whose figures add up to this one's, the figure above is already the
   // answer and a pair of identical rows would be noise.
   if (whole !== null && whole !== branch) {
-    costs.append(el("dt", null, "this branch"));
-    costs.append(el("dd", null, branch));
     costs.append(el("dt", null, "whole session"));
     costs.append(el("dd", null, whole));
   }
-
-  const notes = [];
-  if (!cost) notes.push("nothing today could be priced");
-  else {
-    if (cost.estimated) notes.push("estimated from declared rates");
-    if (cost.unpriced > 0) {
-      notes.push(
-        `${cost.unpriced} ${cost.unpriced === 1 ? "step" : "steps"} could not be priced`,
-      );
-    }
-  }
-  $("context-note").textContent = notes.join(" · ");
 }
 
 // The session's day, summed from the branches the client already holds. A fork

@@ -327,9 +327,12 @@ Final until explicitly reversed here, with a new entry.
   are now one surface, mirroring the context bar at the bottom that answers "what can
   the model see".
   **A row says what a model is.** "deepseek or qwen" told a user nothing; a row now
-  carries local-or-cloud (derived from the endpoint, so a stored column cannot disagree
-  with it), vision, and cost per million tokens in and out — from catalog columns that
+  carries vision and cost per million tokens in and out — from catalog columns that
   had existed since the first migration and that nothing had ever read.
+  *Amended:* local-or-cloud is stated once per group instead — the list is Local
+  above Cloud — because it is a fact about where a section's models run, derived
+  from the endpoint so a stored column cannot disagree with it. A row carries what
+  varies between models; location does not repeat down every one.
   **Policy is still the ceiling and privilege is still split.** The panel offers only
   what `policy.models` grants, enforced twice: the route iterates the granted names and
   `describe()` is scoped by `WHERE name = ANY(%s)`. Load and unload remain
@@ -3828,6 +3831,31 @@ Final until explicitly reversed here, with a new entry.
   `/api/health`, and an endpoint with no reader is dead code with a URL — the
   next person has to prove it is unused before removing it, and until then it is
   a surface nobody promised.
+
+- **D122 — The popovers are one surface with eight bodies.** Approval, reasoning,
+  machine, branch, context, tools, models and the working-directory chooser had
+  each grown a header, a radius and a row rhythm of their own; four copies of a
+  shadow is how four surfaces come to look like four families. They now share one
+  shell (panel, hairline, 12px radius, one shadow), one header band (title and a
+  right-aligned reading), one row (16px mark, flexible name, mono trailer, a
+  reserved 14px check) and one current state (a faint accent wash, accent ink and
+  the check). Captions divide groups; there is no footer row.
+
+  **The check is reserved, not drawn on selection.** Every row carries the 14px
+  mark and hides it with opacity, so becoming current does not move the name —
+  the N53 trade again, one column over. A row's action (`Unload`, a package
+  toggle) stays a control; the row itself is the choice.
+
+  **The caveats moved into the rows and the figures.** A mode above the ceiling
+  says `not permitted` on the row that is disabled; a price carries `~` for an
+  estimate and `+` for a floor. The working directory's commit control stays in
+  the crumb bar, where the target has a name; the bottom row and the explanatory
+  sentence under each menu are gone because they cost a line and said what the
+  row or the figure could say.
+
+  **The cost:** all eight share a scroll behaviour and a row height whether or
+  not a particular list wants them, and a surface that needs a different frame
+  has to override one grouped rule rather than own its own.
 
 ## Platform ground truth
 
