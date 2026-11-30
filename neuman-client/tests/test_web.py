@@ -2904,6 +2904,65 @@ def test_the_running_commands_chip_is_on_the_status_line():
     assert head and "Running" in head.group(1), "the panel is not titled for what it lists"
 
 
+def test_the_model_chip_is_a_20_character_abbreviation():
+    """The chip is a glance; the title and accessible name carry the rest.
+
+    A model name can be longer than the whole status line — a provider namespace
+    plus a version, a size and a quantisation — so the chip caps it at 20
+    characters, the same budget the working-directory chip uses. The namespace
+    is dropped first, because it is the shared head of every name it prefixes,
+    and the model segment is then shortened in the middle: the family at the
+    front and the instruction or quantisation tail are what identify it.
+    """
+
+    src = WEB
+    script = (src / "neuman.js").read_text()
+    styles = re.sub(r"/\*.*?\*/", "", (src / "neuman.css").read_text(), flags=re.S)
+
+    assert "const MODEL_MAX = 20;" in script
+    match = re.search(
+        r"function abbreviateModel\(name, max = MODEL_MAX\)\s*\{(.*?)\n\}", script, re.S
+    )
+    assert match, "abbreviateModel is gone; this test would pass vacuously"
+    body = match.group(1)
+    assert 'full.split("/")' in body, "the provider namespace is not split off"
+    assert "parts[parts.length - 1]" in body, "the model segment is not the tail"
+    assert "`…/${tail}`" in body, "a dropped provider keeps no marker"
+    assert "shortenMiddle(tail, max)" in body, (
+        "a long model segment is not shortened in the middle"
+    )
+
+    paint = re.search(r"function paintModelName\(model\)\s*\{(.*?)\n\}", script, re.S)
+    assert paint, "paintModelName is gone; this test would pass vacuously"
+    paint_body = paint.group(1)
+    assert '$("gpu-model").textContent = abbreviateModel(full)' in paint_body, (
+        "the chip still prints the whole model name"
+    )
+    assert 'setHint($("gpu-toggle"), "Models", "model", detail)' in paint_body, (
+        "the full name does not reach the chip's title"
+    )
+    assert 'setAttribute("aria-label"' in paint_body, (
+        "the shortened name is the whole of what assistive tech hears"
+    )
+    assert "[full, modelChipReason]" in paint_body, (
+        "the title does not carry the full model name"
+    )
+
+    # Every writer goes through the painter; a direct write would skip the cap
+    # and leave one path where the chip grows again.
+    assert "paintModelName(" in script
+    assert script.count("paintModelName(") >= 4
+    assert '$("gpu-model").textContent = model || "no model"' not in script
+
+    # The backstop for a window narrower than the 20-character cap: the tail
+    # goes, because there is nothing left to drop.
+    chip = re.search(r"#gpu-model\s*\{([^}]*)\}", styles)
+    assert chip, "#gpu-model is gone; this test would pass vacuously"
+    assert "text-overflow: ellipsis" in chip.group(1), (
+        "a narrow status line has no ellipsis backstop"
+    )
+
+
 def test_the_model_chooser_picks_from_the_row_and_splits_local_from_cloud():
     """The row is the choice, and the list is two labelled groups.
 
@@ -4416,6 +4475,42 @@ def test_the_context_bar_reads_the_field_the_server_sends():
     assert "#context-bar.bad  #context-fill" in styles
     assert 'classList.toggle("warn"' in script
     assert 'classList.toggle("bad"' in script
+
+
+def test_the_context_reading_is_not_the_loudest_thing_in_its_panel():
+    """The remaining figure is a reading, not a headline.
+
+    The panel has one job: say how full the context is and what it cost. The
+    remainder was 21px and 600 weight beside 12px facts, so the smallest number
+    in the panel was the loudest thing in it. It now shares the facts' size and
+    weight; the bar carries the emphasis.
+    """
+
+    src = WEB
+    markup = (src / "index.html").read_text()
+    styles = re.sub(r"/\*.*?\*/", "", (src / "neuman.css").read_text(), flags=re.S)
+
+    assert 'class="context-figure" id="context-remaining"' in markup
+    assert "context-big" not in markup and "context-big" not in styles, (
+        "the stale 'big' class is still in the tree"
+    )
+
+    figure = re.search(r"\.context-figure\s*\{([^}]*)\}", styles)
+    assert figure, ".context-figure is gone; this test would pass vacuously"
+    assert "font: 12px ui-monospace, monospace" in figure.group(1), (
+        "the remaining figure is not the size of the facts"
+    )
+    assert "21px" not in figure.group(1) and "600" not in figure.group(1), (
+        "the remaining figure is big or bold again"
+    )
+    label = re.search(r"\.context-what\s*\{([^}]*)\}", styles)
+    assert label and "font-size: 12px" in label.group(1), (
+        "the 'until summarizing' label is a different size from its figure"
+    )
+    facts = re.search(r"\.context-facts\s*\{([^}]*)\}", styles)
+    assert facts and "font-size: 12px" in facts.group(1), (
+        "the reading is not the size of the facts it sits above"
+    )
 
 
 def test_the_context_bar_hides_without_a_window():

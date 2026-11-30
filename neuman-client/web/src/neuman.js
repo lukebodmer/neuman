@@ -119,6 +119,10 @@ let accountDefaults = { model: null, reasoning: null, tools: null };
 // the policy alone.
 let policyState = null;
 let modelInfo = new Map();
+// The reason the GPU chip has no device to report, from the last model state.
+// Held beside the model name so the chip's title can be repainted when the
+// branch's model changes without waiting for the model-state poll.
+let modelChipReason = "";
 let branchApproval = null;
 // The draft has no branch yet; its choices are staged here and written onto the
 // root branch when the first message creates it.
@@ -3599,6 +3603,10 @@ async function saveWorkingDir(next) {
 // and the wrench onto a second row, which made the card taller and the picker
 // shorter. Twenty keeps the line one row and still names the tail.
 const CWD_MAX = 20;
+// The longest a model name is allowed to be on the status line, for the same
+// reason: the line holds several chips, and a provider namespace can be longer
+// than every other control on it.
+const MODEL_MAX = 20;
 
 // A long ancestor is cut at the middle first, at 14 characters: the start and
 // the end identify a folder, and dropping the whole segment would make a deep
@@ -3644,6 +3652,28 @@ function abbreviatePath(path, max = CWD_MAX) {
   const budget = max - lead().length;
   if (text.length > budget) text = shortenMiddle(text, budget);
   return lead() + text;
+}
+
+// A model name at a glance. The provider namespace is every name's shared head
+// — `openrouter/qwen3-coder` says more in its tail than its head — so it is
+// dropped before the name is cut, the way `abbreviatePath` drops a path's
+// ancestors. A dropped namespace keeps its marker, because two chips that read
+// `qwen3-coder` for `local/qwen3-coder` and `openrouter/qwen3-coder` would
+// otherwise look the same.
+//
+// What is left is shortened in the middle, so a long model keeps its family and
+// its instruction or quantisation suffix. The cap is applied here rather than
+// in CSS: `text-overflow: ellipsis` cuts the tail, and the tail is the part that
+// names the model. The title and the accessible name carry the whole name in
+// both cases.
+function abbreviateModel(name, max = MODEL_MAX) {
+  if (!name) return "";
+  const full = String(name);
+  if (full.length <= max) return full;
+  const parts = full.split("/").filter(Boolean);
+  const tail = parts.length > 1 ? parts[parts.length - 1] : full;
+  if (parts.length > 1 && tail.length + 2 <= max) return `…/${tail}`;
+  return shortenMiddle(tail, max);
 }
 
 function showWorkingDir(value) {
@@ -4822,17 +4852,27 @@ async function loadModelState(after = null) {
 // no longer repeats it. What is left is the one thing with nowhere else to live:
 // the model dropdown is hidden for an operator, so this is where the current model
 // shows at a glance.
+// The chip is the glance; the title and the accessible name carry the whole
+// name. `abbreviateModel` drops the provider first, then shortens the model
+// segment in the middle, so the part that names the model survives the cap.
+function paintModelName(model) {
+  const full = model || "no model";
+  $("gpu-model").textContent = abbreviateModel(full);
+  const detail = [full, modelChipReason].filter(Boolean).join(" — ");
+  setHint($("gpu-toggle"), "Models", "model", detail);
+  $("gpu-toggle").setAttribute("aria-label", `Model: ${full} — open the models panel`);
+}
+
 function paintGpuChip(gpu) {
   const model = $("model").value;
-  $("gpu-model").textContent = model || "no model";
 
   // The GPU's own state reaches the chip only as a tooltip now. "no GPU" was
   // wrong on a machine with a 3090 in it — the sampler had a driver version
   // mismatch and could only report absence — so when there is a reason, the
   // reason is what the title says (N79).
   const device = (gpu && gpu.devices && gpu.devices[0]) || null;
-  setHint($("gpu-toggle"), "Models", "model",
-    device ? "" : (gpu && gpu.unavailable_because) || "");
+  modelChipReason = device ? "" : (gpu && gpu.unavailable_because) || "";
+  paintModelName(model);
 }
 
 function renderModelPanel(body) {
@@ -5199,7 +5239,7 @@ function applyBranchChoices(view) {
     else delete reasoningChoice[model];
   }
   paintReasoning();
-  $("gpu-model").textContent = model || "no model";
+  paintModelName(model);
   if (policyState) renderApproval(policyState.policy || {});
   paintBranchChip();
   paintMachineChip();
@@ -5234,7 +5274,7 @@ function applyDraftChoices() {
     else delete reasoningChoice[model];
   }
   paintReasoning();
-  $("gpu-model").textContent = model || "no model";
+  paintModelName(model);
   if (policyState) renderApproval(policyState.policy || {});
 }
 

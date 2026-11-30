@@ -157,6 +157,16 @@ shape is drawn — an operator's chip that opens the models card, or a plain
 `<select>` for everyone else, whose only chooser it is because
 `/api/models/state` is operator-only (D32).
 
+**The chip names the model in 20 characters.** The whole name is in the panel,
+which is where a choice is made, but the status line has a row of chips to hold
+and a provider namespace is the shared head of every name it prefixes. The
+abbreviation drops the namespace first (`…/qwen3-coder`) and then shortens the
+model segment in the middle, so the family and the instruction or quantisation
+tail survive; a name with no namespace is cut the same way. The cap is in the
+script rather than CSS, because `text-overflow: ellipsis` cuts the tail — the
+part that names the model — and the `title` and accessible name carry the whole
+name.
+
 **The model list is the control.** A row is a button: pressing it selects the
 model, and a local model that is not resident loads in the same press. `Unload`
 is the one action that is not selection, so it sits beside the row's button
@@ -940,6 +950,10 @@ how much room is left — "17,880 tokens until summarizing", "12,431 of
 and the session's when the two differ — a fork, or two branches that both ran
 today. The gauge and the panel are drawn from one function (`contextReading`),
 so the fill and the figures cannot describe different numbers.
+
+The remaining figure is a reading, not a headline: it is set at the size of the
+facts under it, because the bar is what answers "how full", and a 21px
+remainder made the smallest number in the panel the loudest thing in it.
 
 **Open on open.** A `usage` frame is only spoken while a turn runs, so the
 branch payload carries `last_usage` — the last `response_final` row's counts,
