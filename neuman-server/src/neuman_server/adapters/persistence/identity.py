@@ -78,6 +78,11 @@ class AccountRow:
     # deliberate "no tools". Stored as JSONB, kept as a tuple like a branch's
     # `tool_selection` so the two read the same way.
     default_tools: tuple[str, ...] | None = None
+    # The keyboard shortcuts this account changed, action id to chord (D126).
+    # None or `{}` is every default; the client owns the action set and the
+    # defaults, so a stored map holds only the overrides and an action this
+    # build does not know is preserved rather than interpreted here.
+    keybindings: dict[str, str] | None = None
 
     @classmethod
     def of(cls, row: dict[str, Any]) -> AccountRow:
@@ -98,6 +103,7 @@ class AccountRow:
             default_tools=(
                 None if row.get("default_tools") is None else tuple(row["default_tools"])
             ),
+            keybindings=row.get("keybindings"),
         )
 
     @property
@@ -460,15 +466,21 @@ class AccountStore:
         palette: str | None = None,
         collapse_reasoning: bool | None = None,
         active_minutes: int | None = None,
+        keybindings: dict[str, str] | None = None,
     ) -> AccountRow | None:
         """Update one account's client preferences, leaving unnamed ones alone.
 
         A partial update rather than a whole-record write: the client PATCHes one
         control at a time, and a full replace would make the palette picker and
         the reasoning checkbox each capable of reverting the other if two tabs
-        were open. `None` means "not mentioned", which is why neither field can
-        be set to NULL — the columns are `NOT NULL` and the absence of a value
-        here is already carrying a different meaning.
+        were open. `None` means "not mentioned", which is why the scalar fields
+        cannot be set to NULL — the columns are `NOT NULL` and the absence of a
+        value here is already carrying a different meaning.
+
+        `keybindings` is the exception the map needs: `{}` is a real value (clear
+        every override) and is stored as NULL so "no overrides" has one
+        representation. The route owns the shape check; this layer stores the
+        map.
 
         Returns None if the account does not exist.
         """
@@ -489,6 +501,11 @@ class AccountStore:
         if active_minutes is not None:
             sets.append("active_minutes = %s")
             args.append(active_minutes)
+        if keybindings is not None:
+            from psycopg.types.json import Jsonb
+
+            sets.append("keybindings = %s")
+            args.append(Jsonb(keybindings) if keybindings else None)
         if not sets:
             # Nothing named: report the current state rather than writing. A
             # no-op PATCH is a legitimate request and not worth a round trip to

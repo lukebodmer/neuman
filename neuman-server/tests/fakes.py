@@ -93,6 +93,7 @@ class FakeAccountRecord:
     default_model: str | None = None
     default_reasoning: str | None = None
     default_tools: tuple[str, ...] | None = None
+    keybindings: dict[str, str] | None = None
 
     @property
     def disabled(self) -> bool:
@@ -316,6 +317,7 @@ class FakeAccounts:
         palette: str | None = None,
         collapse_reasoning: bool | None = None,
         active_minutes: int | None = None,
+        keybindings: dict[str, str] | None = None,
     ) -> FakeAccountRecord | None:
         if palette is not None and palette not in self.PALETTES:
             raise ValueError(f"unknown palette: {palette!r}")
@@ -330,6 +332,8 @@ class FakeAccounts:
             row.collapse_reasoning = collapse_reasoning
         if active_minutes is not None:
             row.active_minutes = active_minutes
+        if keybindings is not None:
+            row.keybindings = dict(keybindings) or None
         return row
 
     # The ceiling, held here for the same reason the real store holds it: the

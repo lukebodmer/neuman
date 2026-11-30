@@ -291,6 +291,34 @@ prose on both sides, and its subjects use `--work` — a neutral set a step back
 from the prose's `--text` — so the two registers do not scan alike: the answer
 is what you read, the run is what happened.
 
+**A run folds to a line that says what it was.** A chain of twenty steps pushes
+the answer off the window, so the run carries a header — `▾ 20 steps · 8
+thoughts · 12 calls` — and a press on it hides the rows and the stage, leaving
+the header as the chain. The header is placed absolutely above the rows and the
+run pays for it in `padding-top`, because a count wide enough to say `20 steps`
+must not widen the verb gutter every row's columns come from; it appears at
+three steps, so a single call is not given a caption it does not need. A failure
+or a wait stays a word on the header (`1 failed`, `waiting`) in the colour it
+already has, so folding a chain never hides the one outcome a reader has to act
+on. **A verdict is not reasoning**: a call blocked on a person puts the stage
+back with `needs-verdict` even while the rest of the chain stays folded (N89).
+The cost is one line per long run, and a fold above the reader moves everything
+below it up by the chain's height — the gesture's point, but a jump. The fold is
+a reading choice rather than an account setting, so it lives with the view:
+reopening the session builds its chains open again, unless the setting below
+asks for them folded.
+
+**The setting is the same fold, chosen in advance.** "Collapse the reasoning
+chain" folds every run as it starts and keeps it folded while it streams; the
+header's number ticks as each step lands and a small dot pulses between them, so
+a reader who does not want to see reasoning still sees that reasoning is
+happening. The rows and the stage are still built and still filled — the
+preference decides what is shown, not what is recorded — so opening the chain
+shows the same thinking and the same card a live one would have. Turning the
+setting on or off reaches the chains already on screen, not only the next one.
+The cost is that a folded chain says how much happened, not what: the detail is
+one press away, and a reader who never presses it is trusting the reply.
+
 ## Tool cards
 
 A tool call is two elements from one source: a **row** in the timeline and the
@@ -526,9 +554,9 @@ written.
 
 ## Settings, a centred modal
 
-Seven sections — **Interface**, **Account**, **Sessions**, **Model**, **Tools**,
-**Permissions**, **Usage** — chosen from a column of tabs on the left, with the
-account's name above them and Sign out pinned below.
+Eight sections — **Interface**, **Key bindings**, **Account**, **Sessions**,
+**Model**, **Tools**, **Permissions**, **Usage** — chosen from a column of tabs
+on the left, with the account's name above them and Sign out pinned below.
 
 **It is not a corner card, and not a column.** It was both, in that order. A
 resizable full-height column was more furniture than a reading needed; a 360px
@@ -552,7 +580,7 @@ height of its content, so the column grew to the tallest pane and the dialog's
 own `overflow: hidden` cut the end off. `min-height: 0` on that column is the
 whole fix, and it is load-bearing rather than tidy — the same trap is one level
 down, which is why the body carries it too. Every section opens at its own top,
-because one scrollport serves all seven and a section left scrolled would hand
+because one scrollport serves all eight and a section left scrolled would hand
 its offset to the next one.
 
 **A scrim makes it modal rather than merely on top.** The generic click-away
@@ -582,9 +610,12 @@ optimistically and reverted if the write fails, which is the one place in this
 client that is right — a theme's whole purpose is to be seen immediately, and a
 round trip before the colours move reads as a broken control.
 
-The reasoning preference governs *staging only* — the row is still built and
-still filled, because a preference that suppressed it would hide the fact that
-the model thought at all, and a history row still opens when pressed.
+The reasoning preference is a **mode, not a staging tweak**: the chain folds to
+its counting header from the first step, rows and card with it, and the number
+ticks as each step lands (see "A run folds to a line" above). Thinking and tool
+calls are still built and still filled — a preference that suppressed them
+would hide the fact that the model thought at all, and a history row still opens
+when pressed.
 
 **Sessions** holds one number: **Keep sessions active for** — how long a session
 stays in the working set after it was last opened or had anything said in it
@@ -1068,6 +1099,51 @@ because there is nothing newer than the draft to walk to. Clearing `followTail`
 is what keeps a streaming reply from dragging the reader back to the bottom
 mid-review, a `current` ring marks the message the cursor is on, and an edit, a
 blur, or Escape ends the review — Escape returning to the tail.
+
+## Keyboard shortcuts
+
+Every surface in the status line and the account corner has a chord, and the
+chords are one registry (`SHORTCUTS` in `neuman.js`). The same list feeds the
+dispatcher, the tooltip painter and the Settings › **Key bindings** pane, so an
+action cannot be half-added: a shortcut with no tooltip, or a pane row that
+records a chord nothing runs, is the drift the single list removes (D126).
+
+The defaults are mnemonic — approval `Alt+A`, reasoning `Alt+R`, models `Alt+M`,
+machine `Alt+H` (host, because M is the model), branches `Alt+B`, working
+directory `Alt+W`, tools `Alt+T`, context `Alt+G`, running commands `Alt+J`,
+sessions `Alt+S`, settings `Alt+,`. **Models is two shapes:** an operator's chip
+opens the models card, while everyone else's `<select>` gets focus and its
+native picker where the browser offers one. **Sessions** opens the rail and puts
+the caret in its filter; pressing the chord again folds it. A chip that is
+hidden in this session — one branch, no jobs, no reasoning levels, fewer than
+two tools, no context reading — has nothing to open, and its chord does nothing.
+
+**A chord is a modifier plus one printable key.** A bare key is refused because
+the composer takes typing from anywhere in the window, and Escape, Tab, Enter,
+the arrows, Space and Backspace/Delete are refused because they already mean
+something where they land. The browser's editing chords (`Ctrl/Cmd+C/V/X/A/Z`)
+are reserved too: `Cmd/Ctrl+V` is input, not an act on the page. The cost: no
+`?` help binding, no function keys, one chord per action rather than a sequence.
+A chord with Ctrl, Alt or Cmd is matched on `event.code` rather than
+`event.key`, because macOS composes Option+letter into a character — `Option+A`
+arrives as `å` — and Ctrl+letter can arrive as a control character. The base key
+is the keycap, not the character the layout produces under the modifier.
+
+**The chord is in the hover text.** `setHint` writes
+`Approval level (Alt+A) — safe: ask before writes` into the `title` the control
+already had and keeps the state detail on the element, so a keymap change can
+repaint every tooltip without re-running the painters. The same chord goes into
+`aria-keyshortcuts` (with `Control` spelled out, as the attribute requires); the
+native tooltip is a pointer's affordance, and this is the keyboard's. The
+Settings pane records a new chord from the next keydown, refuses a duplicate and
+names the action already holding it, and writes only the overrides through
+`PATCH /api/me/interface`. Settings is modal, so the shortcuts pause inside it
+except the one that closes it, and the pane says so.
+
+The defaults assume Chromium, the browser Neuman opens. Firefox reserves
+Alt+letter for its own menu bar, so a default can be eaten there; the editor is
+the way out, and the map follows the account rather than the browser (D53,
+D126).
 
 ## The choosers
 

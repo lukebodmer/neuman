@@ -4360,7 +4360,12 @@ def test_the_identity_response_carries_the_interface_preferences(surface, client
 
     authenticate(surface, client)
 
-    prefs = {"palette": "dark", "collapse_reasoning": False, "active_minutes": 30}
+    prefs = {
+        "palette": "dark",
+        "collapse_reasoning": False,
+        "active_minutes": 30,
+        "keybindings": {},
+    }
 
     me = client.get("/api/me")
     assert me.status_code == 200, me.text
@@ -4425,6 +4430,7 @@ def test_one_preference_changes_without_disturbing_the_others(surface, client):
         "palette": "nord",
         "collapse_reasoning": False,
         "active_minutes": 30,
+        "keybindings": {},
     }
 
     second = client.patch(
@@ -4436,6 +4442,7 @@ def test_one_preference_changes_without_disturbing_the_others(surface, client):
         "palette": "nord",
         "collapse_reasoning": True,
         "active_minutes": 30,
+        "keybindings": {},
     }
 
     third = client.patch("/api/me/interface", json={"active_minutes": 0}, headers=headers)
@@ -4445,6 +4452,7 @@ def test_one_preference_changes_without_disturbing_the_others(surface, client):
         "palette": "nord",
         "collapse_reasoning": True,
         "active_minutes": 0,
+        "keybindings": {},
     }
 
 
@@ -4494,6 +4502,82 @@ def test_the_working_set_window_is_a_bounded_whole_number(surface, client):
         )
         assert response.status_code == 200, (value, response.text)
         assert response.json()["active_minutes"] == value
+
+
+def test_keybindings_ride_with_the_interface_and_round_trip(surface, client):
+    """A map of action id to chord, stored with the account and read at sign-in.
+
+    The ids are the client's, not the server's: `future_action` is a shape-valid
+    id this server has never heard of, and it must survive the round trip so a
+    newer window can use an older core (D126).
+    """
+
+    csrf = authenticate(surface, client)
+    headers = {"x-csrf-token": csrf}
+    changed = {"approval": "Alt+P", "future_action": "Ctrl+Shift+K"}
+
+    response = client.patch("/api/me/interface", json={"keybindings": changed}, headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.json()["keybindings"] == changed
+
+    me = client.get("/api/me")
+    assert me.status_code == 200, me.text
+    assert me.json()["interface"]["keybindings"] == changed
+
+    login = client.post("/api/login", json={"username": "alice", "password": PASSWORD})
+    assert login.status_code == 200, login.text
+    assert login.json()["interface"]["keybindings"] == changed
+
+
+def test_clearing_keybindings_returns_to_the_defaults(surface, client):
+    """`{}` is a real write, not "unchanged": it drops every override."""
+
+    csrf = authenticate(surface, client)
+    headers = {"x-csrf-token": csrf}
+
+    set_ = client.patch(
+        "/api/me/interface",
+        json={"keybindings": {"approval": "Alt+P"}},
+        headers=headers,
+    )
+    assert set_.status_code == 200, set_.text
+    assert surface.accounts.rows["alice"].keybindings == {"approval": "Alt+P"}
+
+    cleared = client.patch("/api/me/interface", json={"keybindings": {}}, headers=headers)
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["keybindings"] == {}
+    # NULL and `{}` are one state: "every default", with one representation.
+    assert surface.accounts.rows["alice"].keybindings is None
+
+
+def test_keybindings_are_shape_checked_not_enumerated(surface, client):
+    """Refused when the map is not a bounded object of id to printable chord.
+
+    An action id this server does not know is *accepted* — the registry is the
+    client's (D126) — so the refusal is about shape, not membership. A value
+    that is shape-valid but meaningless to the window is ignored there, which is
+    the same tolerance an older client gives a newer action.
+    """
+
+    csrf = authenticate(surface, client)
+    headers = {"x-csrf-token": csrf}
+
+    bad = [
+        "Alt+A",
+        ["Alt+A"],
+        {"approval": 1},
+        {"approval": ""},
+        {"approval": "Alt+A\n"},
+        {"Not An Id": "Alt+A"},
+        {"approval": "A" * 41},
+        {f"action{index}": "Alt+A" for index in range(65)},
+    ]
+    for value in bad:
+        response = client.patch(
+            "/api/me/interface", json={"keybindings": value}, headers=headers
+        )
+        assert response.status_code == 400, (value, response.text)
+        assert response.json()["error"] == "invalid_keybindings", value
 
 
 # -- the account's own instructions -------------------------------------------

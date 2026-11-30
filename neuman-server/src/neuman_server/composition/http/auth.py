@@ -8,6 +8,7 @@ behaviour (D9, D68).
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Any
 
 from ...adapters.persistence import AccountStore, AuditStore, SessionStore
@@ -33,6 +34,15 @@ _log = get_logger("neuman.server.http.auth")
 
 _MAX_NAME = 64
 _MAX_PASSWORD = 1024
+
+# The keybinding map is bounded by shape rather than by the client's action
+# list (D126): a newer client may know an action this server does not, and an
+# older one ignores ids it cannot name. These are cheap guards against a
+# preference row becoming an arbitrary blob, not a second registry.
+_MAX_KEYBINDINGS = 64
+_MAX_CHORD = 40
+_ACTION_ID = re.compile(r"[a-z][a-z0-9_-]{0,31}")
+_CHORD = re.compile(rf"[!-~]{{1,{_MAX_CHORD}}}")
 # A minimum, not a composition rule. Length is the only requirement that
 # reliably buys entropy; the rest is theatre that pushes people to reuse.
 MIN_PASSWORD = 12
@@ -320,7 +330,12 @@ async def _preferences(conn: Any, name: str) -> dict[str, Any]:
         # defaults rather than raising: a missing preference must never be the
         # thing that fails a login.
         return {
-            "interface": {"palette": "dark", "collapse_reasoning": False, "active_minutes": 30},
+            "interface": {
+                "palette": "dark",
+                "collapse_reasoning": False,
+                "active_minutes": 30,
+                "keybindings": {},
+            },
             "instructions": "",
             "defaults": {"model": None, "reasoning": None, "tools": None},
         }
@@ -329,6 +344,9 @@ async def _preferences(conn: Any, name: str) -> dict[str, Any]:
             "palette": row.palette,
             "collapse_reasoning": row.collapse_reasoning,
             "active_minutes": row.active_minutes,
+            # None and `{}` are both "every default". The wire always carries
+            # an object so the client has one shape to read.
+            "keybindings": row.keybindings or {},
         },
         "instructions": row.instructions,
         "defaults": _defaults_json(row),
@@ -361,6 +379,7 @@ async def _set_interface(request: Request) -> Response:
     palette = body.get("palette")
     collapse = body.get("collapse_reasoning")
     minutes = body.get("active_minutes")
+    keybindings = body.get("keybindings")
 
     # Typed before the store sees them. The CHECK constraint would catch a bad
     # palette and the column type would catch a non-boolean, but both arrive as
@@ -373,6 +392,19 @@ async def _set_interface(request: Request) -> Response:
         return JSONResponse({"error": "invalid_collapse_reasoning"}, status_code=400)
     if minutes is not None and (isinstance(minutes, bool) or not isinstance(minutes, int)):
         return JSONResponse({"error": "invalid_active_minutes"}, status_code=400)
+
+    # An object of action id to chord, and nothing else. The ids and chords are
+    # shape-checked rather than enumerated: the registry is the client's, and a
+    # server-side copy of it would refuse an action a newer client added (D126).
+    # A value that passes this but means nothing to the client is ignored there.
+    if keybindings is not None:
+        if not isinstance(keybindings, dict) or len(keybindings) > _MAX_KEYBINDINGS:
+            return JSONResponse({"error": "invalid_keybindings"}, status_code=400)
+        for action, chord in keybindings.items():
+            if not isinstance(action, str) or not _ACTION_ID.fullmatch(action):
+                return JSONResponse({"error": "invalid_keybindings"}, status_code=400)
+            if not isinstance(chord, str) or not _CHORD.fullmatch(chord):
+                return JSONResponse({"error": "invalid_keybindings"}, status_code=400)
 
     async with connection(request) as conn:
         try:
@@ -400,6 +432,7 @@ async def _set_interface(request: Request) -> Response:
                 palette=palette,
                 collapse_reasoning=collapse,
                 active_minutes=minutes,
+                keybindings=keybindings,
             )
         except ValueError:
             # An unknown palette. The known set is small and public — it is in
@@ -422,6 +455,7 @@ async def _set_interface(request: Request) -> Response:
                 "palette": row.palette,
                 "collapse_reasoning": row.collapse_reasoning,
                 "active_minutes": row.active_minutes,
+                "keybindings": row.keybindings or {},
             }
         )
 

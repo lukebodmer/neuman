@@ -1062,12 +1062,16 @@ Final until explicitly reversed here, with a new entry.
   apart and never summed: a reservation is released when a turn fails, so one
   combined figure would visibly fall back down and read as broken accounting.
 
-  Interface preferences live in `localStorage`, like the rail's width: they
-  describe one browser, and syncing them would let one tab
-  change another's reading. The first one keeps the reasoning chain off the
-  stage — and it governs *staging only*. The row is still built and still
-  filled, because a preference that suppressed it would hide the fact that the
-  model thought at all, and the transcript is a record.
+  The reasoning preference — on the account with the theme and keymap (D53),
+  not in `localStorage` — is a **mode, not a staging tweak**: it folds every run
+  to its counting header — rows and card with it — from the first step, and the
+  number ticks as each step lands. The old shape kept only the reasoning row
+  from staging itself, which left the calls and the card on screen for a reader
+  who had just said they did not want to see reasoning, and made the setting's
+  name a promise the surface did not keep. The row is still built and still
+  filled, because suppressing it would hide the fact that the model thought at
+  all, and the transcript is a record; the preference decides what is *shown*,
+  not what is kept.
 
 - **D52 — The session filter searches what was *said*, server-side, over a
   derived index.** The rail's filter was a substring match over session titles
@@ -1206,6 +1210,10 @@ Final until explicitly reversed here, with a new entry.
   server refuses anything else, and the CHECK constraint backs that up), so a
   test asserts they agree. A theme added to four of the five is a button
   that 400s, or a theme nobody can reach.
+
+  The account's **keyboard shortcuts** are the next field of the same kind, and
+  follow the same reasoning: muscle memory belongs to the person, and the server
+  has to be able to write it (D126).
 
 - **D54 — Context is managed cheapest-first: mask stale spilled results, then
   merge an anchored structured summary over a task statement pinned verbatim.**
@@ -1526,14 +1534,6 @@ Final until explicitly reversed here, with a new entry.
   being read, or a turn another window is running in it — which has no surface
   on the transcript. So the badge and the heading can differ, by exactly the
   session the reader is looking at.
-
-  **The working set is closed by a hairline.** Where it ends and Pinned or the
-  dates begin, the rail draws a rule rather than a second heading: the groups
-  below carry their own labels, so a word here would be a word about nothing,
-  and the first row of history must not read as one more session in the set
-  above. It is drawn only when something follows it, and it is neutral `--line`
-  like the rail's other borders — the accent already marks the heading, and a
-  second hue on a line would say what `--edge-warn` says.
 
   **The order is the conversation, not the opening.** A row sits where the last
   thing said or done in it puts it, so clicking an old session adds it to the
@@ -3941,6 +3941,53 @@ Final until explicitly reversed here, with a new entry.
   composer's glyph row (attach, stop, send) keeps its own 20-unit grid at 18px,
   and the running-commands shell keeps the one it had, which already sat close to
   the family's weight.
+
+- **D126 — Keyboard shortcuts are an account-scoped map over controls that
+  already exist.** A chord opens the same surface its chip opens; it presses a
+  control, and grants nothing. The registry in the chat window is the one list:
+  the dispatcher, the tooltip painter and the Settings editor all read it, so an
+  action cannot exist in one and be missing from another. The defaults are
+  `Alt+A` approval, `Alt+R` reasoning, `Alt+M` models, `Alt+H` machine (H for
+  host, because M is the model), `Alt+B` branches, `Alt+W` working directory,
+  `Alt+T` tools, `Alt+G` context, `Alt+J` running commands, `Alt+S` sessions and
+  `Alt+,` settings. A chord is a modifier plus one printable key; bare keys and
+  the keys the window already gives a meaning to — Escape, Tab, Enter, the
+  arrows, Space, Backspace/Delete — are refused, and the browser's own editing
+  chords (`Ctrl/Cmd+C/V/X/A/Z`) are reserved. The cost: no `?` help binding, no
+  function keys, and one chord per action rather than a sequence.
+
+  **The map belongs to the account, and holds only the overrides.** It rides
+  with the identity beside the palette, because it is muscle memory rather than
+  a property of one browser, and because a future `customize-neuman` tool has to
+  be able to write it (D53). Storing the whole map would freeze today's defaults
+  into every account, so `NULL` and `{}` both mean "every default" and a row is
+  written only for an action that changed. The server checks the map's shape — a
+  bounded object of action id to printable chord — but not the action names: a
+  newer client may add one, an older client ignores ids it cannot name, and a
+  stored chord the client cannot parse falls back to the default (0006). The
+  cost: a conflict with one machine's browser follows the person to the next
+  machine, and the editor is where that is undone.
+
+  **A tooltip carries the name and the chord in force.** `setHint` puts
+  `Approval level (Alt+A) — safe: ask before writes` into the `title` the
+  control already had, stores the state detail on the element, and
+  `paintShortcutHints` rebuilds every one of them when the keymap changes. The
+  same value goes into `aria-keyshortcuts`, where the control modifier is
+  spelled `Control`; a screen reader gets the chord even though a native
+  tooltip is a pointer's affordance. A control with no binding keeps its
+  existing title.
+
+  **A command modifier is matched by physical key.** Option+letter composes a
+  character on macOS — Option+A arrives as `å` — and Ctrl+letter can arrive as a
+  control character, so a chord with Ctrl, Alt or Cmd takes its base key from
+  `event.code` rather than `event.key`. On every platform the recorder refuses a
+  chord without Ctrl, Alt or Cmd and refuses a duplicate, naming the action that
+  holds it. Settings is modal, so shortcuts pause inside it except the one that
+  closes it; a chip hidden in this session (one branch, no jobs, no reasoning
+  levels, fewer than two tools, no context reading) has nothing to open and its
+  chord does nothing. The cost of the defaults: Firefox reserves Alt+letter for
+  its menu bar, so some chords are eaten there; Chromium — the browser Neuman
+  opens — leaves them to the page, and the editor is the way out.
 
 ## Platform ground truth
 

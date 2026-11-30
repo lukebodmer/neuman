@@ -4133,35 +4133,159 @@ def test_settings_is_a_centred_modal_not_a_column_or_a_corner_card():
     assert scrim and "inset: 0" in scrim.group(1), "the scrim does not cover the window"
 
 
-def test_the_reasoning_preference_governs_unfolding_not_recording():
-    """The Interface toggle collapses the row; it never suppresses the thinking.
+def test_the_reasoning_preference_folds_each_chain_to_a_counting_line():
+    """The Interface toggle is a mode: the chain folds and the count moves.
 
-    A preference that stopped building the row would hide the fact that the
-    model thought at all, and the transcript is a record. So the row is always
-    created and always filled — the preference decides only whether it opens
-    itself, which is the part that pushes the reply down the window every turn.
+    It used to keep the reasoning row from staging itself. That left the row, the
+    calls and the stage on screen — for a reader who had just said they did not
+    want to see reasoning — and it made the setting's name a promise the surface
+    did not keep. The setting now folds the whole run to its header, hides the
+    rows and the card with it, and lets the count tick as each step lands. That
+    count is the only signal a folded live turn has, so it is not decoration.
 
-    Stored in `localStorage` rather than the database, like the rail's width: it
-    describes this browser, and syncing it would let one tab change another's
-    reading.
+    The row is still built and still filled: the preference decides the run's
+    fold, not whether the reasoning exists. A reader who opens the run sees the
+    same thinking and the same card a live one would have shown.
     """
 
     src = WEB
     markup = (src / "index.html").read_text()
     script = (src / "neuman.js").read_text()
+    code = re.sub(r"//.*", "", script)
+    styles = re.sub(r"/\*.*?\*/", "", (src / "neuman.css").read_text(), flags=re.S)
 
     assert 'id="pref-hide-reasoning"' in markup
-    assert "localStorage" in script and "hideReasoning" in script
+    assert "counts each step" in markup, (
+        "the setting still describes the old staging-only behaviour"
+    )
 
-    # The row is built unconditionally; only the unfold is gated.
-    frame = re.search(r'case "reasoning":(.*?)break;', _handle(script), re.S)
+    # A run is born with its header, and the preference folds it from the first
+    # step rather than only once the chain is long enough to be worth folding.
+    append = re.search(r"function appendWork\([^)]*\)\s*\{(.*?)\n\}", code, re.S)
+    assert append, "appendWork is gone; this test would pass vacuously"
+    body = append.group(1)
+    assert "ensureRunHead(workRun)" in body, "a run has no header to fold"
+    assert 'if (foldReasoning()) workRun.classList.add("folded")' in body, (
+        "the preference does not fold a live run as it starts"
+    )
+
+    # The fold is CSS over the same rows, not a second rendering path.
+    for selector in (
+        ".work-run.folded > .tool-row",
+        ".work-run.folded > .think-row",
+        ".work-run.folded > .step-detail",
+    ):
+        assert selector in styles, f"{selector} is not hidden when a run is folded"
+    assert ".work-run.folded > .step-stage { display: none; }" in styles, (
+        "a folded run still shows the live card"
+    )
+    # But a verdict is not reasoning, and the one thing a folded chain must never
+    # hide is the Approve button (N89).
+    assert ".work-run.folded.needs-verdict > .step-stage { display: block; }" in styles
+    assert "needs-verdict" in code, "nothing ever asks the verdict override for the stage"
+
+    # The count is the signal: a number that fades in as each step lands, and a
+    # dot for the time between steps.
+    paint = re.search(r"function paintRunHead\([^)]*\)\s*\{(.*?)\n\}", code, re.S)
+    assert paint, "paintRunHead is gone; this test would pass vacuously"
+    assert "runCounts(run)" in paint.group(1), "the header does not count the run"
+    assert 'head.setAttribute("aria-expanded"' in paint.group(1), (
+        "the fold is not announced as a disclosure"
+    )
+    assert "classList" in paint.group(1) and "tick" in paint.group(1)
+    assert ".run-count.tick" in styles and "run-tick" in styles, (
+        "the count switches without the subtle increment the setting exists for"
+    )
+    assert ".run-live" in styles, "a folded live run has no working indicator"
+
+    # The reasoning frame stages the thought as before; the fold is what hides
+    # it. Gating this on the preference was the old, silent version of the fold.
+    frame = re.search(r'case "reasoning":(.*?)break;', _handle(code), re.S)
     assert frame, "the reasoning frame handler is gone; this test would pass vacuously"
-    body = frame.group(1)
-    assert "reasoningBlock()" in body
-    assert "hideReasoning()" in body, "the preference does not reach the reasoning row"
-    assert "_body.dataset.raw" in body, (
+    frame_body = frame.group(1)
+    assert "reasoningBlock()" in frame_body
+    assert "foldReasoning()" not in frame_body, (
+        "the preference still gates whether the thinking row is built or staged"
+    )
+    assert "followStep(reasoningTurn)" in frame_body
+    assert "_body.dataset.raw" in frame_body, (
         "the thinking is no longer accumulated, so the preference is suppressing it"
     )
+
+    # A preference change reaches the chains already on screen, not only the next.
+    assert "applyRunFoldPreference()" in code
+    interface = re.search(r"function applyInterface\(prefs\)\s*\{(.*?)\n\}", code, re.S)
+    assert interface and "previousFold" in interface.group(1), (
+        "the client cannot tell whether the fold setting changed"
+    )
+
+
+def test_a_run_folds_to_one_line_and_opens_again():
+    """A long chain has a header that is its summary and its fold control.
+
+    Twenty steps push the answer off the window. The run now carries a line that
+    counts them and folds the rows away, and the line is the control that brings
+    them back. It is a real button with `aria-expanded`, because a disclosure a
+    keyboard cannot operate is not a disclosure.
+
+    The header is absolutely placed above the rows: a count wide enough to say
+    "20 steps" must not widen the verb gutter every row is aligned on. The run
+    pays for the line in `padding-top` instead, and only when the line is shown.
+    """
+
+    src = WEB
+    code = re.sub(r"//.*", "", (src / "neuman.js").read_text())
+    styles = re.sub(r"/\*.*?\*/", "", (src / "neuman.css").read_text(), flags=re.S)
+
+    assert "const RUN_FOLD_MIN = 3;" in code, "the threshold for a header is gone"
+    assert "function ensureRunHead" in code and "function toggleRun" in code
+    assert "function runCounts" in code
+
+    counts = re.search(r"function runCounts\(run\)\s*\{(.*?)\n\}", code, re.S)
+    assert counts, "runCounts is gone; this test would pass vacuously"
+    assert 'classList.contains("think-row")' in counts.group(1)
+    assert 'classList.contains("tool-row")' in counts.group(1)
+    assert "outcome-failed" in counts.group(1) and "outcome-waiting" in counts.group(1), (
+        "the summary cannot say a folded call failed or is waiting"
+    )
+
+    toggle = re.search(r"function toggleRun\(run\)\s*\{(.*?)\n\}", code, re.S)
+    assert toggle, "toggleRun is gone; this test would pass vacuously"
+    assert 'classList.contains("has-head")' in toggle.group(1), (
+        "a run with no header can still be toggled"
+    )
+    assert "setRunCollapsed(run" in toggle.group(1)
+
+    fold = re.search(r"function setRunCollapsed\(run, folded\)\s*\{(.*?)\n\}", code, re.S)
+    assert fold, "setRunCollapsed is gone; this test would pass vacuously"
+    assert 'run.classList.toggle("folded", folded)' in fold.group(1)
+    assert "paintRunHead(run)" in fold.group(1)
+    assert "grow(" in fold.group(1), (
+        "folding a run above the reader does not hold the transcript's foot"
+    )
+
+    # The header's own layout: absolute, so it cannot size the run's columns.
+    head = re.search(r"\.work-run > \.run-head\s*\{([^}]*)\}", styles)
+    assert head, ".run-head has no rule; this test would pass vacuously"
+    assert "position: absolute" in head.group(1), (
+        "the header is in the grid, so `20 steps` widens the verb gutter"
+    )
+    assert "display: none" in head.group(1), "the header is drawn on every short run"
+    assert ".work-run.has-head > .run-head { display: flex; }" in styles
+    assert ".work-run.has-head { padding-top: var(--run-head-h); }" in styles, (
+        "the run does not reserve the line the header draws on"
+    )
+
+    # The grip sits on the rail's x and turns with the fold.
+    assert ".run-grip" in styles and ".work-run.folded .run-grip svg" in styles
+    assert "rotate(-90deg)" in styles, "the chevron does not point at the fold"
+    # The press on the rail itself is the gesture the grip advertises.
+    assert "event.target !== run" in code and "getBoundingClientRect().left" in code, (
+        "the rail gutter no longer folds the chain"
+    )
+    # The count and the breakdown are the words; colour is never the only carrier.
+    assert '"thought"' in code and '"thoughts"' in code
+    assert '"call"' in code and '"calls"' in code
 
 
 def test_the_gauge_opens_the_reading_instead_of_carrying_a_caption():
@@ -7385,7 +7509,285 @@ def test_a_resume_cuts_the_projection_at_the_feeds_row():
     assert "replay(drawable(answer.messages || [], view.projectionSeq))" in open_.group(0)
 
 
-def test_a_socket_close_does_not_claim_the_turn_died():
+def test_every_shortcut_is_one_registry_the_markup_answers():
+    """The dispatcher, the tooltip painter and the editor share one list.
+
+    A shortcut added to the dispatcher but not to the editor is invisible; one
+    added to the editor but not to the dispatcher is a row that records a chord
+    nothing runs. The registry is the only list, so what is worth asserting is
+    that every action names a control the markup actually has, that the default
+    chords are unique, and that each control declares its default for assistive
+    technology before any JavaScript has run (D126).
+    """
+
+    script = (WEB / "neuman.js").read_text()
+    markup = (WEB / "index.html").read_text()
+
+    registry = re.search(r"const SHORTCUTS = \[(.*?)\n\];", script, re.S)
+    assert registry, "the shortcut registry is gone; this test would pass vacuously"
+    entries = re.findall(r"  \{\n(.*?)\n  \},", registry.group(1), re.S)
+    assert len(entries) >= 11, f"only {len(entries)} shortcuts in the registry"
+
+    actions = []
+    for entry in entries:
+        ident = re.search(r'id: "([\w-]+)"', entry)
+        label = re.search(r'label: "([^"]+)"', entry)
+        group = re.search(r'group: "([\w-]+)"', entry)
+        chord = re.search(r'defaultChord: "([^"]+)"', entry)
+        openers = re.search(r"openers: \[([^\]]*)\]", entry)
+        assert ident and label and group and chord and openers, entry
+        actions.append((ident.group(1), label.group(1), group.group(1), chord.group(1)))
+
+    required = {
+        "approval",
+        "reasoning",
+        "model",
+        "machine",
+        "branch",
+        "cwd",
+        "tools",
+        "context",
+        "jobs",
+        "sessions",
+        "settings",
+    }
+    ids = {action[0] for action in actions}
+    assert required <= ids, f"the registry lost an action: {sorted(required - ids)}"
+    chords = [action[3] for action in actions]
+    assert len(chords) == len(set(chords)), f"two defaults share a chord: {chords}"
+
+    groups = re.search(r"const KEY_GROUPS = \[(.*?)\n\];", script, re.S)
+    assert groups, "KEY_GROUPS is gone"
+    known_groups = set(re.findall(r'\["(\w+)", "', groups.group(1)))
+    assert {action[2] for action in actions} <= known_groups, (
+        "a shortcut names a group the pane does not draw"
+    )
+
+    for ident, _, _, chord in actions:
+        entry = next(item for item in entries if f'id: "{ident}"' in item)
+        openers = re.search(r"openers: \[([^\]]*)\]", entry)
+        assert openers, f"{ident} names no opener"
+        for opener in re.findall(r'"([\w-]+)"', openers.group(1)):
+            tag = re.search(
+                rf'<(?:button|select)[^>]*id="{re.escape(opener)}"[^>]*>', markup, re.S
+            )
+            assert tag, f"{ident} names {opener}, which the markup does not have"
+            assert 'aria-keyshortcuts="' in tag.group(0), (
+                f"{opener} does not declare its default chord for assistive technology"
+            )
+            assert f'aria-keyshortcuts="{chord}"' in tag.group(0), (
+                f"{opener} declares a chord other than {chord}"
+            )
+            assert "title=" in tag.group(0), f"{opener} has no hover text"
+
+
+def test_a_tooltip_carries_the_name_and_the_chord_that_is_in_force():
+    """The hover text is painted from the registry, not written per control.
+
+    A keymap change has to reach every tooltip without re-running every state
+    painter, so `setHint` stores the current detail and `paintShortcutHints`
+    rebuilds every title from it. The chord and the name are one function, so a
+    rebound action cannot leave a stale chord in one of eleven places.
+    """
+
+    script = (WEB / "neuman.js").read_text()
+
+    hint = re.search(r"function setHint\(.*?\n\}", script, re.S)
+    assert hint, "setHint() is gone; this test would pass vacuously"
+    assert "hintText(label, id, detail)" in hint.group(0)
+    assert 'setAttribute("aria-keyshortcuts"' in hint.group(0)
+    assert "node.dataset.hintDetail" in hint.group(0)
+
+    paint = re.search(r"function paintShortcutHints\(\) \{.*?\n\}", script, re.S)
+    assert paint, "paintShortcutHints() is gone; this test would pass vacuously"
+    assert 'querySelectorAll("[data-hint-id]")' in paint.group(0)
+    assert "hintText(node.dataset.hintLabel" in paint.group(0)
+
+    text = re.search(r"function hintText\(.*?\n\}", script, re.S)
+    assert text, "hintText() is gone"
+    assert "`${label} (${chord})`" in text.group(0), (
+        "the tooltip no longer says the control's name and its chord"
+    )
+    assert "${name} — ${detail}" in text.group(0), "the tooltip dropped the element's own state"
+
+    apply = re.search(r"function applyInterface\(.*?\n\}", script, re.S)
+    assert apply, "applyInterface() is gone"
+    for call in ("applyKeybindings();", "paintShortcutHints();", "paintKeybindings();"):
+        assert call in apply.group(0), f"a preference change does not reach {call}"
+
+
+def test_the_settings_key_bindings_pane_is_generated_from_the_registry():
+    """A row per action, a recorder, and one write of `{}` for the defaults.
+
+    The pane is not hand-written markup beside a hand-written handler: both are
+    the registry. The three things that make a recording safe are pinned here —
+    capture (so it beats the dispatcher), Escape to cancel, and a duplicate
+    check that names the action already holding the chord.
+    """
+
+    script = (WEB / "neuman.js").read_text()
+    markup = (WEB / "index.html").read_text()
+
+    for ident in ("tab-keys", "pane-keys", "keys-rows", "keys-note", "keys-reset"):
+        assert f'id="{ident}"' in markup, f"the Key bindings pane has no {ident}"
+    assert 'id="keys-rows"' in markup, "the Key bindings pane has no rows host"
+    assert 'class="keys-row"' not in markup, (
+        "the rows are hand-written; they must be generated from the registry"
+    )
+
+    tabs = re.search(r"const SETTINGS_TABS = \[(.*?)\];", script, re.S)
+    assert tabs, "SETTINGS_TABS is gone"
+    assert '"keys"' in tabs.group(1), "Key bindings is not a settings section"
+    assert 'if (name === "keys") paintKeybindings();' in script, (
+        "opening the Key bindings tab does not paint it"
+    )
+
+    paint = re.search(r"function paintKeybindings\(\) \{.*?\n\}", script, re.S)
+    assert paint, "paintKeybindings() is gone; this test would pass vacuously"
+    assert "for (const [group, label] of KEY_GROUPS)" in paint.group(0)
+    assert "SHORTCUTS.filter(" in paint.group(0), (
+        "the pane does not draw its rows from the registry"
+    )
+
+    recording = re.search(r"function beginRecording\(.*?\n\}", script, re.S)
+    assert recording, "beginRecording() is gone"
+    assert "paintKeybindings();" in recording.group(0)
+    assert '"Press a key combination, or Escape to cancel."' in recording.group(0)
+
+    cancel = re.search(r"function cancelRecording\(.*?\n\}", script, re.S)
+    assert cancel, "cancelRecording() is gone"
+    assert "recordingKey = null;" in cancel.group(0)
+
+    # The capture listener is the one that must run first: `true` is the whole
+    # of "before the composer and before the browser's own chord".
+    captured = re.findall(
+        r'document\.addEventListener\("keydown", \(event\) => \{(.*?)\n\}, true\);',
+        script,
+        re.S,
+    )
+    assert captured, "no capture-phase keydown listener; a recording would race the dispatcher"
+    recorder = next((body for body in captured if "recordingKey" in body), None)
+    assert recorder, "the capture listener is not the chord recorder"
+    assert "event.preventDefault();" in recorder
+    assert "event.stopPropagation();" in recorder
+    assert 'event.key === "Escape"' in recorder
+    assert "Already used by" in recorder, "a duplicate chord is not named"
+
+    record = re.search(r"async function recordKeybinding\(.*?\n\}", script, re.S)
+    assert record, "recordKeybinding() is gone"
+    assert "setInterface({ keybindings: overrides })" in record.group(0)
+    assert "{ ...(interfacePrefs.keybindings || {}) }" in record.group(0), (
+        "a save drops an override this client does not know (D126)"
+    )
+    assert "setInterface({ keybindings: {} })" in script, (
+        "Restore defaults does not clear the override map"
+    )
+
+
+def test_the_shortcut_dispatcher_yields_and_does_not_type():
+    """A chord is a command, and the window has one owner for each key.
+
+    The chooser registers first and its Alt+Left/Right are history; the
+    dispatcher must see `defaultPrevented` and stand down. Settings is modal, so
+    a chord aimed behind the scrim is swallowed rather than opening a surface
+    nobody can reach. And the matching uses `event.code` under Alt because macOS
+    Option+letter arrives as a composed character.
+    """
+
+    script = (WEB / "neuman.js").read_text()
+
+    listeners = re.findall(
+        r'document\.addEventListener\("keydown", \(event\) => \{(.*?)\n\}\);',
+        script,
+        re.S,
+    )
+    assert listeners, "no document keydown listener; this test would pass vacuously"
+    dispatch = next((body for body in listeners if "SHORTCUTS.find(" in body), None)
+    assert dispatch, "the shortcut dispatcher is gone"
+    assert "event.defaultPrevented" in dispatch, (
+        "a chord can take a key another handler claimed"
+    )
+    assert "event.repeat" in dispatch, "holding a chord flutters its surface"
+    assert "settingsOpen()" in dispatch and 'action.id !== "settings"' in dispatch, (
+        "a shortcut can open a surface behind the modal's scrim"
+    )
+    assert "event.preventDefault();" in dispatch
+    assert "activateShortcut(action);" in dispatch
+
+    from_event = re.search(r"function chordFromEvent\(.*?\n\}", script, re.S)
+    assert from_event, "chordFromEvent() is gone"
+    assert "event.isComposing" in from_event.group(0), "an IME composition is read as a chord"
+    assert "event.altKey || event.ctrlKey || event.metaKey" in from_event.group(0)
+    assert "keyFromCode(event.code)" in from_event.group(0), (
+        "Option+letter on macOS composes a character and no chord matches"
+    )
+
+    parse = re.search(r"function parseChord\(.*?\n\}", script, re.S)
+    assert parse, "parseChord() is gone"
+    assert '!mods.has("Ctrl") && !mods.has("Alt") && !mods.has("Meta")' in (parse.group(0)), (
+        "a bare or Shift-only key is accepted as a shortcut"
+    )
+    assert "RESERVED_CHORDS.has(chord)" in parse.group(0), (
+        "a browser editing chord can be taken by the page"
+    )
+
+
+def test_a_shortcut_opens_the_same_surface_the_control_opens():
+    """The registry calls the toggle the chip calls, then places focus in it.
+
+    A second implementation of "open the tools panel" is the half that drifts:
+    the button stops closing the panel, or the shortcut forgets to close the
+    card underneath. The registry's `open` names the one function the control's
+    own press uses, and the dispatcher closes what a press-away would first.
+    """
+
+    script = (WEB / "neuman.js").read_text()
+
+    for function in (
+        "toggleApprovalMenu",
+        "toggleReasoningMenu",
+        "toggleContextMenu",
+        "toggleBranchMenu",
+        "toggleMachineMenu",
+        "toggleJobsMenu",
+        "toggleToolsMenu",
+        "toggleModelsMenu",
+        "toggleWorkingDirMenu",
+        "toggleSettingsDialog",
+    ):
+        assert f"function {function}(" in script, f"{function}() is gone"
+        assert f".onclick = {function};" in script, (
+            f"{function} is not what the control's press runs"
+        )
+
+    # The grip's press is a pointerup (it is a drag handle too), so its click is
+    # the keyboard's only. A shortcut calls the same toggle either way.
+    assert "function toggleSessionsRail(" in script
+    assert "if (event.detail === 0) toggleSessionsRail();" in script
+
+    close = re.search(r"function closeOtherSurfaces\(.*?\n\}", script, re.S)
+    assert close, "closeOtherSurfaces() is gone"
+    assert "for (const [panelId] of CARDS)" in close.group(0)
+    assert "setRailCollapsed(true)" in close.group(0), (
+        "a card opened by key can sit under the rail"
+    )
+    assert 'action.id !== "sessions"' in close.group(0), (
+        "opening the session rail folds the rail it was asked to open"
+    )
+
+    activate = re.search(r"async function activateShortcut\(.*?\n\}", script, re.S)
+    assert activate, "activateShortcut() is gone"
+    assert "shortcutVisible(action)" in activate.group(0)
+    assert "await action.open();" in activate.group(0)
+    assert "focusShortcutSurface(action)" in activate.group(0)
+    assert "focusShortcutOpener(action)" in activate.group(0)
+
+    focus = re.search(r"function focusShortcutSurface\(.*?\n\}", script, re.S)
+    assert focus, "focusShortcutSurface() is gone"
+    assert "if (action.focus)" in focus.group(0), (
+        "a chooser opens with focus outside its filter"
+    )
+
     """The branch decides whether a turn lives, not this window's socket (D119).
 
     A turn belongs to the branch while any window is attached, so a socket going

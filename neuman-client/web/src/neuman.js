@@ -453,6 +453,7 @@ function followStep(row, { intoView = false } = {}) {
   stageDetail(run, row);
   run._step = row;
   run._live = true;
+  paintRunHead(run);
   if (wasClosed) {
     stage.classList.remove("collapsed");
     motion(motionMs(stage));
@@ -474,6 +475,7 @@ function foldStageForOutput(run) {
   if (!run) return;
   const stage = run._stage;
   run._live = false;
+  paintRunHead(run);
   if (!stage) return;
   const open = !stage.classList.contains("collapsed");
   const live = isLiveRender();
@@ -566,6 +568,14 @@ function setToolState(toolCallId, text, rowText = text, outcome = "running") {
   row.querySelector(".state").textContent = rowText;
   for (const kind of TOOL_OUTCOMES) {
     row.classList.toggle(`outcome-${kind}`, kind === outcome);
+  }
+  // The run's header is the only place a folded chain says how it ended, and a
+  // call that is no longer waiting must take the verdict override with it, or a
+  // folded run would keep the stage open for a decision already made.
+  const run = runFor(row);
+  if (run) {
+    if (outcome !== "waiting") run.classList.remove("needs-verdict");
+    paintRunHead(run);
   }
   // A failure's row text is empty — the red node is the glance and the card has
   // the word — so the tooltip falls back to the card's state to keep `failed`
@@ -971,7 +981,8 @@ function add(node, { flush = false } = {}) {
   // after prose belongs to a new block, not to the one above the prose.
   agentTurn = null;
   endThought();
-  const folding = run && run._stage && !run._stage.classList.contains("collapsed");
+  const folding = run && run._stage && !run._stage.classList.contains("collapsed")
+    && !run.classList.contains("folded");
   const foldMs = folding ? motionMs(run._stage) : 0;
   if (flush && folding) node.classList.add("flush");
   if (run) foldStageForOutput(run);
@@ -1042,6 +1053,12 @@ function appendTranscript(node) {
 function appendWork(node, { animate = true } = {}) {
   if (!workRun) {
     workRun = el("div", "work-run");
+    // The run's header is the fold control and, when folded, the whole of what
+    // is left of the chain. It is built with the run rather than when the chain
+    // grows long enough to fold, so a live run that reaches the threshold does
+    // not have to insert a line above rows already on screen.
+    ensureRunHead(workRun);
+    if (foldReasoning()) workRun.classList.add("folded");
     // A new run sits in its own column gap above the last message; that height
     // is taken out of the scroll in the same frame as everything else.
     grow(() => appendTranscript(workRun), { hold: true });
@@ -1049,6 +1066,7 @@ function appendWork(node, { animate = true } = {}) {
   const insert = () => {
     if (workRun._stage) workRun.insertBefore(node, workRun._stage);
     else workRun.appendChild(node);
+    paintRunHead(workRun, { tick: animate });
     return node;
   };
   if (!animate) return grow(insert, { hold: true });
@@ -1840,6 +1858,15 @@ function markTurnFailed(view) {
   // No turn is running on this view, so the next message opens one rather
   // than steering one the server does not have.
   view.turnOpen = false;
+  // The open run has no more steps coming, so its header stops pulsing. The
+  // stage remains as the turn's artifact, as it did before the fold.
+  //
+  // The current view's run is the render state the handlers are drawing into;
+  // a background view's is the copy saved with the view when it was parked.
+  // `view.workRun` alone is stale for a current view that has not been switched
+  // away since the run opened.
+  const run = view === currentView ? workRun : view.workRun;
+  if (run) endRun(run);
   view.state = "open";
   view.detail = "";
   if (view === currentView) setBusy(false);
@@ -2333,7 +2360,7 @@ function showChat(account) {
   // a screen reader announcing "SA" is told it is the account control.
   $("account-initials").textContent = initials(account);
   $("account-toggle").setAttribute("aria-label", `Account and settings: ${account}`);
-  $("account-toggle").title = `Account and settings: ${account}`;
+  setHint($("account-toggle"), "Account and settings", "settings", account);
   // The whole name, in the dialog the chip opens. The circle can only carry two
   // letters, so this is the one place the account is actually named.
   $("settings-name").textContent = account;
@@ -2527,12 +2554,491 @@ const PALETTES = [
   "gruvbox-light",
 ];
 
-let interfacePrefs = { palette: "dark", collapse_reasoning: false, active_minutes: 30 };
+let interfacePrefs = {
+  palette: "dark",
+  collapse_reasoning: false,
+  active_minutes: 30,
+  keybindings: {},
+};
 
 // The longest window the Sessions pane offers, in minutes. The server's bound and
 // the column's CHECK are the same number; this copy exists so the field can be
 // clamped before it is sent rather than sending a value the route will refuse.
 const MAX_ACTIVE_MINUTES = 1440;
+
+// -- keyboard shortcuts -------------------------------------------------------
+//
+// One registry, three readers: the dispatcher that runs a chord, the painter
+// that puts the chord in each control's tooltip and `aria-keyshortcuts`, and
+// the Settings › Key bindings pane. An action added here is all three at once;
+// three hand-kept lists would be three places to forget (D126).
+//
+// A chord is a modifier plus one printable key. Bare keys are refused because
+// the composer takes typing from anywhere in the window, and the keys that
+// already mean something here — Escape, Tab, Enter, the arrows, Space,
+// Backspace/Delete — are refused because a shortcut may not take a meaning away
+// from the surface it opens on. The cost: no `?` help binding and no function
+// keys in this release.
+const SHORTCUTS = [
+  {
+    id: "approval",
+    label: "Approval level",
+    group: "composer",
+    defaultChord: "Alt+A",
+    openers: ["approval-chip"],
+    panel: "approval-menu",
+    open: toggleApprovalMenu,
+  },
+  {
+    id: "reasoning",
+    label: "Reasoning level",
+    group: "composer",
+    defaultChord: "Alt+R",
+    openers: ["reasoning-chip"],
+    panel: "reasoning-menu",
+    open: toggleReasoningMenu,
+  },
+  {
+    id: "model",
+    label: "Models",
+    group: "composer",
+    defaultChord: "Alt+M",
+    openers: ["gpu-toggle", "model"],
+    panel: "models",
+    open: toggleModelControl,
+    visible: () => isVisible($("gpu-toggle")) || isVisible($("model")),
+    isOpen: () => isVisible($("gpu-toggle"))
+      && !$("models").classList.contains("hidden"),
+  },
+  {
+    id: "cwd",
+    label: "Working directory",
+    group: "composer",
+    defaultChord: "Alt+W",
+    openers: ["cwd-current"],
+    panel: "cwd-menu",
+    open: toggleWorkingDirMenu,
+    focus: () => $("cwd-filter").focus({ preventScroll: true }),
+  },
+  {
+    id: "tools",
+    label: "Tools",
+    group: "composer",
+    defaultChord: "Alt+T",
+    openers: ["tools-chip"],
+    panel: "tools-menu",
+    open: toggleToolsMenu,
+  },
+  {
+    id: "context",
+    label: "Context",
+    group: "composer",
+    defaultChord: "Alt+G",
+    openers: ["context-chip"],
+    panel: "context-menu",
+    open: toggleContextMenu,
+  },
+  {
+    id: "machine",
+    label: "Machine",
+    group: "session",
+    defaultChord: "Alt+H",
+    openers: ["machine-chip"],
+    panel: "machine-menu",
+    open: toggleMachineMenu,
+  },
+  {
+    id: "branch",
+    label: "Branches",
+    group: "session",
+    defaultChord: "Alt+B",
+    openers: ["branch-chip"],
+    panel: "branch-menu",
+    open: toggleBranchMenu,
+  },
+  {
+    id: "jobs",
+    label: "Running commands",
+    group: "session",
+    defaultChord: "Alt+J",
+    openers: ["jobs-chip"],
+    panel: "jobs-menu",
+    open: toggleJobsMenu,
+  },
+  {
+    id: "sessions",
+    label: "Sessions",
+    group: "session",
+    defaultChord: "Alt+S",
+    openers: ["sessions-grip"],
+    open: toggleSessionsRail,
+    focus: () => $("sessions-filter").focus({ preventScroll: true }),
+    visible: () => !$("sessions").classList.contains("hidden"),
+    isOpen: () => !document.body.classList.contains("rail-collapsed"),
+  },
+  {
+    id: "settings",
+    label: "Settings",
+    group: "window",
+    defaultChord: "Alt+,",
+    openers: ["account-toggle"],
+    panel: "settings",
+    open: toggleSettingsDialog,
+    isOpen: settingsOpen,
+  },
+];
+
+const KEY_GROUPS = [
+  ["composer", "Composer and status line"],
+  ["session", "Session"],
+  ["window", "Window"],
+];
+
+const DEFAULT_KEYMAP = Object.fromEntries(
+  SHORTCUTS.map((action) => [action.id, action.defaultChord]),
+);
+// The chord in force for each action, defaults plus the account's overrides.
+// Rebuilt by `applyKeybindings` whenever the identity or the editor changes it.
+let keymap = { ...DEFAULT_KEYMAP };
+// The action whose Change button is waiting for a chord, or null.
+let recordingKey = null;
+
+const IS_APPLE = /Mac|iPhone|iPad/.test(navigator.platform || "");
+const MODIFIER_ORDER = ["Ctrl", "Alt", "Shift", "Meta"];
+// Browser-native editing, not commands the page may take. `Cmd+V` is paste,
+// and a shortcut that swallowed it would break the one modified keystroke the
+// type-anywhere handler deliberately lets through.
+const RESERVED_CHORDS = new Set([
+  "Ctrl+C", "Ctrl+V", "Ctrl+X", "Ctrl+A", "Ctrl+Z",
+  "Meta+C", "Meta+V", "Meta+X", "Meta+A", "Meta+Z",
+]);
+const KEY_FROM_CODE = {
+  Comma: ",", Period: ".", Slash: "/", Semicolon: ";", Quote: "'",
+  BracketLeft: "[", BracketRight: "]", Backslash: "\\", Minus: "-",
+  Equal: "=", Backquote: "`",
+};
+
+// `Alt+A` in, or null when the text is not a chord this window will run. The
+// stored form is canonical (`Ctrl+Alt+Shift+Meta+Key`, in that order), so two
+// spellings of one press cannot become two bindings.
+function parseChord(text) {
+  if (typeof text !== "string") return null;
+  const pieces = text.split("+");
+  if (pieces.length < 2) return null;
+  const base = pieces.pop();
+  if (!/^[!-~]$/.test(base) || base === "+") return null;
+  const mods = new Set();
+  for (const piece of pieces) {
+    const name = piece.toLowerCase();
+    if (name === "ctrl" || name === "control") mods.add("Ctrl");
+    else if (name === "alt" || name === "option") mods.add("Alt");
+    else if (name === "shift") mods.add("Shift");
+    else if (name === "meta" || name === "cmd" || name === "command") mods.add("Meta");
+    else return null;
+  }
+  // Shift is not enough on its own: Shift+A is how a capital A is typed, and a
+  // window that opened a panel on it would take typing away from the composer.
+  if (!mods.has("Ctrl") && !mods.has("Alt") && !mods.has("Meta")) return null;
+  const key = /[a-z]/.test(base) ? base.toUpperCase() : base;
+  const chord = [...MODIFIER_ORDER.filter((mod) => mods.has(mod)), key].join("+");
+  return RESERVED_CHORDS.has(chord) ? null : chord;
+}
+
+// The key a physical key code names, for the modifier cases. macOS composes
+// Option+letter into a character (`Option+A` arrives as `å`) and a Ctrl+letter
+// can arrive as a control character, so `event.key` cannot spell the chord the
+// keycap shows; `event.code` can. The cost is that under a command modifier the
+// binding is the physical key rather than the layout's letter.
+function keyFromCode(code) {
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+  if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+  return KEY_FROM_CODE[code] || null;
+}
+
+function chordFromEvent(event) {
+  if (event.isComposing || event.keyCode === 229) return null;
+  const mods = [];
+  if (event.ctrlKey) mods.push("Ctrl");
+  if (event.altKey) mods.push("Alt");
+  if (event.shiftKey) mods.push("Shift");
+  if (event.metaKey) mods.push("Meta");
+  if (!mods.includes("Ctrl") && !mods.includes("Alt") && !mods.includes("Meta")) {
+    return null;
+  }
+  let base = event.key;
+  if (event.altKey || event.ctrlKey || event.metaKey) {
+    const physical = keyFromCode(event.code);
+    if (physical) base = physical;
+  }
+  // A named key, a space, or `+` (which is the chord grammar's separator) is
+  // not a base this editor can store.
+  if (!base || base.length !== 1 || base === " " || base === "+") return null;
+  return parseChord([...mods, base].join("+"));
+}
+
+function prettyChord(chord) {
+  if (!chord) return "";
+  return chord.split("+").map((part) => {
+    if (part === "Alt") return IS_APPLE ? "Option" : "Alt";
+    if (part === "Meta") return IS_APPLE ? "Cmd" : "Meta";
+    if (part === "Ctrl") return IS_APPLE ? "Control" : "Ctrl";
+    return part;
+  }).join("+");
+}
+
+// `aria-keyshortcuts` spells the control modifier `Control`; the stored token
+// is `Ctrl` because that is what the keycap says.
+function ariaChord(chord) {
+  return chord.split("+").map((part) => (part === "Ctrl" ? "Control" : part)).join("+");
+}
+
+function hintText(label, id, detail) {
+  const chord = prettyChord(keymap[id] || DEFAULT_KEYMAP[id]);
+  const name = chord ? `${label} (${chord})` : label;
+  return detail ? `${name} — ${detail}` : name;
+}
+
+// Put an element's name, its chord and its current state into the one tooltip
+// it already had. The state goes in `data-hint-detail` as well because a keymap
+// change has to repaint every title without re-running every state painter.
+function setHint(node, label, id, detail = "") {
+  if (!node) return;
+  node.dataset.hintLabel = label;
+  node.dataset.hintId = id;
+  node.dataset.hintDetail = detail;
+  node.title = hintText(label, id, detail);
+  const chord = keymap[id] || DEFAULT_KEYMAP[id];
+  if (chord) node.setAttribute("aria-keyshortcuts", ariaChord(chord));
+}
+
+function paintShortcutHints() {
+  for (const node of document.querySelectorAll("[data-hint-id]")) {
+    const id = node.dataset.hintId;
+    node.title = hintText(node.dataset.hintLabel || "", id, node.dataset.hintDetail || "");
+    const chord = keymap[id] || DEFAULT_KEYMAP[id];
+    if (chord) node.setAttribute("aria-keyshortcuts", ariaChord(chord));
+    else node.removeAttribute("aria-keyshortcuts");
+  }
+}
+
+// The controls that are in the markup before any state arrives get their base
+// hint here; each painter refines the detail when it knows one. Called once,
+// below the functions it needs, and never again — the painters own the rest.
+function paintStaticHints() {
+  setHint($("approval-chip"), "Approval level", "approval");
+  setHint($("reasoning-chip"), "Reasoning level", "reasoning");
+  setHint($("gpu-toggle"), "Models", "model");
+  setHint($("model"), "Model", "model");
+  setHint($("machine-chip"), "Machine", "machine");
+  setHint($("branch-chip"), "Branches", "branch");
+  setHint($("cwd-current"), "Working directory", "cwd");
+  setHint($("jobs-chip"), "Running commands", "jobs");
+  setHint($("context-chip"), "Context", "context");
+  setHint($("tools-chip"), "Tools", "tools");
+  setHint($("sessions-grip"), "Sessions", "sessions");
+  setHint($("account-toggle"), "Account and settings", "settings");
+}
+
+function applyKeybindings() {
+  const overrides = interfacePrefs.keybindings || {};
+  keymap = {};
+  for (const action of SHORTCUTS) {
+    // An override the parser refuses, or one written by a client that knows an
+    // action this one does not, falls back to the default rather than leaving
+    // the action unreachable.
+    keymap[action.id] = parseChord(overrides[action.id]) || action.defaultChord;
+  }
+}
+
+function isVisible(node) {
+  return Boolean(node) && !node.classList.contains("hidden")
+    && node.getClientRects().length > 0;
+}
+
+function shortcutVisible(action) {
+  if (action.visible) return action.visible();
+  return action.openers.some((id) => isVisible($(id)));
+}
+
+function shortcutIsOpen(action) {
+  if (action.isOpen) return action.isOpen();
+  return Boolean(action.panel) && !$(action.panel).classList.contains("hidden");
+}
+
+function focusShortcutSurface(action) {
+  if (action.focus) {
+    action.focus();
+    return;
+  }
+  const panel = action.panel && $(action.panel);
+  if (!panel) return;
+  const target = panel.querySelector(
+    "button:not([disabled]), input:not([disabled]), select:not([disabled])",
+  );
+  if (target) {
+    target.focus({ preventScroll: true });
+    return;
+  }
+  panel.setAttribute("tabindex", "-1");
+  panel.focus({ preventScroll: true });
+}
+
+function focusShortcutOpener(action) {
+  const opener = action.openers.map((id) => $(id)).find(isVisible);
+  (opener || $("input")).focus({ preventScroll: true });
+}
+
+// A shortcut opens against the same cleaned surface a press does: the card
+// that was open goes, and so does the rail — a right-anchored popover under an
+// open rail is a surface nobody can see. The target is exempt because its own
+// toggle is what decides open or closed.
+function closeOtherSurfaces(action) {
+  if (rowMenu) closeRowMenu();
+  if (forkMenuOpen) closeForkMenu();
+  for (const [panelId] of CARDS) {
+    if (action.panel === panelId) continue;
+    if (panelId === "models") {
+      if (action.id !== "model") closeModelsPanel();
+      continue;
+    }
+    $(panelId).classList.add("hidden");
+  }
+  if (action.id !== "sessions"
+      && !document.body.classList.contains("rail-collapsed")
+      && !$("sessions").classList.contains("hidden")) {
+    setRailCollapsed(true);
+  }
+}
+
+async function activateShortcut(action) {
+  if (!shortcutVisible(action)) return;
+  closeOtherSurfaces(action);
+  await action.open();
+  if (shortcutIsOpen(action)) focusShortcutSurface(action);
+  else focusShortcutOpener(action);
+}
+
+// -- settings › key bindings --------------------------------------------------
+//
+// The pane is generated from the registry, so an action cannot exist in the
+// dispatcher and be missing from the editor. A recording is a one-shot capture
+// listener in the capture phase: it must beat the dispatcher, the composer's
+// Enter handler and the browser's own chord handling, and it must not leave a
+// half-pressed chord running anything (D126).
+function keybindingRow(action) {
+  const row = el("div", "keys-row");
+  row.dataset.action = action.id;
+  if (recordingKey === action.id) row.classList.add("capturing");
+  row.appendChild(el("span", "pref-name", action.label));
+
+  const chord = keymap[action.id] || action.defaultChord;
+  const keys = el("span", "keys-chord");
+  for (const part of prettyChord(chord).split("+")) keys.appendChild(el("kbd", "", part));
+  row.appendChild(keys);
+
+  const capturing = recordingKey === action.id;
+  const change = el("button", "keys-change", capturing ? "Press keys…" : "Change");
+  change.type = "button";
+  change.dataset.keysChange = action.id;
+  change.setAttribute(
+    "aria-label",
+    capturing
+      ? `Press a new shortcut for ${action.label}, or Escape to cancel`
+      : `Change ${action.label}, currently ${prettyChord(chord)}`,
+  );
+  row.appendChild(change);
+
+  const reset = el("button", "keys-reset-one", "Reset");
+  reset.type = "button";
+  reset.dataset.keysReset = action.id;
+  reset.disabled = !(interfacePrefs.keybindings || {})[action.id];
+  reset.setAttribute(
+    "aria-label", `Reset ${action.label} to ${prettyChord(action.defaultChord)}`,
+  );
+  row.appendChild(reset);
+  return row;
+}
+
+function paintKeybindings() {
+  const host = $("keys-rows");
+  if (!host) return;
+  host.replaceChildren();
+  for (const [group, label] of KEY_GROUPS) {
+    const actions = SHORTCUTS.filter((action) => action.group === group);
+    if (!actions.length) continue;
+    host.appendChild(el("h3", "", label));
+    for (const action of actions) host.appendChild(keybindingRow(action));
+  }
+  $("keys-reset").disabled = !Object.keys(interfacePrefs.keybindings || {}).length;
+  paintKeysNote("");
+}
+
+function paintKeysNote(text, bad = false) {
+  const note = $("keys-note");
+  if (!note) return;
+  note.textContent = text;
+  note.classList.toggle("bad", Boolean(text) && bad);
+}
+
+function beginRecording(id) {
+  recordingKey = id;
+  paintKeybindings();
+  const button = document.querySelector(`[data-keys-change="${id}"]`);
+  if (button) button.focus({ preventScroll: true });
+  paintKeysNote("Press a key combination, or Escape to cancel.");
+}
+
+function cancelRecording() {
+  const id = recordingKey;
+  recordingKey = null;
+  paintKeybindings();
+  const button = id && document.querySelector(`[data-keys-change="${id}"]`);
+  if (button) button.focus({ preventScroll: true });
+}
+
+async function recordKeybinding(id, chord) {
+  const overrides = { ...(interfacePrefs.keybindings || {}) };
+  if (chord === DEFAULT_KEYMAP[id]) delete overrides[id];
+  else overrides[id] = chord;
+  recordingKey = null;
+  const saved = await setInterface({ keybindings: overrides });
+  paintKeybindings();
+  const button = document.querySelector(`[data-keys-change="${id}"]`);
+  if (button) button.focus({ preventScroll: true });
+  if (!saved) paintKeysNote("Could not save that shortcut.", true);
+}
+
+$("keys-rows").onclick = (event) => {
+  const change = event.target.closest("[data-keys-change]");
+  if (change) {
+    if (recordingKey === change.dataset.keysChange) cancelRecording();
+    else beginRecording(change.dataset.keysChange);
+    return;
+  }
+  const reset = event.target.closest("[data-keys-reset]");
+  if (reset) {
+    recordingKey = null;
+    const id = reset.dataset.keysReset;
+    const overrides = { ...(interfacePrefs.keybindings || {}) };
+    delete overrides[id];
+    setInterface({ keybindings: overrides }).then((saved) => {
+      paintKeybindings();
+      const button = document.querySelector(`[data-keys-reset="${id}"]`);
+      if (button) button.focus({ preventScroll: true });
+      if (!saved) paintKeysNote("Could not save that shortcut.", true);
+    });
+  }
+};
+
+$("keys-reset").onclick = async () => {
+  recordingKey = null;
+  const saved = await setInterface({ keybindings: {} });
+  paintKeybindings();
+  paintKeysNote(saved ? "Defaults restored." : "Could not save the defaults.", !saved);
+};
+
+paintStaticHints();
+paintKeybindings();
 
 // The account's own standing instructions (D65), the middle prompt tier between
 // the operator's text in the administration page and a directory's `AGENTS.md`.
@@ -2549,7 +3055,13 @@ const MAX_ACTIVE_MINUTES = 1440;
 const MAX_INSTRUCTIONS = 2000;
 let accountInstructions = "";
 
-function hideReasoning() {
+// Whether a chain starts folded. This is the account's "Collapse the reasoning
+// chain" setting: a reader who does not want to see reasoning gets one line per
+// run that counts its steps, and opens the run when they ask to see it. It is a
+// mode rather than a staging rule — the rows are still built and still filled,
+// because a preference that suppressed them would hide the fact that the model
+// thought at all, and the transcript is a record.
+function foldReasoning() {
   return interfacePrefs.collapse_reasoning;
 }
 
@@ -2572,6 +3084,18 @@ function applyPalette(name) {
 // inside the sign-in path.
 function applyInterface(prefs) {
   const p = prefs || {};
+  const previousFold = interfacePrefs.collapse_reasoning;
+  // Only an object of strings is a keybinding map. Unknown action ids are kept:
+  // a newer client may have written one, and the editor must round-trip it
+  // rather than dropping it when it saves a different action (D126).
+  const storedBindings = p.keybindings;
+  const bindings = {};
+  if (storedBindings && typeof storedBindings === "object"
+      && !Array.isArray(storedBindings)) {
+    for (const [id, chord] of Object.entries(storedBindings)) {
+      if (typeof chord === "string") bindings[id] = chord;
+    }
+  }
   interfacePrefs = {
     palette: PALETTES.includes(p.palette) ? p.palette : "dark",
     collapse_reasoning: Boolean(p.collapse_reasoning),
@@ -2581,9 +3105,17 @@ function applyInterface(prefs) {
     active_minutes: Number.isInteger(p.active_minutes)
       ? Math.min(Math.max(p.active_minutes, 0), MAX_ACTIVE_MINUTES)
       : 30,
+    keybindings: bindings,
   };
   applyPalette(interfacePrefs.palette);
+  applyKeybindings();
   paintInterfacePrefs();
+  paintShortcutHints();
+  paintKeybindings();
+  // The fold setting is a mode, so a change to it reaches the chains already on
+  // screen rather than only the next one. This also runs on login, where there
+  // is no view yet and the call is a no-op.
+  if (previousFold !== interfacePrefs.collapse_reasoning) applyRunFoldPreference();
 }
 
 // Write one preference, and let the server's reply be what updates the state.
@@ -2592,12 +3124,19 @@ function applyInterface(prefs) {
 // the one place in this client where an optimistic update is right: a theme is
 // the single setting whose whole purpose is to be seen immediately, and a
 // round trip of latency before the colours move reads as a broken control. The
-// revert is what keeps it honest — a rejected write does not leave the page
-// showing a theme the account does not have.
+// keymap is applied early for a smaller version of the same reason — the next
+// keypress should use the chord that was just recorded, not the old one until a
+// round trip lands. The revert is what keeps both honest: a rejected write does
+// not leave the page using a binding the account does not have.
 async function setInterface(change) {
   const before = { ...interfacePrefs };
   interfacePrefs = { ...interfacePrefs, ...change };
   if (change.palette !== undefined) applyPalette(interfacePrefs.palette);
+  if (change.keybindings !== undefined) {
+    applyKeybindings();
+    paintShortcutHints();
+    paintKeybindings();
+  }
   paintInterfacePrefs();
 
   try {
@@ -2605,10 +3144,15 @@ async function setInterface(change) {
     // success path is just the parsed reply — which is also the authority on
     // what landed, rather than the optimistic guess above.
     applyInterface(await api("PATCH", "/api/me/interface", change));
+    return true;
   } catch {
     interfacePrefs = before;
     applyPalette(before.palette);
+    applyKeybindings();
+    paintShortcutHints();
+    paintKeybindings();
     paintInterfacePrefs();
+    return false;
   }
 }
 
@@ -2760,6 +3304,7 @@ async function saveInstructions() {
 
 const SETTINGS_TABS = [
   "interface",
+  "keys",
   "account",
   "sessions",
   "model",
@@ -2769,20 +3314,30 @@ const SETTINGS_TABS = [
 ];
 
 function showSettingsTab(name) {
+  // A recording belongs to the Key bindings pane. Leaving it — by another tab,
+  // by the scrim, by Escape once — ends the capture rather than leaving a
+  // hidden row armed to take the next keystroke.
+  if (name !== "keys") recordingKey = null;
   for (const tab of SETTINGS_TABS) {
     const selected = tab === name;
     $(`tab-${tab}`).setAttribute("aria-selected", String(selected));
     $(`pane-${tab}`).classList.toggle("hidden", !selected);
   }
   // The heading names the pane, so the dialog says where you are without the
-  // sidebar having to be read again.
-  $("settings-title").textContent = name[0].toUpperCase() + name.slice(1);
+  // sidebar having to be read again. The tab's own label is the authority now
+  // that one section is two words ("Key bindings"), rather than deriving a
+  // heading from an id that has to stay a slug.
+  $("settings-title").textContent = $(`tab-${name}`).textContent;
   // Every section opens at its top. The body is one scrollport for all of them,
   // so without this a section left scrolled hands its offset to the next one and
   // the reader lands in the middle of a pane they have not read.
   $("settings-body").scrollTop = 0;
   // Only these need a fetch, and only when they are actually looked at.
   if (name === "usage") renderUsage();
+  // The keymap is in hand already; repainting on open is what shows a binding
+  // changed in another tab, and what clears a half-finished recording when the
+  // pane is left and entered again.
+  if (name === "keys") paintKeybindings();
   // The chooser reads the catalog and the account's default, both of which can
   // have changed since the dialog was last open. It is cheap: no request, just
   // a repaint of what is already in hand.
@@ -2807,6 +3362,7 @@ function openSettings() {
 }
 
 function closeSettings() {
+  recordingKey = null;
   $("settings").classList.add("hidden");
   $("scrim").classList.add("hidden");
   // Focus back to what opened it, or the ring is left on something invisible.
@@ -2899,7 +3455,7 @@ function renderApproval(policy) {
   // behind would be a second state.
   chip.classList.remove(...APPROVAL_MODES.map((entry) => entry.mode));
   chip.classList.add(current);
-  chip.title = `Approval: ${current} — ${selected.detail}`;
+  setHint(chip, "Approval level", "approval", `${current}: ${selected.detail}`);
 }
 
 async function chooseApproval(mode) {
@@ -3104,9 +3660,9 @@ function showWorkingDir(value) {
   // machine is the one a new conversation would start on (D118).
   const machine = chooserMachineNow();
   const where = machine ? ` on ${machine}` : "";
-  chip.title = value
+  setHint(chip, "Working directory", "cwd", value
     ? `${value}${where} — change the working directory`
-    : "Choose a working directory";
+    : "Choose a working directory");
   // Named in full for assistive tech, which does not announce the ellipsis: the
   // shortened text would otherwise be the whole of what the control is called.
   chip.setAttribute("aria-label", value
@@ -4275,9 +4831,8 @@ function paintGpuChip(gpu) {
   // mismatch and could only report absence — so when there is a reason, the
   // reason is what the title says (N79).
   const device = (gpu && gpu.devices && gpu.devices[0]) || null;
-  $("gpu-toggle").title = device
-    ? "Models and GPU"
-    : (gpu && gpu.unavailable_because) || "Models and GPU";
+  setHint($("gpu-toggle"), "Models", "model",
+    device ? "" : (gpu && gpu.unavailable_because) || "");
 }
 
 function renderModelPanel(body) {
@@ -4561,7 +5116,7 @@ function paintReasoning() {
   // a bare adjective beside a model name, with nothing saying what it is a
   // level of.
   const steps = depth.of ? ` (${depth.at} of ${depth.of})` : "";
-  chip.title = `Reasoning: ${chosen}${steps} for ${model}`;
+  setHint(chip, "Reasoning level", "reasoning", `${chosen}${steps} for ${model}`);
   chip.setAttribute("aria-label", chip.title);
 
   const host = $("reasoning-choices");
@@ -4732,7 +5287,7 @@ function paintBranchChip() {
   const title = branches.length > 1
     ? `Branch: ${branchLabel(currentView)} · ${branches.length} in this session`
     : "The root branch of this session";
-  chip.title = title;
+  setHint(chip, "Branches", "branch", title);
   chip.setAttribute("aria-label", title);
 }
 
@@ -4820,7 +5375,7 @@ function paintMachineChip() {
     : (here
       ? `New conversations run on ${machine}, this computer`
       : `New conversations run on ${machine}, not on this computer`);
-  chip.title = title;
+  setHint(chip, "Machine", "machine", title);
   chip.setAttribute("aria-label", title);
 }
 
@@ -5660,6 +6215,8 @@ function showJobs(list) {
   // sentence the tooltip gives the pointer.
   const noun = jobs.length === 1 ? "command" : "commands";
   chip.setAttribute("aria-label", `${jobs.length} ${noun} running on this machine`);
+  setHint(chip, "Running commands", "jobs",
+    jobs.length ? `${jobs.length} ${noun} running on this machine` : "");
 
   const menu = $("jobs-menu");
   // A chip with nothing behind it has no menu; this is also what closes the
@@ -5869,13 +6426,14 @@ function paintTools() {
   if (active.size === granted.length) {
     count.textContent = "";
     count.className = "";
-    chip.title = `All ${granted.length} tools available to this conversation`;
+    setHint(chip, "Tools", "tools",
+      `All ${granted.length} tools available to this conversation`);
   } else {
     count.textContent = `${active.size}/${granted.length}`;
     count.className = "narrowed";
-    chip.title = active.size
+    setHint(chip, "Tools", "tools", active.size
       ? `${active.size} of ${granted.length} tools enabled for this conversation`
-      : "No tools enabled for this conversation";
+      : "No tools enabled for this conversation");
   }
 
   paintToolAll($("tools-all"), active, saveToolSelection);
@@ -6333,7 +6891,8 @@ function paintRailGrip() {
   if (!grip) return;
   const collapsed = document.body.classList.contains("rail-collapsed");
   grip.setAttribute("aria-expanded", String(!collapsed));
-  grip.title = collapsed ? "Show the session list" : "Hide the session list";
+  setHint(grip, "Sessions", "sessions",
+    collapsed ? "Show the session list" : "Hide the session list");
   grip.setAttribute("aria-label", collapsed ? "Show the session list" : "Hide the session list");
   // The only way a turn in flight can be visible while the list is folded.
   paintGripBadge();
@@ -8635,13 +9194,12 @@ function handle(frame) {
         // it starts streaming — at the foot of the run, where it is read, rather
         // than into a pane. The stage appears once and the tail follows it.
         //
-        // Unless the reader said otherwise in Settings. The row is still built
-        // and still fills, so the thinking is there to open and is recorded
-        // either way — the preference governs whether it *stages itself*,
-        // which is the part that reserves the card for the turn. A preference
-        // that suppressed the row would hide the fact that the model thought at
-        // all.
-        if (!hideReasoning()) grow(() => followStep(reasoningTurn));
+        // A folded run hides that stage with the rest of the chain; the row is
+        // still built, still filled and still staged, so opening the run shows
+        // the thought the reader would have seen live. That is why the
+        // preference is not checked here: it decides the run's *fold*, not
+        // whether the reasoning exists.
+        grow(() => followStep(reasoningTurn));
       }
       // The stage is one fixed height, so the log has nothing to chase: the
       // thought follows its own tail inside the body, and the card does not
@@ -8711,13 +9269,23 @@ function handle(frame) {
     case "tool_approval_required": {
       const card = toolCards.get(frame.tool_call_id);
       if (!card) break;
+      const row = toolRows.get(frame.tool_call_id);
+      const run = runFor(row);
+      // A folded chain hides the stage — but a verdict is not reasoning, and the
+      // one thing the fold must never hide is the buttons the turn is blocked
+      // on (N89). `needs-verdict` is the CSS escape hatch that keeps the card up
+      // while the rows stay folded.
+      if (run) {
+        run.classList.add("needs-verdict");
+        paintRunHead(run);
+      }
       // An approval is the one thing worth opening without being asked: a
       // blocked turn whose buttons are out of view is the N89 shape of bug, so
       // the row stages its card. `grow` for the same reason the decision handler
       // uses it: staging can create the stage, which is a height change, not
       // only an append.
       grow(() => {
-        followStep(toolRows.get(frame.tool_call_id), { intoView: !followTail });
+        followStep(row, { intoView: !followTail });
         // A write replaces its arguments with its diff. Only here, not on the
         // proposal: the preview arrives with this frame because resolving it is
         // a dispatch the server makes only when someone is actually being asked.
@@ -8808,6 +9376,9 @@ function handle(frame) {
       // ends too — the next turn's first call must not join this one's run.
       agentTurn = null;
       endThought();
+      // A run that ended without prose keeps its stage as the turn's artifact,
+      // but nothing is working on it any more: its header's live dot has to go.
+      if (workRun) endRun(workRun);
       workRun = null;
       // Prose has already folded the run's stage, by way of `add`. A run that
       // ended without prose leaves its stage in place as the turn's artifact;
@@ -8931,12 +9502,12 @@ function showContext(usage, capacity, compactsAbove) {
   // having no text of its own. Both numbers are named, because "48,000 of
   // 30,311" would be nonsense without saying which ceiling is which.
   const title = reading.summarizes
-    ? `Context: ${reading.used.toLocaleString()} of ${reading.ceiling.toLocaleString()} ` +
+    ? `${reading.used.toLocaleString()} of ${reading.ceiling.toLocaleString()} ` +
       `tokens before summarizing (${reading.percent}%)`
-    : `Context: ${reading.used.toLocaleString()} of ${reading.ceiling.toLocaleString()} ` +
+    : `${reading.used.toLocaleString()} of ${reading.ceiling.toLocaleString()} ` +
       `tokens (${reading.percent}%)`;
-  chip.title = title;
-  chip.setAttribute("aria-label", title);
+  setHint(chip, "Context", "context", title);
+  chip.setAttribute("aria-label", `Context: ${title}`);
 }
 
 // The panel behind the gauge: two questions on one card, how much room the
@@ -10427,6 +10998,200 @@ function toolCard(proposal, { deferred = false, animate = true } = {}) {
   return card;
 }
 
+// -- folding a run -----------------------------------------------------------
+//
+// A run is the trace, and a trace is worth keeping and not always worth reading.
+// Twenty calls push the answer off the window, so the run folds to one line that
+// says what is in it — `20 steps · 8 thoughts · 12 calls` — and opens again on a
+// press. The header is that line: the control that folds the run, the summary
+// that says what was folded, and the only part of the chain a reader who does
+// not want to see reasoning ever needs (D51).
+//
+// **The fold is a class on the run, not a removal.** Rows keep arriving and keep
+// their details; `display: none` is what makes the chain one line. A live turn
+// keeps counting while folded, and the count is the signal that something is
+// happening: the header's number fades in as each step lands. Nothing is
+// discarded, so opening the run shows the rows and the card the reader would
+// have seen anyway.
+//
+// **A pending verdict is not reasoning.** The stage is hidden with the rows,
+// except while a call is waiting on a person: `needs-verdict` puts the card back,
+// because the one thing a collapsed chain must never hide is the Approve button
+// (N89). Everything else about the fold yields to that.
+//
+// **The header only exists where folding is useful.** With the preference off, a
+// one- or two-step run stays as it is — a header on every single tool call would
+// be more chrome than the chain it labels — and the line appears at
+// `RUN_FOLD_MIN`. With the preference on, every run starts folded and the header
+// is there from the first step, because it is the whole of what that reader sees.
+//
+// **The cost:** the header is one line above a chain that might have been two,
+// and a click that folds a run scrolled above the reader moves everything below
+// it up by the chain's height. That is the gesture's point, but it is a jump.
+const RUN_FOLD_MIN = 3;
+// Drawn, like every other icon here: a typed chevron changes weight and baseline
+// with the platform font. Down when the chain is open, right when it is folded.
+const RUN_CHEVRON =
+  '<svg viewBox="0 0 12 12" aria-hidden="true" fill="none" stroke="currentColor" ' +
+  'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' +
+  '<path d="M2.5 4.25 6 7.75l3.5-3.5"/></svg>';
+
+// What the header counts. Only the two step rows count; the stage, an inline
+// detail and the header itself are not steps. The statuses are the row's own
+// outcome classes, so the header cannot disagree with the nodes it summarises.
+function runCounts(run) {
+  const counts = { steps: 0, thoughts: 0, calls: 0, failed: 0, waiting: 0, refused: 0 };
+  for (const child of run.children) {
+    if (child.classList.contains("think-row")) {
+      counts.steps += 1;
+      counts.thoughts += 1;
+    } else if (child.classList.contains("tool-row")) {
+      counts.steps += 1;
+      counts.calls += 1;
+      if (child.classList.contains("outcome-failed")) counts.failed += 1;
+      else if (child.classList.contains("outcome-waiting")) counts.waiting += 1;
+      else if (child.classList.contains("outcome-refused")) counts.refused += 1;
+    }
+  }
+  return counts;
+}
+
+function plural(n, one, many) {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+// The header: a button because it is the fold's only keyboard control, and one
+// line because a summary that takes two is not a summary. The grip sits where
+// the rail's spine does, so the chain reads as folded into its own rail rather
+// than as a new kind of card.
+function ensureRunHead(run) {
+  if (run._head) return run._head;
+  const head = el("button", "run-head");
+  head.type = "button";
+  head.setAttribute("aria-expanded", "true");
+  const grip = el("span", "run-grip");
+  grip.setAttribute("aria-hidden", "true");
+  grip.innerHTML = RUN_CHEVRON;
+  head.appendChild(grip);
+  // A turn still working behind a folded chain. The count ticks when a step
+  // lands; the dot is what says it is still going between steps.
+  const live = el("span", "run-live hidden");
+  live.setAttribute("aria-hidden", "true");
+  head.appendChild(live);
+  const count = el("span", "run-count", "");
+  head.appendChild(count);
+  const parts = el("span", "run-parts", "");
+  head.appendChild(parts);
+  const flag = el("span", "run-flag hidden", "");
+  head.appendChild(flag);
+  head._grip = grip;
+  head._live = live;
+  head._count = count;
+  head._parts = parts;
+  head._flag = flag;
+  head.onclick = () => toggleRun(run);
+  run._head = head;
+  run.insertBefore(head, run.firstChild);
+  // A press on the rail itself is the gesture the header's grip advertises. The
+  // gutter is the run's own box — the rows start after the 16px the rail lives
+  // in — so a click whose target is the run and whose x is in that strip is a
+  // fold, and no row's own press is affected.
+  run.addEventListener("click", (event) => {
+    if (event.target !== run) return;
+    if (event.clientX - run.getBoundingClientRect().left >= 16) return;
+    toggleRun(run);
+  });
+  return head;
+}
+
+// Write the counts, the flag and the fold state to the header. `tick` is set by
+// a live append: the number is the only thing moving in a folded chain, so it
+// fades in when it changes rather than switching under the eye.
+function paintRunHead(run, { tick = false } = {}) {
+  const head = run._head;
+  if (!head) return;
+  const counts = runCounts(run);
+  const text = plural(counts.steps, "step", "steps");
+  if (head._count.textContent !== text) {
+    head._count.textContent = text;
+    if (tick && run.classList.contains("folded")) {
+      head._count.classList.remove("tick");
+      // Read once so the animation restarts when two steps land in one frame.
+      void head._count.offsetWidth;
+      head._count.classList.add("tick");
+    }
+  }
+  const parts = [];
+  if (counts.thoughts) parts.push(plural(counts.thoughts, "thought", "thoughts"));
+  if (counts.calls) parts.push(plural(counts.calls, "call", "calls"));
+  head._parts.textContent = parts.join(" · ");
+  const flag = counts.failed
+    ? `${counts.failed} failed`
+    : counts.waiting
+      ? "waiting"
+      : counts.refused ? `${counts.refused} refused` : "";
+  head._flag.textContent = flag;
+  head._flag.classList.toggle("hidden", !flag);
+  head._flag.classList.toggle("bad", Boolean(counts.failed));
+  head._flag.classList.toggle("warn", !counts.failed && Boolean(counts.waiting));
+  head._flag.classList.toggle("dim", !counts.failed && !counts.waiting && Boolean(counts.refused));
+  head._live.classList.toggle("hidden", !run._live);
+  // A run with no steps yet has nothing to say; a short run says it only when
+  // the preference asks every chain to start folded, or the reader has folded
+  // it. The third-step threshold only crosses upward, so a header that appears
+  // while a chain grows does not disappear under the reader.
+  const show = counts.steps > 0
+    && (counts.steps >= RUN_FOLD_MIN || foldReasoning() || run.classList.contains("folded"));
+  run.classList.toggle("has-head", show);
+  const folded = run.classList.contains("folded");
+  head.setAttribute("aria-expanded", String(!folded));
+  const spoken = [`${folded ? "Expand" : "Collapse"} reasoning chain`, text];
+  if (parts.length) spoken.push(parts.join(", "));
+  if (flag) spoken.push(flag);
+  head.setAttribute("aria-label", spoken.join(", "));
+  head.title = `${folded ? "Expand" : "Collapse"} the reasoning chain`;
+}
+
+// The turn ended under an open run: the header stops saying it is live. The
+// stage stays where it was — a verdict that was showing is an artifact of the
+// turn rather than a step, and the fold's verdict override is what keeps it on
+// screen (N89).
+function endRun(run) {
+  run._live = false;
+  paintRunHead(run);
+}
+
+// Fold or unfold one run. The class is the state; the header is repainted and
+// the transcript's foot is held if the reader is at it, so the reply below a
+// folded chain can never be left a chain's height off the bottom.
+function setRunCollapsed(run, folded) {
+  if (!run || !run._head) return;
+  run.classList.toggle("folded", folded);
+  paintRunHead(run);
+  if (isLiveRender()) grow(() => {}, { hold: true });
+}
+
+function toggleRun(run) {
+  if (!run || !run.classList.contains("has-head")) return;
+  setRunCollapsed(run, !run.classList.contains("folded"));
+}
+
+// The preference is a mode, not a one-time seed: turning it on folds the chains
+// already on screen (including the history above the turn), and turning it off
+// unfolds them. Only the view being read is touched — a background transcript
+// has no reader to move, and a view that is dropped and opened again is built
+// under the preference in force then.
+function applyRunFoldPreference() {
+  if (!isLiveRender() || !log) return;
+  const runs = [...log.querySelectorAll(".work-run")];
+  if (!runs.length) return;
+  for (const run of runs) {
+    run.classList.toggle("folded", interfacePrefs.collapse_reasoning);
+    paintRunHead(run);
+  }
+  grow(() => {}, { hold: true });
+}
+
 async function decide(toolCallId, approved) {
   // Named before the wait: the socket may have to be opened, and the reader can
   // switch sessions while that happens — the verdict belongs to the card it was
@@ -10480,6 +11245,13 @@ function stagePending(call) {
     { tool_call_id: call.tool_call_id, name: call.tool, arguments: call.arguments },
     { animate: false },
   );
+  // The card may be joining a run the reader folded. The prompt still has to be
+  // visible, so the run takes the same override a live approval does.
+  const run = runFor(toolRows.get(call.tool_call_id));
+  if (run) {
+    run.classList.add("needs-verdict");
+    paintRunHead(run);
+  }
   grow(() => followStep(toolRows.get(call.tool_call_id), { intoView: false }));
   if (call.preview) {
     const args = card.querySelector(".args");
@@ -10520,7 +11292,9 @@ function settlePending(view) {
       grow(() => {
         ask.remove();
         // Not "approved" or "denied": this window did not see which, and the
-        // result arrives when the session is reopened.
+        // result arrives when the session is reopened. The state also takes the
+        // folded run's verdict override out, so a folded chain goes back to its
+        // one line.
         setToolState(callId, "answered in another window", undefined, "running");
       });
     }
@@ -11157,6 +11931,62 @@ headroom.observe(document.body);
 // the menu so opening one need not steal focus from wherever it was.
 document.addEventListener("keydown", chooserKeydown);
 
+// A chord being recorded is captured before anything else sees it: one keydown,
+// one binding, and no half-pressed chord opening a surface while the editor is
+// asking for it. Capture is what beats the composer's Enter handler and the
+// browser's own choice of what Option+letter means (D126).
+document.addEventListener("keydown", (event) => {
+  if (!recordingKey) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.key === "Escape") {
+    cancelRecording();
+    return;
+  }
+  // A modifier alone is not a chord; wait for the key it modifies.
+  if (["Shift", "Control", "Alt", "Meta"].includes(event.key)) return;
+  const chord = chordFromEvent(event);
+  if (!chord) {
+    paintKeysNote(
+      "A shortcut needs Ctrl, Alt or Cmd plus one letter, number or punctuation key.",
+      true,
+    );
+    return;
+  }
+  const clash = SHORTCUTS.find((action) => action.id !== recordingKey
+    && (keymap[action.id] || action.defaultChord) === chord);
+  if (clash) {
+    paintKeysNote(`Already used by ${clash.label}.`, true);
+    return;
+  }
+  recordKeybinding(recordingKey, chord);
+}, true);
+
+// The shortcut dispatcher. After the chooser, which owns its own keyboard and
+// whose Alt+Left/Right must win; before type-anywhere, which leaves every
+// modified key alone and so would never see this one anyway. `defaultPrevented`
+// is checked because a handler closer to the target — the composer's Enter, an
+// open chooser — has first claim.
+document.addEventListener("keydown", (event) => {
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+  if (event.repeat) return;
+  const chord = chordFromEvent(event);
+  if (!chord) return;
+  const action = SHORTCUTS.find(
+    (entry) => (keymap[entry.id] || entry.defaultChord) === chord,
+  );
+  if (!action) return;
+  // Settings is modal: a chord aimed at a surface behind the scrim would open
+  // something the reader cannot reach. Its own chord still closes it.
+  if (settingsOpen() && action.id !== "settings") {
+    event.preventDefault();
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  activateShortcut(action);
+});
+
 // Escape dismisses whatever a control opened, top-most first.
 //
 // It used to close the Models window and nothing else, which left the panels and
@@ -11380,7 +12210,7 @@ $("sessions-sort-menu").onclick = (event) => {
 // ever been opened. The markup's own label is the no-script fallback.
 paintSortMenu();
 
-$("gpu-toggle").onclick = async () => {
+async function toggleModelsMenu() {
   const panel = $("models");
   if (!panel.classList.contains("hidden")) {
     closeModelsPanel();
@@ -11388,41 +12218,63 @@ $("gpu-toggle").onclick = async () => {
   }
   // The card floats over the status line it opened from, and the click-away loop
   // has already put away any other card on the way down — so there is no corner
-  // to share and no exclusion list to keep.
+  // to share and no exclusion list to keep. A shortcut calls this directly, so
+  // its own close-others pass runs first (D126).
   panel.classList.remove("hidden");
   // The first read answers at once; the watch then waits for anything newer.
   watchGpu(true, await loadModelState());
-};
+}
+
+// One action for the model control, which is two shapes. An operator gets the
+// models card (`#gpu-toggle`); everyone else gets the `<select>` that is their
+// only chooser, and a shortcut can focus it and open its picker but cannot
+// rebuild it as a card — `/api/models/state` is operator-only (D32).
+async function toggleModelControl() {
+  if (isVisible($("gpu-toggle"))) {
+    await toggleModelsMenu();
+    return;
+  }
+  const select = $("model");
+  select.focus({ preventScroll: true });
+  if (typeof select.showPicker === "function") {
+    try {
+      select.showPicker();
+    } catch {
+      // A browser that refuses the picker keeps the focus, which is still the
+      // keyboard's way in: Space or Enter opens the native list.
+    }
+  }
+}
 
 // The approval menu. It opens *upward* from the footer — see the CSS — because
 // the chip sits at the bottom of the card, and a menu below it would be off the
 // bottom of the window. The same shape the path choosers use for the same reason.
-$("approval-chip").onclick = () => {
+function toggleApprovalMenu() {
   $("approval-menu").classList.toggle("hidden");
-};
+}
 
 // The reasoning menu, the same upward popover as approval. A non-operator changes
 // the model from the dropdown, which fires `change`; `paintReasoning` rebuilds
 // the levels for the new model and hides the chip when it declares none.
-$("reasoning-chip").onclick = () => {
+function toggleReasoningMenu() {
   $("reasoning-menu").classList.toggle("hidden");
-};
+}
 
 // The context panel, opened from the gauge. Repainted on open because it is a
 // reading of the last model call and the branch's day, and the frame in hand is
 // the only copy of either; while it is open, `paintUsage` repaints it on every
 // frame so the panel and the gauge cannot disagree.
-$("context-chip").onclick = () => {
+function toggleContextMenu() {
   const menu = $("context-menu");
   const opening = menu.classList.contains("hidden");
   if (opening) renderContextMenu(currentView);
   menu.classList.toggle("hidden");
-};
+}
 
 // Which branch the next message runs in. The menu is rebuilt on open because a
 // fork changes the list, and a stale branch is one the reader could switch to
 // and not find.
-$("branch-chip").onclick = () => {
+function toggleBranchMenu() {
   const menu = $("branch-menu");
   const opening = menu.classList.contains("hidden");
   if (opening) {
@@ -11430,12 +12282,12 @@ $("branch-chip").onclick = () => {
     renderBranchMenu();
   }
   menu.classList.toggle("hidden");
-};
+}
 
 // Which computer the next message runs on. Rebuilt on open because a machine
 // comes and goes — a laptop closes, a DGX is started for the afternoon — and a
 // stale list is one the reader could choose from and not find.
-$("machine-chip").onclick = async () => {
+async function toggleMachineMenu() {
   const menu = $("machine-menu");
   const opening = menu.classList.contains("hidden");
   if (opening) {
@@ -11444,13 +12296,13 @@ $("machine-chip").onclick = async () => {
   }
   menu.classList.toggle("hidden");
   $("machine-chip").setAttribute("aria-expanded", String(opening));
-};
+}
 
 // The commands running on this machine (D98). Re-read on open because a job can
 // end between the events the chip listens for — there is no frame for a
 // settlement when no turn is running — and the menu must not list a process
 // that is already gone.
-$("jobs-chip").onclick = async () => {
+async function toggleJobsMenu() {
   const menu = $("jobs-menu");
   if (!menu.classList.contains("hidden")) {
     menu.classList.add("hidden");
@@ -11460,16 +12312,51 @@ $("jobs-chip").onclick = async () => {
   // The last job ended between the press and the read: the chip went with it,
   // and there is nothing to open.
   if (jobs.length) menu.classList.remove("hidden");
-};
+}
 
 // The tool chooser. Repainted on open rather than only on change, because the
 // grant can have been narrowed by an operator since the panel was last drawn
 // and a stale tick is the one thing this panel must not show.
-$("tools-chip").onclick = () => {
+function toggleToolsMenu() {
   const menu = $("tools-menu");
   const opening = menu.classList.contains("hidden");
   if (opening) paintTools();
   menu.classList.toggle("hidden");
+}
+
+// The rail is the one surface a press and a shortcut open the same way: the
+// grip folds it, and a shortcut has to do the same rather than a third state.
+function toggleSessionsRail() {
+  if ($("sessions").classList.contains("hidden")) return;
+  if (document.body.classList.contains("rail-collapsed")) {
+    setRailCollapsed(false);
+    $("sessions-filter").focus({ preventScroll: true });
+  } else {
+    setRailCollapsed(true);
+  }
+}
+
+// The account chip opens Settings directly. It used to open a two-item menu —
+// Settings and Sign out — which put the thing people came for behind two
+// clicks; Sign out is in the dialog's sidebar now and the menu is gone.
+function toggleSettingsDialog() {
+  if (settingsOpen()) closeSettings();
+  else openSettings();
+}
+
+$("gpu-toggle").onclick = toggleModelsMenu;
+$("approval-chip").onclick = toggleApprovalMenu;
+$("reasoning-chip").onclick = toggleReasoningMenu;
+$("context-chip").onclick = toggleContextMenu;
+$("branch-chip").onclick = toggleBranchMenu;
+$("machine-chip").onclick = toggleMachineMenu;
+$("jobs-chip").onclick = toggleJobsMenu;
+$("tools-chip").onclick = toggleToolsMenu;
+// The grip folds on pointerup (it is also a drag handle), so a click from the
+// keyboard is the one `click` it has to answer: a mouse click would otherwise
+// toggle twice — once on release and once on click.
+$("sessions-grip").onclick = (event) => {
+  if (event.detail === 0) toggleSessionsRail();
 };
 $("model").addEventListener("change", () => {
   const name = $("model").value;
@@ -11488,10 +12375,7 @@ $("model").addEventListener("change", () => {
 // The account chip opens Settings directly. It used to open a two-item menu —
 // Settings and Sign out — which put the thing people came for behind two
 // clicks; Sign out is in the dialog's sidebar now and the menu is gone.
-$("account-toggle").onclick = () => {
-  if (settingsOpen()) closeSettings();
-  else openSettings();
-};
+$("account-toggle").onclick = toggleSettingsDialog;
 
 $("settings-close").onclick = closeSettings;
 // The scrim is the "click anywhere else" target. A real element rather than a

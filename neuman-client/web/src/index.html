@@ -245,7 +245,7 @@
      pane would fold away with it and leave nothing to click, so it sits outside.
      It drags to set the rail's width and folds it on a click that does not move. -->
 <button id="sessions-grip" type="button" aria-expanded="true" aria-controls="sessions"
-        title="Hide the session list">
+        title="Hide the session list" aria-keyshortcuts="Alt+S">
   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7z"/></svg>
   <!-- The rail folded is the one state where a turn in flight has no other
        surface. The count is the number of running sessions other than the one on
@@ -273,7 +273,7 @@
      surface fewer, and `aria-haspopup="dialog"` because that is now what it
      opens. -->
 <button id="account-toggle" title="Account and settings" aria-haspopup="dialog"
-        aria-expanded="false">
+        aria-expanded="false" aria-keyshortcuts="Alt+,">
   <span id="account-initials"></span>
 </button>
 
@@ -308,6 +308,12 @@
     </div>
     <button role="tab" id="tab-interface" aria-controls="pane-interface"
             aria-selected="true">Interface</button>
+    <!-- The keyboard layer: every action in the registry, its chord, and the
+         recorder that changes one. Its own section rather than a row in
+         Interface because it is a list of a dozen controls with their own
+         capture state, not one preference. -->
+    <button role="tab" id="tab-keys" aria-controls="pane-keys"
+            aria-selected="false">Key bindings</button>
     <button role="tab" id="tab-account" aria-controls="pane-account"
             aria-selected="false">Account</button>
     <button role="tab" id="tab-sessions" aria-controls="pane-sessions"
@@ -394,10 +400,29 @@
           <input type="checkbox" id="pref-hide-reasoning">
           <span>
             <span class="pref-name">Collapse the reasoning chain</span>
-            <span class="pref-what">Thinking still streams and is still
-              recorded — its row starts closed instead of opening itself.</span>
+            <span class="pref-what">Thinking and tool calls fold into one
+              line that counts each step as it lands. Open it to read them;
+              nothing is removed from the record.</span>
           </span>
         </label>
+      </section>
+
+      <!-- Key bindings: the registry, drawn a row per action. A recording is
+           one chord captured from the next keydown; the note under the list is
+           where a duplicate or a refused key says why, and `Restore defaults`
+           is one write of `{}`. Shortcuts are paused while this dialog is open
+           because it is modal, so the intro says so rather than leaving a
+           reader to press a chord at the dialog that cannot answer. -->
+      <section id="pane-keys" role="tabpanel" aria-labelledby="tab-keys"
+               class="hidden">
+        <p class="pref-what keys-intro">These work in the chat window. A
+          surface that is hidden in this session has nothing to open, and the
+          shortcuts pause while this dialog is open.</p>
+        <div id="keys-rows"></div>
+        <div class="pref-row keys-foot">
+          <button id="keys-reset" type="button">Restore defaults</button>
+          <p id="keys-note" class="pref-what" role="status"></p>
+        </div>
       </section>
 
       <!-- Sessions: how long this window keeps a session open once it stops
@@ -800,7 +825,8 @@
          only an authenticated session, because this is a preference about the
          person rather than about the appliance — which is also why it could not
          move into the Models card, that being operator-only. -->
-    <button id="approval-chip" aria-haspopup="menu" aria-expanded="false">
+    <button id="approval-chip" aria-haspopup="menu" aria-expanded="false"
+            title="Approval level" aria-keyshortcuts="Alt+A">
       <span class="dot"></span>
       <span id="approval-mode">safe</span>
     </button>
@@ -813,7 +839,8 @@
          For an operator the chip opens the models card; for everyone else the
          plain `<select>` is the whole chooser, because `/api/models/state` is
          operator-only (D32). One slot, `applyAdmin` swaps which control shows. -->
-    <button id="gpu-toggle" class="hidden" title="Models and GPU" aria-expanded="false">
+    <button id="gpu-toggle" class="hidden" title="Models and GPU" aria-expanded="false"
+            aria-keyshortcuts="Alt+M">
       <span id="gpu-model">—</span>
     </button>
     <!-- Hidden for an operator and shown for everyone else, and still the single
@@ -821,7 +848,7 @@
          model panel, where a row can say whether a model runs on this GPU and
          what it costs; moving the value too would mean two places deciding which
          model is in use. -->
-    <select id="model" title="Model"></select>
+    <select id="model" title="Model" aria-keyshortcuts="Alt+M"></select>
 
     <!-- How hard the model thinks: the other per-turn choice on this line.
          Moved here from the models panel, which is about which model is
@@ -840,7 +867,8 @@
          depth with no valence, which is why the bars are filled rather than
          tinted. They are also shaped unlike the approval dot on purpose: a
          round dot on this line already means risk. -->
-    <button id="reasoning-chip" class="hidden" aria-haspopup="menu" aria-expanded="false">
+    <button id="reasoning-chip" class="hidden" aria-haspopup="menu" aria-expanded="false"
+            title="Reasoning level" aria-keyshortcuts="Alt+R">
       <span class="depth" aria-hidden="true"></span>
       <span id="reasoning-level"></span>
     </button>
@@ -859,7 +887,8 @@
          something: a path is a path on one computer, and the two were once
          silently interchangeable. -->
     <button id="machine-chip" class="hidden" aria-haspopup="menu" aria-expanded="false"
-            title="The computer this conversation runs on">
+            title="The computer this conversation runs on"
+            aria-keyshortcuts="Alt+H">
       <svg class="where" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.2" y="3.2" width="11.6" height="7" rx="1.7" /><path d="M8 10.2v2.2M4.9 12.4h6.2" /></svg>
     </button>
 
@@ -873,7 +902,7 @@
          nothing to switch to. A fork never adds a row to the rail: it adds an
          entry here. -->
     <button id="branch-chip" class="hidden" aria-haspopup="menu" aria-expanded="false"
-            title="Branches of this session">
+            title="Branches of this session" aria-keyshortcuts="Alt+B">
       <svg class="fork" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="3.7" r="1.5" fill="currentColor" stroke="none" /><circle cx="4.4" cy="11.6" r="1.5" fill="currentColor" stroke="none" /><circle cx="11.6" cy="11.6" r="1.5" fill="currentColor" stroke="none" /><path d="M8 5.2v2.6" /><path d="M8 7.8H4.4v2.3" /><path d="M8 7.8h3.6v2.3" /></svg>
     </button>
 
@@ -895,7 +924,8 @@
          press you have already made to open the chooser. -->
     <span id="cwd-bar">
       <button id="cwd-current" title="Choose a working directory"
-              aria-label="Choose a working directory" aria-expanded="false">
+              aria-label="Choose a working directory" aria-expanded="false"
+              aria-keyshortcuts="Alt+W">
         <svg class="folder" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 12.2V4.4a.8.8 0 0 1 .8-.8h2.72a.8.8 0 0 1 .62.3l.74.9h5.92a.8.8 0 0 1 .8.8v6.6a.8.8 0 0 1-.8.8h-10a.8.8 0 0 1-.8-.8Z" /></svg>
         <span id="cwd-label"></span>
       </button>
@@ -920,7 +950,8 @@
          the wrench is: no dependable glyph in the fallback fonts. -->
     <button id="jobs-chip" class="hidden" aria-haspopup="dialog" aria-expanded="false"
             title="Commands running on this machine"
-            aria-label="Commands running on this machine">
+            aria-label="Commands running on this machine"
+            aria-keyshortcuts="Alt+J">
       <svg class="shell" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5h13v11h-13zM5.5 9l2.5 2-2.5 2M10 13h4" /></svg>
       <span id="jobs-count"></span>
     </button>
@@ -939,7 +970,8 @@
          Held here, the group is pinned whatever the chip is doing. -->
     <span id="status-end">
       <button id="context-chip" class="hidden" aria-haspopup="dialog"
-              aria-expanded="false" title="How full the context is">
+              aria-expanded="false" title="How full the context is"
+              aria-keyshortcuts="Alt+G">
         <span id="context-bar">
           <span id="context-fill"></span>
         </span>
@@ -953,7 +985,8 @@
            re-checks every call (D50). Hidden until the tool list has loaded,
            and hidden for good when there is nothing to choose between. -->
       <button id="tools-chip" class="hidden" aria-haspopup="dialog" aria-expanded="false"
-              title="Tools this conversation can use">
+              title="Tools this conversation can use"
+              aria-keyshortcuts="Alt+T">
         <svg class="wrench" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.16 2.46a3.38 3.38 0 0 0-3.17 4.54L2.46 11.53a1.01 1.01 0 0 0 0 1.44l.58.58a1.01 1.01 0 0 0 1.44 0l4.54-4.54A3.38 3.38 0 0 0 13.54 5.84l-1.73 1.73-1.94-1.94L11.6 3.9a3.38 3.38 0 0 0-1.44-1.44z"/></svg>
         <span id="tools-count"></span>
       </button>
@@ -1006,7 +1039,8 @@
        session have spent today — a press away. The reading is a figure and a
        meter; the facts under it are the two sections that answer "how much room
        is left" and "what today has cost" (D37). -->
-  <div id="context-menu" class="hidden" role="dialog" aria-label="Context">
+  <div id="context-menu" class="hidden" role="dialog" aria-label="Context"
+       tabindex="-1">
     <div class="pop-head">
       <span class="pop-title">Context</span>
       <span class="pop-meta" id="context-percent"></span>

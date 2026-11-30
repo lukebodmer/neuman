@@ -386,6 +386,80 @@
     text-transform: uppercase; letter-spacing: 0.04em; color: var(--dim); }
   .think-row .preview { opacity: 0.85; }
 
+  /* -- the run's fold header -------------------------------------------------
+     The header is absolutely placed above the rows so it takes no part in the
+     run's column sizing: a count wide enough to say "20 steps" must not widen
+     the verb gutter every row is aligned on. The run pays for it in
+     `padding-top`, which `has-head` adds only when the line is shown. */
+  .work-run { --run-head-h: 20px; }
+  .work-run.has-head { padding-top: var(--run-head-h); }
+  .work-run > .run-head {
+    position: absolute; top: 0; left: 0; right: 0; height: var(--run-head-h);
+    display: none; align-items: center; gap: 7px;
+    padding: 0 8px 0 24px; margin: 0;
+    border: 0; border-radius: 6px; background: none;
+    color: var(--dim); font: inherit; font-size: 11.5px; line-height: 1;
+    text-align: left; cursor: pointer; transition: background 0.16s ease;
+  }
+  .work-run.has-head > .run-head { display: flex; }
+  /* The folded line is a surface because it is now the whole chain; open, the
+     header is a caption and only answers the pointer. */
+  .work-run.folded > .run-head { background: var(--hover); }
+  .work-run > .run-head:hover,
+  .work-run > .run-head:focus-visible {
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
+  .work-run > .run-head:focus-visible {
+    outline: 1px solid var(--accent); outline-offset: -1px;
+  }
+  .work-run.folded > .run-head:hover,
+  .work-run.folded > .run-head:focus-visible {
+    background: color-mix(in srgb, var(--accent) 10%, var(--hover));
+  }
+  /* The grip sits on the spine's x, so the header reads as the rail's head
+     rather than as a control that happens to be near it. Its fill matches the
+     surface it sits on — the page open, the folded bar when folded — which masks
+     the spine behind the drawn glyph. */
+  .run-grip {
+    position: absolute; left: -3px; top: 3px;
+    width: 14px; height: 14px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--bg); color: var(--dim); transition: background 0.16s ease;
+  }
+  .run-grip svg { width: 12px; height: 12px; transition: transform 0.16s ease; }
+  .work-run > .run-head:hover .run-grip,
+  .work-run > .run-head:focus-visible .run-grip { color: var(--accent); }
+  .work-run.folded > .run-head .run-grip { background: var(--hover); }
+  .work-run.folded > .run-head:hover .run-grip,
+  .work-run.folded > .run-head:focus-visible .run-grip {
+    background: color-mix(in srgb, var(--accent) 10%, var(--hover));
+  }
+  .work-run.folded .run-grip svg { transform: rotate(-90deg); }
+  .run-count { color: var(--work); font-weight: 600; white-space: nowrap; }
+  .run-parts { min-width: 0; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; }
+  .run-flag { margin-left: auto; flex: none; white-space: nowrap; }
+  .run-flag.bad { color: var(--bad); }
+  .run-flag.warn { color: var(--warn); }
+  .run-flag.dim { color: var(--dim); }
+  /* A live run behind a folded chain. The count ticks as a step lands; the dot
+     is what says it is still working between steps. It is out of the flex flow
+     so appearing between steps cannot move the count the reader is watching. */
+  .run-live { position: absolute; left: 13px; top: 50%; margin-top: -2.5px;
+    width: 5px; height: 5px; border-radius: 50%; background: var(--accent);
+    animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes run-tick { from { opacity: 0.35; } to { opacity: 1; } }
+  .run-count.tick { animation: run-tick 320ms ease-out; }
+  /* The fold. The rows and their details go; the header is the chain. */
+  .work-run.folded > .tool-row,
+  .work-run.folded > .think-row,
+  .work-run.folded > .step-detail { display: none; }
+  .work-run.folded::before { display: none; }
+  .work-run.folded > .step-stage { display: none; }
+  /* A verdict is not reasoning: the card with the buttons has to stay on
+     screen even when the chain is folded (N89). */
+  .work-run.folded.needs-verdict > .step-stage { display: block; }
+
   /* The chain of thought, in either home: the live stage or a history row's
      disclosure. The box that owns the chrome is the stage or `.step-detail`. */
   .reason-detail { display: flex; min-height: 0; overflow: hidden; }
@@ -1558,6 +1632,27 @@
      text box and invite prose. */
   #pref-active-minutes { width: 88px; flex: none; }
 
+  /* Key bindings: one row per action, generated from the registry so the
+     dispatcher and the editor cannot name different sets (D126). The chord is
+     keycaps rather than a text field — a shortcut is a thing you press, and a
+     box that accepts `Alt+A` as text invites a grammar nobody should learn. */
+  .keys-intro { margin: 0 0 10px; }
+  #keys-rows h3:not(:first-child) { margin-top: 14px; }
+  .keys-row { display: flex; align-items: center; gap: 10px; padding: 6px 2px;
+    border-top: 1px solid var(--line); }
+  .keys-row .pref-name { flex: 1; min-width: 0; }
+  .keys-chord { display: flex; gap: 4px; flex: none; }
+  .keys-chord kbd { min-width: 18px; padding: 2px 5px; border: 1px solid var(--line);
+    border-radius: 4px; background: var(--surface-inset); color: var(--text);
+    font-family: ui-monospace, monospace; font-size: 11px; text-align: center; }
+  .keys-row button { flex: none; font-size: 12px; padding: 4px 9px; }
+  .keys-row.capturing { background: var(--tint-accent); border-radius: 6px;
+    border-top-color: transparent; }
+  .keys-row.capturing .keys-change { border-color: var(--accent); color: var(--accent); }
+  .keys-foot { margin-top: 12px; }
+  #keys-note { min-height: 16px; color: var(--dim); }
+  #keys-note.bad { color: var(--warn); }
+
   /* Permissions and usage: label on the left, value on the right, one row each.
      A grid rather than a table — there is no second data column, and `dl` says
      what this is. */
@@ -2290,6 +2385,12 @@
     .reasoning-body .md-chunk { animation: none; }
     .work-run > .tool-row.arrive,
     .work-run > .think-row.arrive { animation: none; }
+    /* The fold is instant and the count switches without a fade; the live dot
+       is the status word and stays. */
+    .run-grip svg { transition: none; }
+    .work-run > .run-head, .run-grip { transition: none; }
+    .run-count.tick { animation: none; }
+    .run-live { animation: none; }
     /* The state word still says what the row is doing; only the pulse goes. */
     #sessions .live-dot { animation: none !important; }
     /* The caret still marks where output will land; it just stops blinking. */
