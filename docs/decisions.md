@@ -3897,6 +3897,43 @@ Final until explicitly reversed here, with a new entry.
   match taken by Enter, and Right only after a Down — is what 0.1.0 shipped, and
   it is what made typing a filter feel like a dead end.
 
+- **D125 — The status line's five marks are one drawn family.** Approval's
+  neighbours — reasoning, machine, branch, directory, tools — had each been
+  drawn on the day its chip landed: a 20-unit monitor at 11px on a 1.4 stroke, a
+  20-unit folder at 14px on 1.75, the typed character U+2442 for the branch, a
+  filled 10px wrench, and a meter made of 2px CSS bars. Two grids, a font and
+  five weights is what a row of chips looks like when it is assembled rather than
+  designed.
+
+  **The family.** 16 units with a 12-unit live area, a 1.5 stroke with round caps
+  and joins, drawn at 13px — 1.22px of ink, which is the weight the folder
+  already had and the monitor did not (0.77). A *place* is a closed enclosure
+  (machine, directory, tools); a *relationship* is lines and nodes (branch); a
+  *measure* is a bar per level (reasoning). The branch chip is drawn as the shape
+  its menu opens — one node above, two below, joined by rails — so it is a
+  picture of what it opens, and it no longer takes its weight, size and baseline
+  from whichever font the fallback lands on.
+
+  **The meter is drawn, not laid out.** `fillBars` emits one path per bar, so a
+  model that declares three levels or five keeps the same 13px box; a longer ramp
+  compresses its step rather than outgrowing the chip. **The cost:** the geometry
+  lives in the script now, where a handful of `nth-child` rules used to say it.
+
+  **The wrench stays filled, and pays for it.** The tools chip is the one
+  subtractive control on the line — it narrows what the model is told exists —
+  and the weight is the emphasis, so its mark keeps a silhouette where the other
+  four keep an outline. A filled shape carries more ink than a 1.5 stroke at the
+  same size, so it reads a shade heavier than its neighbours; that is the trade,
+  not an oversight. **The cost:** the family rule is "one weight, except where a
+  mark's job is to be heavier", and a sixth chip cannot take the exception
+  without arguing for it.
+
+  **Untouched.** The fork marker in the transcript still carries U+2442 at 14px,
+  where it also wears a count and answers a different drawing problem; the
+  composer's glyph row (attach, stop, send) keeps its own 20-unit grid at 18px,
+  and the running-commands shell keeps the one it had, which already sat close to
+  the family's weight.
+
 ## Platform ground truth
 
 Facts about Linux, Postgres, Python, and Nix that the design must assume.

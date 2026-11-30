@@ -3406,7 +3406,16 @@ def test_the_branch_chip_is_a_glyph_and_the_menu_holds_the_titles():
 
     chip = re.search(r'<button id="branch-chip".*?</button>', markup, re.S)
     assert chip, "the branch chip is gone; this test would pass vacuously"
-    assert 'class="fork-glyph"' in chip.group(0), "the chip is not the branch symbol"
+    assert '<svg class="fork" viewBox="0 0 16 16"' in chip.group(0), (
+        "the chip is not the drawn branch symbol"
+    )
+    assert "⑂" not in chip.group(0), (
+        "the chip is a typed character again, so its weight and baseline belong "
+        "to whichever font the fallback lands on"
+    )
+    assert "#branch-chip .fork {" in css, (
+        "the chip's mark has no size of its own; `#composer svg` would draw it at 18px"
+    )
     assert 'id="branch-label"' not in markup, "the chip still carries a title"
     assert 'class="chev"' not in chip.group(0), "a one-glyph chip has no menu to point at"
 
@@ -4558,6 +4567,17 @@ def test_the_reasoning_mark_carries_the_level_rather_than_decorating_the_chip():
     assert 'class="spark"' not in markup, "the chip still draws a mark that never changes"
     assert ".spark" not in styles, "the stylesheet still styles a constant mark"
     assert 'class="depth"' in markup, "the chip has nowhere to paint the meter"
+
+    # Drawn on the grid the other four status-line marks use, rather than laid out
+    # as CSS bars 2px wide with a ruler of their own.
+    fill = re.search(r"function fillBars\(.*?\n\}", code, re.S)
+    assert fill, "fillBars is gone; this test would pass vacuously"
+    assert 'viewBox="0 0 16 16"' in fill.group(0), (
+        "the meter is not drawn on the grid the marks beside it use"
+    )
+    assert ".depth i" not in styles, (
+        "the stylesheet still lays the meter out as bars of its own width"
+    )
 
     # The ramp: filled to the level's position among the *live* levels, and
     # empty for an off spelling, which is absence of thinking rather than a

@@ -4483,12 +4483,42 @@ function reasoningDepth(levels, level) {
   return { at: Math.max(0, at), of: live.length };
 }
 
+// The meter's geometry, in the 16-unit grid every status-line mark is drawn on:
+// the bars stand on one line and their tops step up, so the ramp reads as depth
+// rather than as a count of something. These are the same numbers the stylesheet
+// gives the four marks beside it — 1.5 stroke, round cap, a 13px box — which is
+// the point of drawing the meter here rather than with CSS bars.
+const METER = { floor: 13.2, short: 3, tall: 9.6, step: 3.5, span: 10.5 };
+
 // Draw `of` bars into `host`, the first `at` filled. Cleared first, so a
 // repaint after a model change cannot leave the previous model's longer ramp
 // behind — a stale bar is a wrong level, drawn confidently.
+//
+// Four levels is the common declaration. A shorter one keeps the step and is
+// centred; a longer one compresses, because a meter that outgrew the 13px box
+// would push the word beside it and stop being the same weight as its
+// neighbours. The hollow bars are the same ink at a quarter strength rather than
+// a second colour: filled-against-hollow is the channel the word does not have
+// to repeat, and it is the ratio the CSS meter used.
 function fillBars(host, at, of) {
   host.replaceChildren();
-  for (let i = 1; i <= of; i += 1) host.appendChild(el("i", i <= at ? "on" : null));
+  const n = Math.max(0, of);
+  if (!n) return;
+  const step = n > 1 ? Math.min(METER.step, METER.span / (n - 1)) : 0;
+  const first = 8 - (step * (n - 1)) / 2;
+  const bars = [];
+  for (let i = 0; i < n; i += 1) {
+    const height =
+      n > 1 ? METER.short + ((METER.tall - METER.short) * i) / (n - 1) : METER.tall;
+    const x = (first + step * i).toFixed(2);
+    const top = (METER.floor - height).toFixed(2);
+    const opacity = i < at ? 1 : 0.25;
+    bars.push(`<path d="M${x} ${METER.floor}V${top}" opacity="${opacity}"/>`);
+  }
+  // A string rather than a `createElementNS` ladder: every interpolated value is
+  // a number computed above, and `<svg>` assigned into HTML is parsed in the SVG
+  // namespace, so this is the short way to the same tree.
+  host.innerHTML = `<svg viewBox="0 0 16 16">${bars.join("")}</svg>`;
 }
 
 // The reasoning chip on the composer's status line: the level for the model in

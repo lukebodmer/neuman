@@ -1776,8 +1776,14 @@
   #tools-chip:hover, #tools-chip[aria-expanded="true"] {
     border-color: var(--line); color: var(--text); background: var(--hover); }
   /* Drawn as a path rather than typed: no dependable wrench glyph in the
-     fallback fonts. */
-  #tools-chip .wrench { width: 10px; height: 10px; fill: currentColor;
+     fallback fonts. The one filled mark on the line, and now on the family's
+     grid at the family's size rather than a 20 grid at 10px. **The cost:** a
+     filled shape carries more ink than a 1.5 stroke at the same size, so this
+     chip reads a shade heavier than the four beside it. Kept because the chip
+     is the only subtractive one on the line — it narrows what the model is
+     told exists — and the weight says so; the opacity is what keeps it from
+     out-shouting the eleven-pixel text it sits with. */
+  #tools-chip .wrench { width: 13px; height: 13px; fill: currentColor;
     flex: none; opacity: 0.85; }
   /* The count only appears when the set is narrowed (`paintTools` leaves it
      empty otherwise), so at rest the chip is the mark alone — the default is
@@ -1806,24 +1812,20 @@
      need to repeat.
 
      Ascending heights rather than equal ones, so it reads as depth rather than
-     as a count of something. The scale is per slot because the meter is drawn
-     from the declaration and its width is not known to CSS, so the base height
-     is the tallest and each slot up to the fifth overrides it downwards. A model
-     declaring more live levels than that gets flat bars above the fifth rather
-     than a zero-height one — visible, wrong by a pixel, and the word is still
-     exact. */
-  .depth { display: inline-flex; align-items: flex-end; gap: 1.5px;
-    height: 9px; flex: none; }
-  .depth i { display: block; width: 2px; height: 9px; background: currentColor;
-    opacity: 0.22; }
-  /* Filled bars at the same weight the sparkle carried, so the chip's ink is
-     unchanged and the mark is no louder than the word beside it. */
-  .depth i.on { opacity: 0.85; }
-  .depth i:nth-child(1) { height: 4px; }
-  .depth i:nth-child(2) { height: 6.5px; }
-  .depth i:nth-child(3) { height: 9px; }
-  .depth i:nth-child(4) { height: 9px; }
-  .depth i:nth-child(5) { height: 9px; }
+     as a count of something. The bars are emitted by `fillBars` as one path
+     each, on this stylesheet's 16-unit grid at the same 1.5 stroke and round
+     cap as the four marks beside it — the mark used to be CSS `i` elements at
+     2px wide, which made it the one chip on the line drawn to a different
+     ruler. A model that declares three levels gets three bars and one that
+     declares five compresses its step to stay inside the 13px box.
+     **The cost:** the geometry lives in the script now, where a handful of
+     `nth-child` rules used to carry it, so changing the meter means changing
+     `fillBars` rather than adding a rule. */
+  .depth { display: inline-flex; width: 13px; height: 13px; flex: none; }
+  /* `#composer svg` sizes every icon in the composer at 18px, so the meter has
+     to name its own at the same specificity. */
+  #composer .depth svg, .depth svg { width: 13px; height: 13px; fill: none;
+    stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
   /* The same mapping the menu's dots use, and it reads as "how much runs
      without asking" rather than as good/bad: `never` stops everything, `yolo`
      stops almost nothing. */
@@ -1847,9 +1849,10 @@
   /* The folder icon is the state: dim when nothing is set, accent when a
      directory is. The path stays the line's ordinary ink, because recolouring
      eleven-pixel monospace to carry a status is how a path stops reading as a
-     path. */
-  #cwd-current .folder { width: 14px; height: 14px; flex: none;
-    fill: none; stroke: currentColor; stroke-width: 1.75;
+     path. 13px at 1.5 is the family's size and weight; the folder was the one
+     mark already drawn at that ink, so only its grid and corners moved. */
+  #cwd-current .folder { width: 13px; height: 13px; flex: none;
+    fill: none; stroke: currentColor; stroke-width: 1.5;
     stroke-linecap: round; stroke-linejoin: round; }
   #cwd-current.set .folder { color: var(--accent); }
   #cwd-label { min-width: 0; overflow: hidden; text-overflow: ellipsis;
@@ -2409,12 +2412,24 @@
   #branch-chip {
     display: inline-flex; align-items: center; justify-content: center;
     border: 1px solid transparent; background: none; color: var(--dim);
-    font: inherit; font-size: 13px; line-height: 1;
-    padding: 2px 6px; border-radius: 999px; cursor: pointer;
+    font: inherit; padding: 2px 6px; border-radius: 999px; cursor: pointer;
   }
   #branch-chip:hover, #branch-chip[aria-expanded="true"] {
     border-color: var(--line); color: var(--text); background: var(--hover);
   }
+  /* The chip used to be the typed character U+2442, so its weight, size and
+     height above the baseline belonged to whichever font the appliance fell
+     back to — the argument this file already makes for the plus, the sort mark
+     and the shell. It is drawn now, and drawn as the shape the menu opens:
+     one node above, two below, joined by rails. The chip is a picture of what
+     it opens, and it is the same 16-unit grid and 1.5 stroke as the folder and
+     the monitor either side of it.
+     **The cost:** the fork marker in the transcript still carries the typed
+     glyph, where it is larger (14px) and wears a count — that one is a
+     different drawing problem and was left alone. */
+  #branch-chip .fork { width: 13px; height: 13px; flex: none; fill: none;
+    stroke: currentColor; stroke-width: 1.5; stroke-linecap: round;
+    stroke-linejoin: round; }
 
   /* Which computer this conversation runs on (D112). Same shape as the branch
      chip because it is the same kind of control, one field down: a per-branch
@@ -2430,8 +2445,13 @@
   #machine-chip:hover, #machine-chip[aria-expanded="true"] {
     border-color: var(--line); color: var(--text); background: var(--hover);
   }
-  #machine-chip .where { width: 11px; height: 11px; flex: none; opacity: 0.7;
-    fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; }
+  /* The monitor, on the same 16-unit grid and at the same 1.5 stroke as the
+     folder beside it. The old mark was 1.4 on a 20 grid shown at 11px — 0.77px
+     of ink against the folder's 1.22, so the two marks that both mean "where
+     this runs" did not look like the same decision. 13px is the family size. */
+  #machine-chip .where { width: 13px; height: 13px; flex: none; opacity: 0.7;
+    fill: none; stroke: currentColor; stroke-width: 1.5;
+    stroke-linecap: round; stroke-linejoin: round; }
   /* Not on this computer. Warm rather than alarming: it is a fact about where the
      work is, not a fault. */
   #machine-chip.foreign { color: var(--warn); }
