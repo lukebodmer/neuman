@@ -1180,8 +1180,9 @@ under `prefers-reduced-motion`. The panels do not rotate and the surface does no
 blur: `backdrop-filter` over a live transcript re-blurs on every frame of the
 glide, and `rotateY` foreshortens the column you are stepping back into by about
 a tenth, which is exactly enough to truncate the name you are trying to read.
-The sides recede through opacity alone; the scale that used to shrink them
-foreshortened the very names you were stepping back into.
+The sides recede through opacity and a 0.94 scale. The scale is the depth —
+the centre panel stays full size and the two behind it pull back toward their
+inner edges — and the opacity dims what is behind the front of the stack.
 
 - The field replaces an invisible filter. Printable keys were already captured
   and matched against rows, with nothing on screen showing what had been typed —

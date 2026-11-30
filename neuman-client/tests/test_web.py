@@ -604,6 +604,33 @@ def test_the_card_is_one_height_and_the_chip_belongs_to_one_row():
     )
 
 
+def test_the_chooser_panels_sit_in_depth():
+    """The side panels recede so the centre reads as the front of a stack.
+
+    A 0.94 scale with the origin on each inner edge is the whole of the effect:
+    the sides pull back toward the centre and dim, and the centre keeps its full
+    width. Removing either half flattens the chooser into three equal columns —
+    the shape it had before the three-panel picker — so the scale and the
+    transform-origin are pinned together.
+    """
+
+    css = (WEB / "neuman.css").read_text()
+
+    left = re.search(r"\.chooser-panel\.left \{([^}]*)\}", css)
+    right = re.search(r"\.chooser-panel\.right \{([^}]*)\}", css)
+    assert left, "the left panel has no rule; this test would pass vacuously"
+    assert right, "the right panel has no rule; this test would pass vacuously"
+    for name, rule in (("left", left.group(1)), ("right", right.group(1))):
+        assert "opacity: .7" in rule, f"the {name} panel is not dimmed"
+        assert "scale(.94)" in rule, f"the {name} panel does not recede"
+    assert "transform-origin: right center" in left.group(1), (
+        "the left panel does not recede toward the centre"
+    )
+    assert "transform-origin: left center" in right.group(1), (
+        "the right panel does not recede toward the centre"
+    )
+
+
 def test_a_selection_is_kept_on_screen():
     """Arrowing past the panel's height must not walk the highlight out of sight.
 

@@ -1194,13 +1194,14 @@
     border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
   .chooser-panel { min-width: 0; min-height: 0; display: flex; flex-direction: column;
     background: var(--panel); }
-  /* The sides recede by opacity, not by blur or by a scale. A `backdrop-filter`
-     over a live transcript costs a re-blur on every frame of the glide, and the
-     scale that used to be here foreshortened the column you were stepping back
-     into by about a tenth — which truncated the names at exactly the moment you
-     needed to read them. */
-  .chooser-panel.left { opacity: .7; }
-  .chooser-panel.right { opacity: .7; }
+  /* The sides recede by scale and opacity, not by blur or by rotation. A
+     `backdrop-filter` over a live transcript costs a re-blur on every frame of
+     the glide, and a `rotateY` foreshortens the column you are stepping back
+     into by about a tenth. The 0.94 scale is enough to read as depth without
+     truncating the names; the transform-origin on each inner edge is what
+     makes the centre panel the front of the stack. */
+  .chooser-panel.left { opacity: .7; transform: scale(.94); transform-origin: right center; }
+  .chooser-panel.right { opacity: .7; transform: scale(.94); transform-origin: left center; }
   /* A side panel with nothing in it: the column stays, so the centre does not
      jump sideways, but it is the strip's own ground — what shows around a
      receded panel — rather than a panel. The head goes with it, and being
