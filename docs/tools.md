@@ -218,9 +218,10 @@ told, and `job.settled` with how it ended. It ends with the client's
 connection, and a task's agent step stops any its session left running when the
 step ends, so the step after it never starts beside a build still writing.
 
-The person is not limited to asking the model. The message box carries a chip
-per running job with a ✕ that stops it; the list is served by the client itself,
-which holds the jobs (`docs/networking.md`, D98).
+The person is not limited to asking the model. The status line carries a chip
+with the number of running jobs, and the menu it opens names each command with
+its elapsed time, what is left of its lifetime, and a Stop; the list is served
+by the client itself, which holds the jobs (`docs/networking.md`, D98).
 
 A task's run step is the other side of the same split. It waits its whole
 `timeout_s`, up to the tool's hour, and is never a job: the core asks for a wait

@@ -2711,14 +2711,20 @@ Final until explicitly reversed here, with a new entry.
   `/api` surface answers `GET /api/jobs` and `POST /api/jobs/{id}/stop` itself
   rather than forwarding them, because the jobs exist in that process and a
   round trip through the core could only be a slower copy of what is already
-  there (`ui.py`, `docs/networking.md`). The composer draws a chip per running
-  job from it with a ✕ to stop, refreshed on a `jobs` frame, at a turn's end
-  and when the tab comes back rather than on a timer. Without this a command
-  could run an hour on someone's machine with the model as its only available
-  stopper, which is not what "stoppable" should mean; the fence that keeps one
-  conversation's model out of another's job is not applied here, because the
-  person at the keyboard is the account the jobs belong to and can see the
-  process in `ps` regardless.
+  there (`ui.py`, `docs/networking.md`). The status line draws a chip with the
+  number of running jobs — hidden at zero — and the menu it opens lists each
+  command with its elapsed time, what is left of its lifetime, and its own
+  Stop. The chip is refreshed on a `jobs` frame, when the chip is pressed, at a
+  turn's end and when the tab comes back rather than on a timer. It sits on the
+  status line rather than in the field because the field is the message being
+  composed and a job outlives the message that started it: an attachment's pill
+  says "this message carries it", and a kill drawn with the same ✕ as a dismiss
+  is one stray press from stopping a build. Without this a command could run an
+  hour on someone's machine with the model as its only available stopper, which
+  is not what "stoppable" should mean; the fence that keeps one conversation's
+  model out of another's job is not applied here, because the person at the
+  keyboard is the account the jobs belong to and can see the process in `ps`
+  regardless.
 
 - **D99 — A task's output lives in the task, and the task view is a reader.**
   Tasks are drawn inside the chat window rather than on a page of their own:

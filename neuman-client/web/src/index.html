@@ -716,16 +716,6 @@
        one of them arrives in full colour whatever the theme. `currentColor` also
        lets each button carry its own state colour without a second asset. -->
   <footer class="hidden" id="composer">
-    <!-- The commands still running on this machine, above the files this
-         message carries. A person who started a build has to see it and stop
-         it without asking the model to (D98), and it is the one row here that
-         changes while the person does nothing. Hidden until there is one: an
-         empty strip is a line to read and dismiss on every turn.
-
-         Above the attachments because it is the same kind of fact — what this
-         field is carrying — and older: the job outlives the message that
-         started it, where an attachment belongs to the message being typed. -->
-    <div id="jobs" class="hidden"></div>
     <!-- The attached files, inside the field rather than in a strip above it.
          A chip is part of the message being composed — it is what this message
          carries — and a bar with its own edge said the opposite: that the files
@@ -911,6 +901,30 @@
       </button>
     </span>
 
+    <!-- The commands still running on this machine (D98). A chip on the status
+         line rather than a row in the field: the field is what this message
+         carries, and a job outlives the message that started it. The same
+         vocabulary as the machine and the directory beside it — a standing
+         fact about where the work is running — rather than the attachment
+         pill's, which says the message carries the thing.
+
+         Hidden until there is one, like the branch chip: a mark that says
+         nothing is running would cost a press on every other turn. The count is
+         the whole of the chip because a command label reaches 60 characters and
+         would take the line; the menu under it names them. It wears the accent
+         because that is the colour the rail's node uses for a live call — this is
+         the same state one level out — and not a risk hue, which on this line
+         already means the approval mode.
+
+         The mark is a shell prompt, drawn rather than typed for the same reason
+         the wrench is: no dependable glyph in the fallback fonts. -->
+    <button id="jobs-chip" class="hidden" aria-haspopup="dialog" aria-expanded="false"
+            title="Commands running on this machine"
+            aria-label="Commands running on this machine">
+      <svg class="shell" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5h13v11h-13zM5.5 9l2.5 2-2.5 2M10 13h4" /></svg>
+      <span id="jobs-count"></span>
+    </button>
+
     <!-- The far end of the line: the context gauge, then the chip that narrows
          the tool set. The gauge is a control like the chips beside it — a press
          opens the reading it stands for — because the numbers behind it (the
@@ -963,6 +977,26 @@
     </div>
     <div class="pop-body">
       <div id="machine-choices"></div>
+    </div>
+  </div>
+
+  <!-- What the running-commands chip opens (D98). A row per command on this
+       machine: the command, how long it has been going, what is left of its
+       lifetime, and its own Stop. Not a row that opens anything — the Stop is
+       the one act, and a press anywhere else on the row would have to guess
+       which of the two it meant.
+
+       Anchored to the chip (`POPOVERS`, "left"), so it opens upward from the
+       mark that states the fact, the same way the machine and branch menus do,
+       rather than from the composer's top edge. -->
+  <div id="jobs-menu" class="hidden" role="dialog" aria-label="Running commands">
+    <div class="pop-head">
+      <span class="pop-title">Running</span>
+      <span class="pop-meta" id="jobs-meta"></span>
+    </div>
+    <div class="pop-body">
+      <div id="jobs-choices"></div>
+      <div class="hint">A command is stopped when it reaches its lifetime.</div>
     </div>
   </div>
 

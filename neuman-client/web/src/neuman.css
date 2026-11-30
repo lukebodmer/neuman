@@ -2292,24 +2292,6 @@
     cursor: pointer; font-size: 11px; line-height: 1; padding: 3px 5px; border-radius: 999px; }
   #attachments .chip-x:hover { color: var(--accent); background: var(--hover); }
 
-  /* The commands still running on this machine (D98). The same chip as an
-     attachment, because it is the same shape of fact — a thing this field is
-     carrying — with the elapsed time in the dim slot the attachment uses for
-     nothing. The other difference is what the ✕ does: an attachment's drops it
-     from the list, a job's stops the process. That is why the button's tooltip
-     says which, rather than relying on the glyph to mean both. */
-  #jobs { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 2px 6px; }
-  #jobs .chip { display: inline-flex; align-items: center; gap: 6px;
-    border: 1px solid var(--line); border-radius: 999px; padding: 2px 4px 2px 10px;
-    background: var(--panel); font-size: 12px; max-width: 32ch; }
-  #jobs .chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    font-family: ui-monospace, monospace; }
-  #jobs .job-time { color: var(--dim); font-variant-numeric: tabular-nums;
-    white-space: nowrap; }
-  #jobs .chip-x { border: 0; background: transparent; color: var(--dim);
-    cursor: pointer; font-size: 11px; line-height: 1; padding: 3px 5px; border-radius: 999px; }
-  #jobs .chip-x:hover { color: var(--accent); background: var(--hover); }
-
   /* The rows and crumbs are shared with `#cwd-menu` above: the two choosers read
      as one mechanism. Only the pick semantics differ — a file attaches, a
      directory descends. */
@@ -2430,6 +2412,30 @@
   #machine-chip.foreign { color: var(--warn); }
   #machine-chip.foreign .where { opacity: 1; }
 
+  /* The commands running on this machine (D98). A mark and a count on the line
+     that states what is standing: the field is what this message carries, and a
+     job outlives the message that started it. The accent is the same one the
+     rail's live node wears, because it is the same state one level out; a risk
+     hue is already the approval dot's job on this line.
+
+     The count is the whole of the text. A command label reaches 60 characters
+     and would take the status line; the menu under the chip names them. Hidden
+     at zero, like the branch chip, because a mark that says nothing is running
+     is a press to read on every other turn. */
+  #jobs-chip {
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    border: 1px solid transparent; background: none; color: var(--accent);
+    font: inherit; font-family: ui-monospace, monospace; font-size: 11px;
+    padding: 2px 6px; border-radius: 999px; cursor: pointer;
+  }
+  #jobs-chip:hover, #jobs-chip[aria-expanded="true"] {
+    border-color: var(--line); color: var(--text); background: var(--hover);
+  }
+  #jobs-chip .shell { width: 12px; height: 12px; flex: none;
+    fill: none; stroke: currentColor; stroke-width: 1.5;
+    stroke-linecap: round; stroke-linejoin: round; }
+  #jobs-chip #jobs-count { font-variant-numeric: tabular-nums; }
+
   /* The machine and branch menus open upward from their chips, left-aligned to
      them by `placeAbove`; the measured cap keeps them off the top of the
      window. */
@@ -2438,10 +2444,35 @@
     min-width: 220px; max-width: 340px;
     max-height: var(--headroom-cap); overflow-y: auto; z-index: 20;
   }
-  #machine-menu .hint { margin: 4px 8px 8px; color: var(--dim); font-size: 11.5px;
-    font-family: ui-sans-serif, system-ui, sans-serif; }
+  #machine-menu .hint, #jobs-menu .hint { margin: 4px 8px 8px; color: var(--dim);
+    font-size: 11.5px; font-family: ui-sans-serif, system-ui, sans-serif; }
   #machine-choices { display: flex; flex-direction: column; gap: 2px; }
   #machine-choices .machine-choice.offline .machine-name { opacity: 0.6; }
+
+  /* What the running-commands chip opens (D98). One row per command, and the
+     menu opens upward from the chip like the branch and machine menus: the
+     fact belongs to the mark that states it, not to the field above it.
+
+     A row here is a command, not a choice. The Stop is the one act, so the row
+     is not a button and does not take the pointer's cursor or a hover wash — a
+     press anywhere but the Stop has nothing it could mean. */
+  #jobs-menu {
+    position: absolute; bottom: 100%; left: 0; margin-bottom: 8px;
+    min-width: 320px; max-width: 440px;
+    max-height: var(--headroom-cap); overflow-y: auto; z-index: 20;
+  }
+  #jobs-choices { display: flex; flex-direction: column; gap: 2px; }
+  #jobs-choices .pop-row { cursor: default; }
+  #jobs-choices .pop-row:hover { background: none; }
+  #jobs-choices .job-command { color: var(--work);
+    font-family: ui-monospace, monospace; font-size: 12.5px; }
+  #jobs-choices .job-time { font-variant-numeric: tabular-nums; }
+  /* Destructive, and the hover says so rather than borrowing the accent every
+     other row action uses. */
+  #jobs-choices .pop-action:hover { color: var(--bad); border-color: var(--bad); }
+  #jobs-choices .shell { width: 13px; height: 13px; flex: none; color: var(--accent);
+    fill: none; stroke: currentColor; stroke-width: 1.5;
+    stroke-linecap: round; stroke-linejoin: round; }
 
   #branch-menu {
     position: absolute; bottom: 100%; left: 0; margin-bottom: 8px;
@@ -2711,16 +2742,16 @@
      THE POPOVER SYSTEM
 
      Every surface a chip opens — approval, reasoning, machine, branch, context,
-     tools, models, and both choosers — is one object: a header band, a body,
-     and rows on the same rhythm. The shell lives here rather than in each
-     menu's rule, because four copies of a radius is how four surfaces come to
-     look like four families.
+     tools, running commands, models, and both choosers — is one object: a
+     header band, a body, and rows on the same rhythm. The shell lives here
+     rather than in each menu's rule, because four copies of a radius is how
+     four surfaces come to look like four families.
 
      The cost: a menu that needs a different frame has to say so explicitly
-     instead of inheriting its own rule, and all eight share a scroll behaviour
+     instead of inheriting its own rule, and all nine share a scroll behaviour
      whether or not a particular list needs it. */
   #approval-menu, #reasoning-menu, #machine-menu, #branch-menu, #context-menu,
-  #tools-menu, #models, #cwd-menu, #attach-menu {
+  #tools-menu, #models, #cwd-menu, #attach-menu, #jobs-menu {
     padding: 0;
     background: var(--panel);
     border: 1px solid var(--line);

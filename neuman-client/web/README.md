@@ -777,13 +777,13 @@ is small: each becomes a path, as the chooser's folder and check now do.
 
 ## The popovers
 
-Eight surfaces open from the status line and the composer: approval, reasoning,
-machine, branch, context, tools, models, and the working-directory chooser. They
-are one object with eight bodies. The attachment chooser is the same widget as
-the working-directory chooser and wears the same shell, though it opens from the
-plus rather than a chip.
+Nine surfaces open from the status line and the composer: approval, reasoning,
+machine, branch, context, tools, running commands, models, and the
+working-directory chooser. They are one object with nine bodies. The attachment
+chooser is the same widget as the working-directory chooser and wears the same
+shell, though it opens from the plus rather than a chip.
 
-**The shell is one rule.** All eight take `--panel`, a 1px `--line` border, a 12px
+**The shell is one rule.** All nine take `--panel`, a 1px `--line` border, a 12px
 radius and the same shadow. A header band carries the title and a right-aligned
 reading; the body is 7px of padding around rows. The shell lives in one grouped
 selector, so a menu that needs a different frame has to say so explicitly.
@@ -793,7 +793,9 @@ nothing; the label takes the slack; a trailing reading is mono and dim; the last
 14px column is a check that is present but transparent until the row is current.
 The current row is a faint accent wash, accent ink and the check. Hover is a
 lifted panel, not a change of ink. The check is reserved in every row, so
-becoming current does not move the name.
+becoming current does not move the name. The running-commands row is the
+exception, and says so in its rules: a command is not a choice, so it takes no
+hover wash, and the last column is the Stop.
 
 **Captions divide groups** — 10px uppercase with a hairline. They label Local and
 Cloud in the model inventory, Packages and Built in in the tools list, and the
@@ -806,7 +808,7 @@ the figure itself (`~$0.0142+` marks an estimate and a floor). The working
 directory keeps its commit control in the crumb bar, where the target has a name;
 it has no separate bottom row.
 
-The cost: the eight share a scroll behaviour and a row height whether or not a
+The cost: the nine share a scroll behaviour and a row height whether or not a
 particular list wants them, and a surface that needs a different header now has
 to override the shared rule instead of owning its own.
 
@@ -1730,11 +1732,25 @@ Three layers, which is the whole of "what will this turn carry":
 - **The message**, with the one control that adds context to it — attach — on
   the field. The working directory is a chip on the status line below, where it
   is always on screen and states the scope the message is sent in.
-- **The footer**: the per-turn chips on the left — approval, model, reasoning,
-  machine, branch and the working directory — and what the last turn cost on the
-  right. Two kinds of fact, two ends of one line, with the right-hand group — the
-  token count and its gauge, then the tools chip — taking an auto margin rather
-  than a spacer element between two groups.
+- **The footer**: the chips that state what the next turn runs under on the
+  left — approval, model, reasoning, machine, branch and the working directory —
+  then the running-commands count, and what the last turn cost on the right. Two
+  kinds of fact, two ends of one line, with the right-hand group — the token
+  count and its gauge, then the tools chip — taking an auto margin rather than a
+  spacer element between two groups.
+
+**A running command is a chip with a count, not a row in the field.** The field
+is the message being composed, and a job outlives the message that started it;
+the attachment pill says "this message carries the thing", and a job is not
+something the message carries. The chip is the shell mark and the number of
+jobs, hidden at zero because an empty row is a line to read on every other turn.
+Its menu opens above the chip like the branch and machine menus, so the list
+belongs to the mark that states the fact rather than to the text beneath it.
+Each row names the command, gives the elapsed time and what is left of its
+lifetime, and carries its own Stop; the row is not a button, because the Stop is
+the one act it has. The cost: the commands themselves are a press away rather
+than always on screen, and the chip is one more mark on a line that already
+wraps on a narrow window.
 
 The footer paints no background of its own. `--panel` there over the card's own
 `--panel` was invisible until the composer's darker field landed between them —

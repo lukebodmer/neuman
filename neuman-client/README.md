@@ -94,7 +94,7 @@ The proxy forwards `x-csrf-token` and nothing else of the browser's request
 headers. The core re-checks CSRF per unsafe request, so a proxy that dropped it
 would turn every write into a 403 that looks like a policy refusal.
 
-Two exceptions to the forward. The running-jobs row: `/api/jobs` and
+Two exceptions to the forward. The running-jobs chip: `/api/jobs` and
 `POST /api/jobs/{id}/stop` are answered by the daemon from the jobs it holds
 (D98). And a file dropped on the window: `POST /api/drops?name=` writes the body
 (25 MiB at most) to `drops/` and answers with the path, which the page then

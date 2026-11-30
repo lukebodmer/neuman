@@ -5361,9 +5361,15 @@ async function attachDropped(files) {
 // A command that outlived its wait is still running on this machine, under this
 // account, and the person it belongs to has to be able to see it and stop it
 // without asking the model to (D98). Those jobs live in the daemon that serves
-// this page, so the row reads `/api/jobs` from the daemon directly — the core
+// this page, so the chip reads `/api/jobs` from the daemon directly — the core
 // only hears how a job ended, and a round trip for state that is one process
 // away could only be a slower copy of it.
+//
+// The chip is on the status line and not in the field: the field is the message
+// being composed, and a job outlives the message that started it. The menu is
+// anchored to the chip (`POPOVERS`, "left"), so it opens above the mark that
+// states the fact — the same place the branch and machine menus open from —
+// rather than above the text the mark happens to sit under.
 //
 // Read on an event and never on a timer: a `jobs` frame when a call detaches,
 // the end of a turn, and the tab becoming visible again. The elapsed figure is
@@ -5371,13 +5377,17 @@ async function attachDropped(files) {
 // piece of state to poll for.
 
 let jobs = [];
+// The ids the menu was last built from. A refresh with the same set updates the
+// figures in place and leaves the rows alone, so a Stop button under the
+// pointer or the keyboard keeps its focus.
+let jobsSignature = "";
 
 async function refreshJobs() {
   let body = null;
   try {
     body = await api("GET", "/api/jobs");
   } catch {
-    // Signed out, or a daemon that is restarting: an empty row is the honest
+    // Signed out, or a daemon that is restarting: an empty chip is the honest
     // reading, and the next event asks again.
     showJobs([]);
     return;
@@ -5393,52 +5403,106 @@ function showJobs(list) {
     job.startedAt = Date.now() - (job.running_ms || 0);
   }
 
-  const bar = $("jobs");
-  bar.innerHTML = "";
-  bar.classList.toggle("hidden", !jobs.length);
+  const chip = $("jobs-chip");
+  chip.classList.toggle("hidden", !jobs.length);
+  $("jobs-count").textContent = jobs.length ? String(jobs.length) : "";
+  // The count is the chip's only text, so the name a screen reader gets is the
+  // sentence the tooltip gives the pointer.
+  const noun = jobs.length === 1 ? "command" : "commands";
+  chip.setAttribute("aria-label", `${jobs.length} ${noun} running on this machine`);
 
-  for (const job of jobs) {
-    const chip = el("span", "chip");
-    // What identifies a job to a person is the command, which is why the
-    // daemon sends the same label `job_output` lists. The tool is in the tip.
-    chip.appendChild(el("span", "chip-name", job.label || job.tool));
-    chip.appendChild(el("span", "job-time", jobDuration(job.running_ms)));
-    chip.title = `${job.tool}: ${job.label || "a background job"}`;
+  const menu = $("jobs-menu");
+  // A chip with nothing behind it has no menu; this is also what closes the
+  // menu when the last job is stopped while it is open.
+  if (!jobs.length) menu.classList.add("hidden");
+  $("jobs-meta").textContent = jobs.length ? `${jobs.length} · this machine` : "";
 
-    const stop = el("button", "chip-x", "✕");
-    stop.title = "Stop this job";
-    stop.setAttribute("aria-label", `Stop ${job.label || job.tool}`);
-    stop.onclick = () => stopJob(job.job_id);
-    chip.appendChild(stop);
-    bar.appendChild(chip);
+  const signature = jobs.map((job) => job.job_id).join(",");
+  if (signature !== jobsSignature) {
+    // The Stop that was pressed is about to be replaced; keep the keyboard where
+    // it was rather than dropping it on the document.
+    const active = document.activeElement;
+    const hadStop = active instanceof Element
+      && active.classList.contains("pop-action")
+      && menu.contains(active);
+    jobsSignature = signature;
+    paintJobRows(hadStop);
   }
   paintJobTimes();
+  // A count that goes from 2 to 1 changes the chip's width without resizing
+  // anything the ResizeObserver watches, so a menu already open would sit over
+  // the chip's old left edge. Re-place only then: on open the observer has it.
+  if (!menu.classList.contains("hidden")) placeAbove(menu, chip, "left");
 }
 
-// The elapsed figure only. Rebuilding the row on a tick would drop focus from a
-// Stop button under the pointer.
+// The menu's rows, rebuilt only when the set of jobs changes. `hadStop` is
+// measured before the old rows go, because the element is gone with them.
+function paintJobRows(hadStop) {
+  const choices = $("jobs-choices");
+  const icon = $("jobs-chip").querySelector(".shell");
+  choices.innerHTML = "";
+
+  for (const job of jobs) {
+    const row = el("div", "pop-row");
+    // What identifies a job to a person is the command, which is why the daemon
+    // sends the same label `job_output` lists. The tool is in the tip.
+    row.title = `${job.tool}: ${job.label || "a background job"}`;
+
+    const mark = el("span", "pop-mark");
+    if (icon) mark.appendChild(icon.cloneNode(true));
+    row.appendChild(mark);
+
+    row.appendChild(el("span", "pop-label job-command", job.label || job.tool));
+    row.appendChild(el("span", "pop-trail job-time"));
+
+    const stop = el("button", "pop-action", "Stop");
+    stop.title = "Stop this command";
+    stop.setAttribute("aria-label", `Stop ${job.label || job.tool}`);
+    stop.onclick = () => stopJob(job.job_id);
+    row.appendChild(stop);
+
+    choices.appendChild(row);
+  }
+
+  if (hadStop && jobs.length) {
+    const next = choices.querySelector(".pop-action");
+    if (next) next.focus();
+  }
+}
+
+// The clocks only. Rebuilding the rows on a tick would drop focus from a Stop
+// button under the pointer.
 function paintJobTimes() {
-  const bar = $("jobs");
-  const chips = [...bar.children];
-  chips.forEach((chip, index) => {
+  const rows = [...$("jobs-choices").children];
+  rows.forEach((row, index) => {
     const job = jobs[index];
-    const slot = chip.querySelector(".job-time");
-    if (job && slot) slot.textContent = jobDuration(Date.now() - job.startedAt);
+    const slot = row.querySelector(".job-time");
+    if (job && slot) slot.textContent = jobClock(job);
   });
+}
+
+// `4m17s · 56m left`, or the elapsed figure alone when the daemon had no
+// lifetime to send. Both are derived from the one age above, so the two ends
+// still do not have to agree about the time.
+function jobClock(job) {
+  const running = Math.max(0, Date.now() - job.startedAt);
+  const elapsed = jobDuration(running);
+  if (typeof job.lifetime_ms !== "number") return elapsed;
+  return `${elapsed} · ${jobDuration(Math.max(0, job.lifetime_ms - running))} left`;
 }
 
 async function stopJob(jobId) {
   try {
     await api("POST", `/api/jobs/${encodeURIComponent(jobId)}/stop`);
   } catch (error) {
-    // Already over, or the daemon went away. Either way the row re-reads, and
+    // Already over, or the daemon went away. Either way the menu re-reads, and
     // the settlement reaches the conversation as a notice.
     note(error.message);
   }
   await refreshJobs();
 }
 
-// `45s`, `4m10s`, `1h02m` — the client daemon's spelling, so the row and what
+// `45s`, `4m10s`, `1h02m` — the client daemon's spelling, so the menu and what
 // `job_output` tells the model agree about how long a build has been going.
 function jobDuration(ms) {
   const seconds = Math.max(0, Math.floor((ms || 0) / 1000));
@@ -6954,9 +7018,9 @@ setInterval(() => {
     dropped = true;
   }
   if (dropped) renderSessions();
-  // The same tick ages the running-job chips. It redraws a figure from
-  // `Date.now()`; nothing is fetched, so this stays a clock rather than the
-  // polling loop D14 rules out.
+  // The same tick ages the running-command figures in the chip's menu. It
+  // redraws a figure from `Date.now()`; nothing is fetched, so this stays a
+  // clock rather than the polling loop D14 rules out.
   if (jobs.length) paintJobTimes();
 }, 15000);
 
@@ -8255,7 +8319,7 @@ function handle(frame) {
       break;
 
     case "jobs":
-      // A call detached, or the set changed: the row lives in the daemon, so
+      // A call detached, or the set changed: the chip lives in the daemon, so
       // the frame is a nudge to re-read it rather than a second copy of it.
       refreshJobs();
       break;
@@ -10583,6 +10647,7 @@ const CARDS = [
   ["reasoning-menu", ["reasoning-chip"]],
   ["branch-menu", ["branch-chip"]],
   ["machine-menu", ["machine-chip"]],
+  ["jobs-menu", ["jobs-chip"]],
   ["tools-menu", ["tools-chip"]],
   ["context-menu", ["context-chip"]],
   // The rail's own popover. It is inside the panel it orders rather than
@@ -10610,6 +10675,7 @@ const POPOVERS = [
   ["approval-menu", "approval-chip", "left"],
   ["reasoning-menu", "reasoning-chip", "left"],
   ["machine-menu", "machine-chip", "left"],
+  ["jobs-menu", "jobs-chip", "left"],
   ["branch-menu", "branch-chip", "left"],
   ["models", "gpu-toggle", "left"],
   ["context-menu", "context-chip", "right"],
@@ -11098,6 +11164,22 @@ $("machine-chip").onclick = async () => {
   }
   menu.classList.toggle("hidden");
   $("machine-chip").setAttribute("aria-expanded", String(opening));
+};
+
+// The commands running on this machine (D98). Re-read on open because a job can
+// end between the events the chip listens for — there is no frame for a
+// settlement when no turn is running — and the menu must not list a process
+// that is already gone.
+$("jobs-chip").onclick = async () => {
+  const menu = $("jobs-menu");
+  if (!menu.classList.contains("hidden")) {
+    menu.classList.add("hidden");
+    return;
+  }
+  await refreshJobs();
+  // The last job ended between the press and the read: the chip went with it,
+  // and there is nothing to open.
+  if (jobs.length) menu.classList.remove("hidden");
 };
 
 // The tool chooser. Repainted on open rather than only on change, because the

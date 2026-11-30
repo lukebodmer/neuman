@@ -197,13 +197,14 @@ def _trust_server_error(server: str) -> str | None:
 
 
 def _job_rows(registry: JobRegistry | None) -> list[dict[str, object]]:
-    """What the browser's job row draws: enough to tell two builds apart.
+    """What the browser's running-commands menu draws: enough to tell two builds apart.
 
     `running_ms` rather than a start timestamp, so the page can turn it into an
     elapsed figure against its own clock without trusting the two machines'
-    clocks to agree. The label is the one `job_output` lists — the command, or
-    the first line of the code — because that is what identifies a job to a
-    person.
+    clocks to agree. `lifetime_ms` is the same clock's ceiling: the page derives
+    the "left" figure from the two, and the daemon is what enforces it. The
+    label is the one `job_output` lists — the command, or the first line of the
+    code — because that is what identifies a job to a person.
     """
 
     if registry is None:
@@ -214,13 +215,14 @@ def _job_rows(registry: JobRegistry | None) -> list[dict[str, object]]:
             "tool": job.tool,
             "label": job.label,
             "running_ms": job.background.running_ms,
+            "lifetime_ms": job.background.lifetime_ms,
         }
         for job in registry.live()
     ]
 
 
 def _find(registry: JobRegistry | None, job_id: str) -> Job | None:
-    """A running job by id, for the row's Stop. Ended jobs are not found."""
+    """A running job by id, for the menu's Stop. Ended jobs are not found."""
 
     if registry is None:
         return None
@@ -252,7 +254,7 @@ class UiServer:
         self._port = port
         self._host = host
         # The same registry the daemon runs jobs in. None for a UI that has no
-        # executor beside it (a test, or `--ui-only`): its job row is then empty
+        # executor beside it (a test, or `--ui-only`): its job list is then empty
         # rather than served from a second copy of the state.
         self._jobs = jobs
         # Where a dropped file is written (D102). None for a UI with no daemon

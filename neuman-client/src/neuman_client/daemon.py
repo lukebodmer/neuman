@@ -241,7 +241,7 @@ class ClientDaemon:
         # daemon that serves no package tool, which then refuses one.
         self._hosts = hosts
         self._executor = executor
-        # Shared with the UI server when there is one: the browser's job row
+        # Shared with the UI server when there is one: the browser's job menu
         # and the model's `job_output` read the same registry, so the human can
         # stop what the model started (D98).
         self._jobs = jobs if jobs is not None else JobRegistry()

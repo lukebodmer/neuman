@@ -647,6 +647,7 @@ async def test_the_running_jobs_are_listed_for_the_browser(ui_with_jobs):
     assert row["job_id"] == job.id
     assert (row["tool"], row["label"]) == ("shell", "make test")
     assert row["running_ms"] >= 0
+    assert row["lifetime_ms"] == job.background.lifetime_ms
 
 
 async def test_stopping_a_job_kills_it(ui_with_jobs):

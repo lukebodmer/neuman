@@ -2508,12 +2508,12 @@ class Harness:
                 },
                 mirror=self.audit_mirror,
             )
-            # The browser's job row reads the daemon's registry, not this
-            # frame: the frame only says the set changed, so the row re-reads
+            # The browser's job menu reads the daemon's registry, not this
+            # frame: the frame only says the set changed, so the chip re-reads
             # the one state both ends already share (D98). A job that ends
             # between turns sends nothing — there is no turn's socket to send it
             # on — so the notice in the transcript is what the person reads, and
-            # the row is re-read when the view is next opened.
+            # the menu is re-read when the view is next opened.
             await self._emit({"type": "jobs"})
             # The preview the dispatch forwarded, both streams: the client
             # counts both as shown, so a look will not repeat either. Then one

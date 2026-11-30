@@ -1040,6 +1040,7 @@ def test_upward_panels_are_placed_and_bounded_by_their_opener():
         ("approval-menu", "approval-chip", "left"),
         ("reasoning-menu", "reasoning-chip", "left"),
         ("machine-menu", "machine-chip", "left"),
+        ("jobs-menu", "jobs-chip", "left"),
         ("branch-menu", "branch-chip", "left"),
         ("models", "gpu-toggle", "left"),
         ("context-menu", "context-chip", "right"),
@@ -2754,6 +2755,35 @@ def test_the_model_control_moved_to_the_status_line():
     assert 'id="sessions-toggle"' not in markup, "the header's rail toggle is back"
     assert "--bar-height" not in styles, "a bar height is still being measured"
     assert "--bar-height" not in script, "a bar height is still being measured"
+
+
+def test_the_running_commands_chip_is_on_the_status_line():
+    """A job outlives the message, so its mark belongs with the standing facts.
+
+    The field is what the message carries; a pill there reads as an attachment.
+    The chip is the count, the menu names the commands and stops them, and it
+    opens from the chip like every other status-line menu (`POPOVERS`, asserted
+    above). This is the half a later change can move without noticing.
+    """
+
+    src = WEB
+    markup = (src / "index.html").read_text()
+
+    status = re.search(r'<div id="status">(.*?)\n  </div>', markup, re.S)
+    assert status, "the status line is not where this test expects"
+    assert 'id="jobs-chip"' in status.group(1), (
+        "the running-commands chip is not on the status line"
+    )
+    chip = re.search(r'<button[^>]*id="jobs-chip"[^>]*>', markup, re.S)
+    assert chip and 'aria-haspopup="dialog"' in chip.group(0), (
+        "the chip does not say it opens a panel"
+    )
+    menu = re.search(r'<div id="jobs-menu"[^>]*>', markup)
+    assert menu and 'role="dialog"' in menu.group(0), (
+        "the running-commands panel is not a dialog"
+    )
+    head = re.search(r'<div id="jobs-menu".*?<div class="pop-head">(.*?)</div>', markup, re.S)
+    assert head and "Running" in head.group(1), "the panel is not titled for what it lists"
 
 
 def test_the_model_chooser_picks_from_the_row_and_splits_local_from_cloud():
