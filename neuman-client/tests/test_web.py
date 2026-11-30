@@ -526,17 +526,19 @@ def test_the_pointer_previews_and_never_takes():
     )
 
 
-def test_the_arrows_take_the_caret_and_the_right_panel_is_a_place_to_go():
-    """Two dead ends, one for each hand.
+def test_the_caret_owns_the_arrows_only_where_it_can_move():
+    """Right opens the row typing already selected, without a Down first.
 
-    A filter typed a moment ago kept its claim on Left and Right: the caret owned
-    them even after Down had moved the selection into the list, so a list narrowed
-    by typing could not be walked out of. Focus moves to the list on the first
-    arrow, and a key typed from there is routed back into the field.
+    The field is the filter, and the caret owned Left and Right for as long as the
+    field held any text at all — so a filter typed a moment ago, which selects its
+    top match as it goes, left the one obvious way into that folder shut. Right is
+    the caret's only where the caret can use it: inside the text it moves, and at
+    the end of it the arrow opens the selected row (D123). Left keeps the text
+    guard, because climbing drops the filter and a Left pressed past the start of
+    a word must not do that.
 
-    The right panel's rows looked exactly like the left panel's and were the only
-    rows in the menu that did nothing when pressed. Every panel is a place to go;
-    a press on either side makes that row the centre.
+    Down still takes the focus to the list, which is what makes the arrows walk a
+    narrowed list; a key typed from there is routed back into the field.
     """
 
     script = (WEB / "neuman.js").read_text()
@@ -556,6 +558,46 @@ def test_the_arrows_take_the_caret_and_the_right_panel_is_a_place_to_go():
         tag = re.search(rf'<div id="{ident}"[^>]*>', markup, re.S)
         assert tag, f"{ident} is not in the markup"
         assert 'tabindex="-1"' in tag.group(0), f"{ident} cannot take focus from the field"
+
+    right = body.split('event.key === "ArrowRight"')[-1].split('event.key === "Enter"')[0]
+    assert "caretAtEnd(parts.field)" in right, (
+        "Right still does nothing while the filter holds text, so typing a filter "
+        "closes the way into the folder it selected"
+    )
+    assert right.index("caretAtEnd(parts.field)") < right.index("openSelected("), (
+        "Right opens the selected row without first asking whether the caret has it"
+    )
+
+    # The caret decides, not whether the field is empty: a filter with the caret
+    # inside it still moves, and a selected range still collapses.
+    caret = re.search(r"function caretAtEnd\(field\) \{.*?\n\}", script, re.S)
+    assert caret, "caretAtEnd is gone; this test would pass vacuously"
+    assert "selectionStart === field.selectionEnd" in caret.group(0), (
+        "a selected range opens a folder on Right instead of collapsing"
+    )
+    assert "selectionEnd >= field.value.length" in caret.group(0), (
+        "the caret's position is not what decides, so Right cannot open the row"
+    )
+
+    left = body.split('event.key === "ArrowLeft"')[-1].split('event.key === "ArrowRight"')[0]
+    assert "if (inField && parts.field.value) return;" in left, (
+        "Left now climbs with the caret at the head of a typed filter, so one press "
+        "too many throws the filter away"
+    )
+    assert "climb(menu.id, true)" in left, (
+        "the branch this test reads as Left is not the Left that climbs"
+    )
+
+
+def test_every_panel_is_a_place_to_go():
+    """The right panel's rows looked exactly like the left panel's and were the
+    only rows in the menu that did nothing when pressed.
+
+    Every panel is a place to go; a press on either side makes that row the
+    centre.
+    """
+
+    script = (WEB / "neuman.js").read_text()
 
     row = re.search(r"function chooserRow\(.*?\n  return row;\n\}", script, re.S)
     assert row, "chooserRow is gone; this test would pass vacuously"

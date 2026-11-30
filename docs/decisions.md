@@ -3872,6 +3872,31 @@ Final until explicitly reversed here, with a new entry.
   not a particular list wants them, and a surface that needs a different frame
   has to override one grouped rule rather than own its own.
 
+- **D123 — The chooser's arrows belong to the caret only where it can move it.**
+  The working-directory and attachment choosers are one field over three panels,
+  and the field is the filter, so Left and Right were the caret's for as long as
+  the field held any text. That is right about the middle of a word and wrong
+  about its edges: a filter selects its top match as it is typed, so the row the
+  person is looking at is the row the arrow should open, and requiring a Down
+  first made the arrow that walks the hierarchy depend on a keystroke that had
+  nothing to do with it. Right is now the caret's exactly as far as the caret can
+  go with it — inside the text it moves, at the end of the text it opens the
+  selected row — and a range selected with Shift still collapses under it. Up and
+  Down still take the focus out of the field and onto the list, so the arrows walk
+  a narrowed list, and a key typed from the list is routed back into the field.
+
+  **Left keeps its claim on the field.** Climbing drops the filter — it narrows
+  the level you are standing in, not a query with a history — so a Left pressed
+  one time past the head of a word would throw away what was typed to get there.
+  The asymmetry is deliberate: opening has no other keyboard door from the field,
+  and climbing has three (`↰`, the left panel, Alt+Left).
+
+  **The cost:** a hand that presses Right to be sure it is at the end of what it
+  typed now finds itself a directory deeper, so a person who thinks of the field
+  as a plain text box has one keystroke to learn. The narrower form — the top
+  match taken by Enter, and Right only after a Down — is what 0.1.0 shipped, and
+  it is what made typing a filter feel like a dead end.
+
 ## Platform ground truth
 
 Facts about Linux, Postgres, Python, and Nix that the design must assume.

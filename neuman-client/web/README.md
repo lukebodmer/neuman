@@ -1152,12 +1152,19 @@ policy, so the panel above it used to go blank at exactly the depth a first visi
 starts. The level above a root is the other granted directories, which is also
 what `↰` returns to.
 
-**The keyboard takes the caret with it.** A filter typed a moment ago keeps its
-claim on Left and Right until the first Up or Down: that keystroke moves focus
-out of the field and onto the list, so the arrows are the menu's again — Left
-climbs, Right opens — and a key typed from there is routed back into the field.
-Without it, narrowing a list was the one thing that stopped you walking out of
-it: the text that got you somewhere held the arrow keys that would take you on.
+**The caret owns an arrow only where it can move it.** Right is the menu's at
+the end of the text: the filter selects its top match as it is typed, so Right
+opens the row the typing has already picked, and three letters plus Right walks
+into that folder without a Down in between (D123). Inside the text Right moves
+the caret, and a selected range still collapses under it. **Left is not offered
+the same door** — climbing drops the filter, and a Left pressed past the head of
+a word is an accident, not a request to leave — so Left belongs to the caret for
+as long as there is text in the field, and climbs when it is empty. Down moves the
+focus out of the field and onto the list, which is what lets the arrows walk a
+narrowed list and then step out of it with the filter still typed; a key typed
+from there is routed back into the field. The cost: Right no longer always means
+"move the caret" inside the field — where it had nothing to move, it now goes
+somewhere.
 
 **Every panel is a place to go.** The right panel's rows are pressable like the
 left's — a press makes that row the centre panel, with the folder you were
@@ -1199,7 +1206,8 @@ inner edges — and the opacity dims what is behind the front of the stack.
   full string would empty the list at the first slash — the one keystroke that
   proves the person knows exactly where they are going. The first survivor
   becomes the selection as you type, so three letters and Enter is a complete
-  act, and the right panel shows what Enter will take before it takes it.
+  act, and so is three letters and Right when the folder is what you wanted:
+  the right panel shows what the selection is before either takes it.
 - Nothing is validated client-side. A typed path goes where a clicked row goes:
   `/api/browse`, or the PATCH route where `within_reach` lives. A guess about
   reach here would be a second opinion about policy.

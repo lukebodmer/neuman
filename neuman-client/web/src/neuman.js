@@ -4049,6 +4049,14 @@ function takesText(node) {
     && (node.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(node.tagName));
 }
 
+// Is the caret at the end of the filter, where Right has nothing left to move it
+// to? A selected range is not: the arrow collapses that first. This is the one
+// question that decides whether Right is the caret's or the menu's (D123).
+function caretAtEnd(field) {
+  return field.selectionStart === field.selectionEnd
+    && field.selectionEnd >= field.value.length;
+}
+
 // Keyboard for whichever chooser is open. Up and Down move the selection, Right
 // opens it, Left climbs, Enter takes it, Escape closes. A picker that needs a
 // mouse is a picker half the people cannot use.
@@ -4094,21 +4102,31 @@ function chooserKeydown(event) {
       ? (delta > 0 ? 0 : rows.length - 1)
       : (index + delta + rows.length) % rows.length;
     selectRow(menu.id, rows[next]);
-    // The caret leaves the field the moment the arrows take over. Without this,
-    // the text that got you here keeps its claim on Left and Right, so a filter
-    // typed a second ago is the reason the hierarchy will not move — which is
-    // backwards: typing narrows the list, then the arrows are for walking it.
-    // Focus goes to the list, which is where `aria-activedescendant` was always
-    // pointing anyway; a key typed from here is routed back into the field.
+    // The caret leaves the field the moment the arrows take over. Left is the
+    // caret's for as long as the field holds text, so without this, walking a
+    // narrowed list with the arrows would stop one arrow short of the way out of
+    // the directory. Focus goes to the list, which is where
+    // `aria-activedescendant` was always pointing anyway; a key typed from here
+    // is routed back into the field.
     parts.centre.focus({ preventScroll: true });
   } else if (event.key === "ArrowLeft") {
-    // While the field is still being edited the arrows belong to the caret —
-    // someone mid-path needs to move inside it. The moment a Down has moved the
-    // selection, focus is on the list and these are the menu's again.
+    // While the field still holds text, Left is the caret's — someone mid-path
+    // needs to move inside it. Unlike Right it takes no exception at the head of
+    // the text: climbing drops the filter, and a Left pressed past the start of a
+    // word is an accident, not a request to leave (D123). The moment a Down has
+    // moved the selection, focus is on the list and the arrow is the menu's.
     if (inField && parts.field.value) return;
     climb(menu.id, true);
   } else if (event.key === "ArrowRight") {
-    if (inField && parts.field.value) return;
+    // Right is the caret's exactly as far as the caret can go with it: inside the
+    // text it moves, and at the end of the text it opens the row the typing has
+    // already selected. Requiring a Down first made the arrow that walks the
+    // hierarchy depend on a keystroke that had nothing to do with it, and the
+    // filter being narrowed selected its top match as it went — so the one
+    // obvious way into that folder was shut (D123). The cost: a hand that presses
+    // Right to be sure it is at the end of what it typed now finds itself a
+    // directory deeper.
+    if (inField && !caretAtEnd(parts.field)) return;
     if (!openSelected(menu.id, true)) return;
   } else if (event.key === "Enter") {
     // A whole path typed into the field wins over the selection: `/srv/eng/docs`
