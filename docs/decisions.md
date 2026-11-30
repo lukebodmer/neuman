@@ -1747,13 +1747,22 @@ Final until explicitly reversed here, with a new entry.
   **The live path appends, and that is load-bearing.** A bloom only works if the
   nodes already on screen are left alone: a renderer that clears its container
   replays the animation on every node on every update, so the card shimmers
-  instead of settling. So the live thought is built by appending
-  `inlineMarkdown` a chunk at a time, and `settleThought` draws the finished
-  thought once with `renderMarkdown` — which is where a list, a fence or a table
-  the live path showed as prose becomes the block the model wrote. For prose
-  nothing changes at settle, so the swap is invisible. One consequence worth
-  naming: a markdown marker split across two chunks stays literal until the
-  thought settles, where the old renderer corrected it within a frame.
+  instead of settling. So the live thought is built by appending, and
+  `settleThought` draws the finished thought once with `renderMarkdown` — which
+  is where a list or a table the live path showed as prose becomes the block the
+  model wrote. A fence cannot wait for that: its prose form is backticks and
+  unformatted code, which is unreadable for as long as the model is thinking, so
+  the append path carries a small line machine that opens the same
+  `<pre class="md-code">` the settled card draws (N198). Lists, headings and
+  tables still wait for settle: their marks are noise, but the words remain
+  readable; code's marks are the content. A live code block is monochrome, and
+  the settle render is where those blocks appear and where code gains its
+  syntax colour.
+  For prose nothing changes at settle, so the swap is invisible. One consequence
+  worth naming: a markdown marker split across two chunks stays literal until
+  the thought settles, where the old renderer corrected it within a frame — and
+  a fence marker split across chunks is held until it can be recognised rather
+  than shown as prose.
 
   **The lag is not tunable away, so it is paid for with the bloom.** The tail is
   the maximum scroll position, so a follow can never lead it; every pixel of

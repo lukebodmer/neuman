@@ -4864,3 +4864,29 @@ alternative on a machine with no third-party apt source is no browser at all.
   turn is a per-turn value wearing a per-session name. A figure the UI calls a
   total has to be derived from the records that outlive the request, and a call
   that is recorded nowhere is a call the total silently omits.
+
+### N198 — A code block in a streaming thought arrived as prose
+- **What:** while the model was thinking, a fenced block in the thinking card
+  showed its backticks and ran the code into the paragraph. The block appeared
+  correctly only after the thought settled — which, for the reader, was when
+  the card had collapsed and they reopened it. The whole live part of the
+  thought was spent reading syntax instead of code.
+- **Cause:** D66 forbids the live path from re-rendering — a block renderer
+  clears its container, which replays the bloom on every chunk already read — so
+  `appendThought` was `inlineMarkdown` and nothing else. Inline markdown has no
+  block structure: a fence is three backticks in a row, not a `<pre>`, and
+  `settleThought` was the only place fences were recognised. Deferring a block to
+  settle is fine for a list, whose prose form is still readable, and wrong for
+  code, whose delimiters and lost indentation *are* the syntax the reader needs.
+- **Fix:** the append path carries a line machine. It holds the head of a line
+  while it could still be a fence, opens `<pre class="md-code">` with the info
+  string from the opening line, writes code as text rather than inline markdown,
+  and closes on the same rule `renderMarkdown` applies, through the shared
+  `fenceOpen`/`fenceCloses`. The backlog skip syncs the fence state of the text
+  it did not draw, so a skipped opener or closer cannot leave the rest of the
+  thought in the wrong block. `settleThought` still draws the whole thought, and
+  that is where lists, tables and syntax colour appear.
+- **The rule:** an append-only renderer can defer block structure that is still
+  legible as text. It cannot defer the structure that makes the text legible.
+- **The check:** `test_a_streaming_thought_draws_a_fence_as_a_code_block` holds
+  the line machine to the settled renderer's fence rules.

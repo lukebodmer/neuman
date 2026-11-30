@@ -1377,9 +1377,11 @@ def test_a_thinking_card_renders_the_markdown_it_was_written_in():
 
     So the live card is fed on a reading clock — whole-word chunks, one every
     200ms — and appends, because a renderer that clears its container replays the
-    bloom on everything already read. The settled card is drawn once by the same
-    renderer a reply uses, which is where lists, fences and tables appear. A
-    reopened session fills the body that way when the row is first opened.
+    bloom on everything already read. The append path carries the one block that
+    is unreadable as prose — a fence — and the settled card is drawn once by the
+    same renderer a reply uses, which is where lists and tables appear and where
+    a fence gains its syntax colour. A reopened session fills the body that way
+    when the row is first opened.
     """
 
     script = (WEB / "neuman.js").read_text()
@@ -1411,11 +1413,17 @@ def test_a_thinking_card_renders_the_markdown_it_was_written_in():
 
     append = re.search(r"function appendThought\(row, text\)\s*\{(.*?)\n\}", code, re.S)
     assert append, "appendThought is gone; this test would pass vacuously"
-    assert "inlineMarkdown(piece, chunk)" in append.group(1), (
-        "a chunk is not rendered as inline markdown"
+    assert "streamProse" in append.group(1) and "streamCode" in append.group(1), (
+        "the live thought no longer has a line machine for blocks"
     )
     assert "renderMarkdown" not in append.group(1), (
         "the live thought rebuilds its body, which replays the bloom on every chunk"
+    )
+
+    prose = re.search(r"function appendProse\(row, text, fresh\)\s*\{(.*?)\n\}", code, re.S)
+    assert prose, "appendProse is gone; this test would pass vacuously"
+    assert "inlineMarkdown(text, chunk)" in prose.group(1), (
+        "a prose chunk is not rendered as inline markdown"
     )
 
     follow = re.search(r"function followThought\(row, now\)\s*\{(.*?)\n\}", code, re.S)
@@ -1449,6 +1457,74 @@ def test_a_thinking_card_renders_the_markdown_it_was_written_in():
     assert ".reasoning-body .md-chunk" in styles, "a chunk no longer blooms in"
     assert ".reasoning-body.scrolls" in styles and "mask-image" in styles, (
         "the reading band is gone, or no longer waits for the body to overflow"
+    )
+
+
+def test_a_streaming_thought_draws_a_fence_as_a_code_block():
+    """A fence is a block while it streams, not only after it settles.
+
+    D66's append path cannot re-render, and it understood only inline markdown,
+    so a thought that wrote code showed its backticks and ran the code into the
+    paragraph for as long as the model was thinking. The card corrected itself
+    only when `settleThought` redrew it — after the reader had stopped seeing
+    the thought live, which is the whole time the card exists to show it. So the
+    append path recognises the one block whose prose form is unreadable: it
+    holds a line head only while it could still be a fence, opens the same
+    `<pre class="md-code">` the settled card draws, and shares the fence rules
+    with `renderMarkdown` so the two cannot disagree about what a fence is.
+    Lists and tables still arrive at settle, because they stay readable as prose.
+    """
+
+    code = re.sub(r"//.*", "", (WEB / "neuman.js").read_text())
+
+    prose = re.search(r"function streamProse\(row, text\)\s*\{(.*?)\n\}", code, re.S)
+    assert prose, "streamProse is gone; this test would pass vacuously"
+    body = prose.group(1)
+    assert 'first === "`" || first === "~"' in body, "a line head no longer looks for a fence"
+    assert "openFence(row" in body, "a recognised fence does not open a code block"
+    assert "row._held = text" in body, (
+        "a line head that could still be a fence is not held until it is decided"
+    )
+
+    fenced = re.search(r"function streamCode\(row, text\)\s*\{(.*?)\n\}", code, re.S)
+    assert fenced, "streamCode is gone; this test would pass vacuously"
+    assert "closeFence(row)" in fenced.group(1), "a closing fence does not close the block"
+
+    opener = re.search(r"function openFence\(row, fence\)\s*\{(.*?)\n\}", code, re.S)
+    assert opener, "openFence is gone; this test would pass vacuously"
+    assert 'el("pre", "md-code")' in opener.group(1), (
+        "the live fence is not the same block the settled renderer draws"
+    )
+    assert "pre.dataset.lang = fence.info" in opener.group(1), (
+        "the live block loses the language the fence named"
+    )
+
+    chunk = re.search(r"function appendCode\(row, text\)\s*\{(.*?)\n\}", code, re.S)
+    assert chunk, "appendCode is gone; this test would pass vacuously"
+    assert "inlineMarkdown" not in chunk.group(1), (
+        "code inside a fence is parsed as prose, so `*` and `_` become emphasis"
+    )
+
+    # One definition of a fence, used by the streaming path and by the settled
+    # renderer: a fence that starts live has to be the fence that settles.
+    render = re.search(r"function renderMarkdown\(text, into\)\s*\{(.*?)\n\}", code, re.S)
+    assert render, "renderMarkdown is gone; this test would pass vacuously"
+    assert "fenceOpen(line)" in render.group(1), (
+        "the settled renderer has its own opening-fence rule"
+    )
+    assert "fenceCloses(lines[i], open.char)" in render.group(1), (
+        "the settled renderer has its own closing-fence rule"
+    )
+
+    sync = re.search(r"function syncThought\(row, prefix\)\s*\{(.*?)\n\}", code, re.S)
+    assert sync, "syncThought is gone; this test would pass vacuously"
+    assert "fenceAt(prefix)" in sync.group(1), (
+        "a skipped backlog cannot find the fence it jumped over"
+    )
+
+    settle = re.search(r"function settleThought\(row\)\s*\{(.*?)\n\}", code, re.S)
+    assert settle and "row._fence = null" in settle.group(1), (
+        "a settled thought keeps the live block state"
     )
 
 

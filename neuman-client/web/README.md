@@ -461,13 +461,16 @@ content moves on one clock and the card's position on the other.
 
 That is why the live path *appends* and never rebuilds. A renderer that clears
 its container replays every animation on every update, so a bloom on a rebuilt
-block is a card that shimmers instead of settling. So the live path appends
-`inlineMarkdown` a chunk at a time, and `settleThought` draws the finished
-thought once with `renderMarkdown` — which is where a list, a fence or a table
-the live path showed as prose becomes the block the model wrote. For prose
-nothing changes at settle, so the swap is not visible. A reopened session fills
-the body the first time the row is opened, the same way it defers every other
-history detail.
+block is a card that shimmers instead of settling. So the live path appends,
+and `settleThought` draws the finished thought once with `renderMarkdown` —
+which is where a list or a table the live path showed as prose becomes the block
+the model wrote, and where a fence gains its syntax colour. A fence is the one
+block the append path has to carry itself: its prose form is backticks and
+unformatted code, so a small line machine opens the same
+`<pre class="md-code">` the settled card draws while the thought is still
+arriving (N198). For prose nothing changes at settle, so the swap is not
+visible. A reopened session fills the body the first time the row is opened, the
+same way it defers every other history detail.
 
 The card itself is read through three choices that only make sense together
 with that clock: a 60ch measure, because a line running the card's full width is

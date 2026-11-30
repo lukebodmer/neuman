@@ -1210,6 +1210,11 @@ function reasoningBlock({ animate = true } = {}) {
   row._follow = true;
   row._lastTop = 0;
   row._shown = 0;
+  // The live block machine: the open fence, the head of a line that could still
+  // become one, and whether the next character starts a line.
+  row._fence = null;
+  row._held = "";
+  row._bol = true;
   body.addEventListener("wheel", (event) => {
     if (event.deltaY < 0) row._follow = false;
   }, { passive: true });
@@ -1292,6 +1297,10 @@ function releaseThought(row, raw) {
     const skip = raw.length - THOUGHT_BACKLOG;
     const space = raw.indexOf(" ", skip);
     shown = space === -1 ? skip : space + 1;
+    // The skipped text is not drawn, but a fence inside it still decides what
+    // the text after it is. Without this, a skipped close left the rest of the
+    // thought inside a `<pre>` and a skipped open ran its code into the prose.
+    syncThought(row, raw.slice(0, shown));
   }
   let end = Math.min(raw.length, shown + THOUGHT_CHUNK_CHARS);
   if (end < raw.length) {
@@ -1302,26 +1311,215 @@ function releaseThought(row, raw) {
   row._shown = end;
 }
 
-// One paragraph per blank line, one fade per chunk. `inlineMarkdown` rather than
-// `renderMarkdown` because this appends: a block renderer that clears its
-// container is exactly what replays the fade on everything already read.
+// The live thought appends, so it cannot call `renderMarkdown`: that clears the
+// container and replays the bloom on every chunk already read (D66). What it
+// can do is carry the one block whose prose form is unreadable while it
+// arrives. `inlineMarkdown` drew a fence's backticks and ran its code into the
+// paragraph until the thought settled, so the card showed the syntax instead of
+// the code for as long as the model was thinking (N198).
+//
+// So this is a small line machine, not a parser. It holds the head of a line
+// only while that head could still be a fence, opens the same
+// `<pre class="md-code">` the settled card draws, and sends everything else
+// through `appendProse`. Lists, headings and tables still become blocks at
+// settle: they remain readable as prose, which a fence does not, and that is
+// the line this draws. Syntax colour is also the settle renderer's, because a
+// token can be split across chunks — a block read live is monochrome.
 function appendThought(row, text) {
-  for (const piece of text.split(/(\n{2,})/)) {
-    if (!piece) continue;
-    if (/^\n{2,}$/.test(piece)) {
-      row._para = null;
-      continue;
-    }
-    if (!row._para) {
-      if (row._livePara) row._livePara.classList.remove("live");
-      row._para = el("p", "md-p live");
-      row._livePara = row._para;
-      row._body.appendChild(row._para);
-    }
-    const chunk = el("span", "md-chunk");
-    inlineMarkdown(piece, chunk);
-    row._para.appendChild(chunk);
+  let rest = (row._held || "") + text;
+  row._held = "";
+  while (rest) {
+    rest = row._fence ? streamCode(row, rest) : streamProse(row, rest);
   }
+}
+
+// A line at a time, because a fence can only start at one. Text mid-line is
+// prose and is appended as it arrives; at a line head the machine waits for
+// enough of the line to know what it is. The cost: an opening fence appears at
+// the next release rather than this one, because its info string is not known
+// until the line ends.
+function streamProse(row, text) {
+  if (!row._bol) {
+    const nl = text.indexOf("\n");
+    appendProse(row, nl === -1 ? text : text.slice(0, nl), false);
+    if (nl === -1) return "";
+    row._bol = true;
+    return text.slice(nl + 1);
+  }
+
+  // The indentation is held rather than appended: a fence may follow it, and
+  // the opener's own indentation is syntax, not code.
+  const lead = /^[^\S\n]*/.exec(text)[0];
+  if (lead.length === text.length) {
+    row._held = text;
+    return "";
+  }
+  const at = lead.length;
+  const first = text[at];
+  if (first === "\n") {
+    // A blank line ends the paragraph, as the `\n{2,}` split did. The newline
+    // before it belongs to the separator and is never appended.
+    closeParagraph(row);
+    row._bol = true;
+    return text.slice(at + 1);
+  }
+  if (first === "`" || first === "~") {
+    let end = at;
+    while (end < text.length && text[end] === first) end++;
+    if (end - at < 3) {
+      // Fewer than three is prose: an inline code span, a strikethrough. A line
+      // that ends during the run is not decided yet.
+      if (end === text.length) {
+        row._held = text;
+        return "";
+      }
+      return emitProseLine(row, text);
+    }
+    // A fence opener. The rest of the line is its info string (the language
+    // label), so the block opens when the line does.
+    const nl = text.indexOf("\n", end);
+    if (nl === -1) {
+      row._held = text;
+      return "";
+    }
+    openFence(row, fenceOpen(text.slice(0, nl)));
+    row._bol = true;
+    return text.slice(nl + 1);
+  }
+  return emitProseLine(row, text);
+}
+
+// Inside a fence everything is text for the `<pre>`. The one thing that ends it
+// is a closing fence: the opening character three or more times after the
+// line's indentation, the same rule `fenceCloses` gives the settled renderer.
+// The closing line itself is consumed, because the settled renderer skips it.
+function streamCode(row, text) {
+  if (!row._bol) {
+    const nl = text.indexOf("\n");
+    appendCode(row, nl === -1 ? text : text.slice(0, nl + 1));
+    if (nl === -1) return "";
+    row._bol = true;
+    return text.slice(nl + 1);
+  }
+
+  const lead = /^[^\S\n]*/.exec(text)[0];
+  if (lead.length === text.length) {
+    row._held = text;
+    return "";
+  }
+  const at = lead.length;
+  if (text[at] === row._fence.char) {
+    let end = at;
+    while (end < text.length && text[end] === row._fence.char) end++;
+    if (end - at < 3) {
+      // One or two of the character is code — a comment, a nested marker.
+      if (end === text.length) {
+        row._held = text;
+        return "";
+      }
+    } else {
+      const nl = text.indexOf("\n", end);
+      if (nl === -1) {
+        row._held = text;
+        return "";
+      }
+      closeFence(row);
+      row._bol = true;
+      return text.slice(nl + 1);
+    }
+  }
+  const nl = text.indexOf("\n", at);
+  appendCode(row, nl === -1 ? text : text.slice(0, nl + 1));
+  row._bol = nl !== -1;
+  if (nl === -1) return "";
+  return text.slice(nl + 1);
+}
+
+// One whole prose line, joined to the paragraph above by the newline markdown
+// keeps inside a paragraph. A line that has not ended yet leaves the machine
+// mid-line, so the next chunk is appended rather than joined.
+function emitProseLine(row, text) {
+  const nl = text.indexOf("\n");
+  appendProse(row, nl === -1 ? text : text.slice(0, nl), true);
+  row._bol = nl !== -1;
+  if (nl === -1) return "";
+  return text.slice(nl + 1);
+}
+
+// One chunk of prose, one fade. The paragraph is created on its first text and
+// a line break is a text newline, which `white-space: pre-wrap` draws.
+function appendProse(row, text, fresh) {
+  if (!text) return;
+  if (!row._para) {
+    row._para = el("p", "md-p live");
+    row._body.appendChild(row._para);
+  } else if (fresh) {
+    row._para.appendChild(document.createTextNode("\n"));
+  }
+  const chunk = el("span", "md-chunk");
+  inlineMarkdown(text, chunk);
+  row._para.appendChild(chunk);
+}
+
+// A chunk of code, one fade. No `inlineMarkdown`: the characters inside a fence
+// are the code, and `*` or `_` in a shell command is not emphasis.
+function appendCode(row, text) {
+  if (!text) return;
+  row._fence.pre.appendChild(el("span", "md-chunk", text));
+}
+
+// Closing the paragraph drops its `live` ink: the block is the live edge now.
+function closeParagraph(row) {
+  if (!row._para) return;
+  row._para.classList.remove("live");
+  row._para = null;
+}
+
+function openFence(row, fence) {
+  closeParagraph(row);
+  const pre = el("pre", "md-code");
+  if (fence.info) pre.dataset.lang = fence.info;
+  row._body.appendChild(pre);
+  row._fence = { pre, char: fence.char };
+}
+
+function closeFence(row) {
+  const pre = row._fence && row._fence.pre;
+  // The newline that ended the last drawn line sits before the closing fence,
+  // and markdown's block is the lines joined with no trailing one. Dropping it
+  // here is what keeps the live block from settling a line shorter.
+  const last = pre && pre.lastChild;
+  if (last && last.textContent.endsWith("\n")) {
+    last.textContent = last.textContent.slice(0, -1);
+    if (!last.textContent) last.remove();
+  }
+  row._fence = null;
+}
+
+// The fence a raw prefix ends inside, as its character, or null. This is the
+// same walk `renderMarkdown` makes, over text that was dropped undrawn.
+function fenceAt(text) {
+  let mark = null;
+  for (const line of text.split("\n")) {
+    if (mark) {
+      if (fenceCloses(line, mark)) mark = null;
+    } else {
+      const open = fenceOpen(line);
+      if (open) mark = open.char;
+    }
+  }
+  return mark;
+}
+
+// Bring the append machine back in step with raw text it did not draw. Only the
+// block state can differ: the text is gone either way, and the settled render
+// still has every character (D66).
+function syncThought(row, prefix) {
+  row._held = "";
+  const mark = fenceAt(prefix);
+  if (row._fence && row._fence.char !== mark) closeFence(row);
+  if (mark && !row._fence) openFence(row, { char: mark, info: "" });
+  row._bol = prefix.endsWith("\n");
 }
 
 // The band marks a body that scrolls; a short one is not faded for nothing.
@@ -1357,8 +1555,10 @@ function followThought(row, now) {
 }
 
 // The stream is over: the card is drawn once by the markdown renderer, so a
-// list, a fence or a table the live path appended as prose becomes the block the
-// model wrote. For prose nothing changed, so the swap is not visible.
+// list or a table the live path appended as prose becomes the block the model
+// wrote, and a fence gains the syntax colour the live path does not attempt.
+// The fence itself is already a block, so code does not reflow here; prose does
+// not reflow either, so the swap is not visible.
 function settleThought(row) {
   if (row._loop) {
     cancelAnimationFrame(row._loop);
@@ -1370,7 +1570,9 @@ function settleThought(row) {
   paintThoughtBand(row._body);
   row._shown = raw.length;
   row._para = null;
-  row._livePara = null;
+  row._fence = null;
+  row._held = "";
+  row._bol = true;
   if (row._follow) row._body.scrollTop = row._body.scrollHeight;
 }
 
@@ -8901,6 +9103,23 @@ function tableAlign(cell) {
   return left && right ? "md-center" : right ? "md-right" : "";
 }
 
+// What an opening fence is, from a whole line: the marker's character and the
+// info string after it. The live append path asks the same question while the
+// line arrives, so a fence that starts streaming is the fence that settles.
+const FENCE_OPEN = /^\s*(`{3,}|~{3,})(.*)$/;
+
+function fenceOpen(line) {
+  const match = line.match(FENCE_OPEN);
+  return match ? { char: match[1][0], info: match[2].trim() } : null;
+}
+
+// A closing fence is the opening character three or more times, indented. The
+// whole line is the close: anything after the marker is syntax, not content,
+// which is why `renderMarkdown` skips the line rather than drawing its tail.
+function fenceCloses(line, char) {
+  return line.trim().startsWith(char.repeat(3));
+}
+
 // Block structure. Walks lines once; a fence swallows everything to its close.
 function renderMarkdown(text, into) {
   // Re-rendering replaces every node. The container may be a scrollport of its
@@ -8923,19 +9142,18 @@ function renderMarkdown(text, into) {
 
     // Fenced code. An unterminated fence still renders as a block rather than
     // leaking backticks into the prose — a reply cut off mid-block is common.
-    const fence = line.match(/^\s*(```+|~~~+)(.*)$/);
-    if (fence) {
+    const open = fenceOpen(line);
+    if (open) {
       flush();
-      const close = fence[1][0].repeat(3);
       const body = [];
       i++;
-      while (i < lines.length && !lines[i].trim().startsWith(close)) {
+      while (i < lines.length && !fenceCloses(lines[i], open.char)) {
         body.push(lines[i]);
         i++;
       }
       i++; // the closing fence, or the end
       const pre = el("pre", "md-code");
-      const info = fence[2].trim();
+      const info = open.info;
       if (info) pre.dataset.lang = info;
       const code = body.join("\n");
       const language = info.split(/\s+/)[0].toLowerCase();
