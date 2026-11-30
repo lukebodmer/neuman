@@ -4299,7 +4299,6 @@ function paintReasoning() {
   const chosen = chosenLevel(model);
   chip.classList.remove("hidden");
   $("reasoning-level").textContent = chosen;
-  $("reasoning-model").textContent = model;
 
   // The mark carries the level, and the word names it. Both, because they say
   // different things: bars are read at a glance and a word is read exactly, and

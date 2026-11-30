@@ -4279,6 +4279,15 @@ def test_the_reasoning_level_lives_with_the_composer_not_the_model_list():
     # The control exists where a message is written, and nowhere else.
     assert 'id="reasoning-chip"' in markup, "there is no reasoning chip on the status line"
     assert 'id="reasoning-menu"' in markup, "the chip has no popover"
+    # The popover names the setting, not the model: the model chip beside it
+    # already says which model the level belongs to. One reading of the model
+    # per screen, so the menu header is the title alone.
+    header = re.search(
+        r'<div id="reasoning-menu".*?<div class="pop-head">(.*?)</div>', markup, re.S
+    )
+    assert header, "the reasoning menu has no header; this test would pass vacuously"
+    assert "Reasoning Level" in header.group(1), "the popover is not titled for its setting"
+    assert "pop-meta" not in header.group(1), "the popover repeats the model name"
     assert "reasoning-row" not in styles, "the models panel still styles a level row"
     assert "reasoning-row" not in code, "the models panel still draws a level row"
 
