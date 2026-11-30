@@ -969,8 +969,14 @@
      text — a resize that highlights the transcript as it goes feels broken. */
   body.resizing { cursor: col-resize; user-select: none; }
 
-  /* A dated group of sessions, so a fifty-row wall reads as a few short lists. */
-  #sessions .group { padding: 10px 14px 3px; color: var(--dim); font-size: 11px;
+  /* A dated group of sessions, so a fifty-row wall reads as a few short lists.
+     A flex row rather than a block: the working set's heading carries a summary
+     the rule below gives `margin-left: auto`, and in a block box that auto
+     margin does nothing — the sentence sat against the label and read as one
+     broken word ("ACTIVE1 waiting"). Baseline, so the 10.5px summary sits on
+     the same line as the 11px caption it belongs to. */
+  #sessions .group { display: flex; align-items: baseline; gap: 8px;
+    padding: 10px 14px 3px; color: var(--dim); font-size: 11px;
     text-transform: uppercase; letter-spacing: 0.08em; }
   #sessions .group:first-child { padding-top: 2px; }
   /* The two headings that are not dates wear the accent, so a section says
@@ -1089,11 +1095,24 @@
      16rem column. The dot is the glance; the word is the same fact for anyone
      who cannot see the colour. No clock: nothing here changes second to second. */
   #sessions .group .group-note {
-    margin-left: auto; color: var(--dim);
+    margin-left: auto; min-width: 0; color: var(--dim);
     text-transform: none; letter-spacing: 0;
     font-size: 10.5px; opacity: 0.9;
   }
   #sessions .group .group-note.warn { color: var(--warn); opacity: 1; }
+  /* Where the working set ends and the arrangement of history begins.
+
+     A hairline, inset to the text column, with the air above it left to the row
+     and the air below to the next group's own padding — so it closes the section
+     rather than reading as the top of the heading after it. Neutral `--line`,
+     like every other border in this rail: the accent already marks the Active
+     heading, and a second hue on a line would read as the warning tint
+     `--edge-warn` owns. It is drawn only when something follows it, so a rail
+     that is nothing but the working set does not end in a rule over empty
+     space. */
+  #sessions .divide {
+    height: 1px; margin: 8px 14px 0; background: var(--line);
+  }
   #sessions .row.active {
     row-gap: 1px; padding-top: 7px; padding-bottom: 8px;
   }

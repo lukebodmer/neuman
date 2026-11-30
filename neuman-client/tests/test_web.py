@@ -3021,6 +3021,7 @@ def test_the_active_section_is_the_working_set_above_pinned():
     """
 
     script = (WEB / "neuman.js").read_text()
+    styles = (WEB / "neuman.css").read_text()
 
     render = re.search(r"function renderSessions\(.*?\n\}", script, re.S)
     assert render, "renderSessions is gone; this test would pass vacuously"
@@ -3033,6 +3034,45 @@ def test_the_active_section_is_the_working_set_above_pinned():
     )
     assert "activeGroups()" in body, "the section is not built from the open views"
     assert "activeRow(group)" in body, "an active session is not drawn as one"
+
+    # The heading's summary is pushed to the far end by `margin-left: auto`,
+    # which only works in a flex or grid container. Flat, it said
+    # "ACTIVE1 waiting" — the section's one sentence read as a broken word.
+    head = re.search(r"#sessions \.group \{([^}]*)\}", styles)
+    assert head, "the group heading has no rule; this test would pass vacuously"
+    assert "display: flex" in head.group(1), (
+        "the heading is a block, so the summary sits against the label"
+    )
+
+
+def test_the_working_set_ends_at_a_rule_and_not_at_a_word():
+    """A section break, not a second heading.
+
+    The groups below the working set carry their own labels, so a word here would
+    be a word about nothing; a hairline is what closes a section without naming
+    it. It is drawn only when something follows it — a rail that is nothing but
+    the working set must not end in a rule over empty space — and it is drawn
+    before the first group that follows, so it closes the section above rather
+    than topping the heading below.
+    """
+
+    script = (WEB / "neuman.js").read_text()
+    styles = (WEB / "neuman.css").read_text()
+
+    render = re.search(r"function renderSessions\(.*?\n\}", script, re.S)
+    assert render, "renderSessions is gone; this test would pass vacuously"
+    body = render.group(0)
+
+    assert 'el("div", "divide")' in body, "nothing closes the working set"
+    assert "if (!afterActive) return;" in body, "the rule is drawn even when nothing follows it"
+    assert body.index("divide();") < body.index('groupHead("Pinned")'), (
+        "the rule is drawn below the pinned heading it is meant to separate"
+    )
+    assert body.count("divide();") >= 2, (
+        "a list with nothing pinned has no rule above its dated groups"
+    )
+
+    assert "#sessions .divide {" in styles, "the rule has no style of its own"
 
 
 def test_a_switch_moves_the_transcript_and_keeps_its_socket():

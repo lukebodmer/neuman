@@ -1527,6 +1527,14 @@ Final until explicitly reversed here, with a new entry.
   on the transcript. So the badge and the heading can differ, by exactly the
   session the reader is looking at.
 
+  **The working set is closed by a hairline.** Where it ends and Pinned or the
+  dates begin, the rail draws a rule rather than a second heading: the groups
+  below carry their own labels, so a word here would be a word about nothing,
+  and the first row of history must not read as one more session in the set
+  above. It is drawn only when something follows it, and it is neutral `--line`
+  like the rail's other borders — the accent already marks the heading, and a
+  second hue on a line would say what `--edge-warn` says.
+
   **The order is the conversation, not the opening.** A row sits where the last
   thing said or done in it puts it, so clicking an old session adds it to the
   working set without lifting it over the one being worked in. The clock that

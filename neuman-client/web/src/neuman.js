@@ -7210,6 +7210,18 @@ function renderSessions() {
     for (const group of active) panel.appendChild(activeRow(group));
   }
 
+  // Where the working set ends. A hairline rather than a word: the groups below
+  // already carry their own headings, and a second label here would be a label
+  // about nothing. It is deferred to the first section that actually follows, so
+  // a rail holding only active rows and "No past sessions." is not cut by a rule
+  // with nothing under it.
+  let afterActive = active.length > 0;
+  const divide = () => {
+    if (!afterActive) return;
+    afterActive = false;
+    panel.appendChild(el("div", "divide"));
+  };
+
   const rows = sessionsRows;
   const activeIds = new Set(active.map((group) => group.sessionId));
   if (!rows.length) {
@@ -7230,6 +7242,7 @@ function renderSessions() {
   const pinned = rows.filter(
     (session) => session.pinned_at && !activeIds.has(session.id));
   if (pinned.length) {
+    divide();
     panel.appendChild(groupHead("Pinned"));
     for (const session of pinned) panel.appendChild(sessionRow(session));
   }
@@ -7243,6 +7256,7 @@ function renderSessions() {
     const label = sessionGroup(sessionDate(session));
     if (label !== group) {
       group = label;
+      divide();
       panel.appendChild(groupHead(label));
     }
     panel.appendChild(sessionRow(session));
