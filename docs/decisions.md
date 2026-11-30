@@ -1419,6 +1419,29 @@ Final until explicitly reversed here, with a new entry.
   one place; a single stage can. Once the stage exists, the only height a step
   adds is its one-line row, above the card; the card itself is not resized.
 
+  **A fixed box is necessary and not sufficient: the foot of the transcript is
+  held, so that the card stays put.** The stage is the last thing in the
+  transcript, so its foot *is* the transcript's foot, and the row inserted above
+  it is real height. Following that with `glideToTail` left the card a line lower
+  than it had been and walked it back over the next few hundred milliseconds —
+  a row's height of motion on every step, the jerk this entry was built to
+  remove, arriving through the scroll instead of through the card (N154). So a
+  step arrival
+  *holds* the tail (`grow`'s `hold`) in the frame the row lands, and the row's
+  own height runs from nothing to its line over 200ms with the foot held on
+  every frame — including its padding, because a border-box row floors at its own
+  padding and a height alone would still step the chain by 8px. The rows above
+  slide up by exactly one line, the rail's spine grows with them, and the row
+  comes out from under the card's top edge: the stage is opaque and later in the
+  same grid, so it covers the content the row is too short to hold. The stage
+  opening takes the same hold, so the card opens upward out of the composer
+  instead of growing past the fold and drifting back. The glide stays for prose,
+  where a token arrives with no frame to snap to. **The cost:** for those 200ms
+  the arriving row is shorter than its text, so the part behind the card cannot
+  be read or selected, and the scroll is held rather than left to the reader — a
+  wheel up flips `followTail` synchronously (N141), so it is handed back within
+  a frame.
+
   **The stage is only the live step's home.** A history row's detail is mounted
   under that row when pressed, not moved to the foot; a detail is in exactly one
   place, and `pressRow` decides which (D64). The stage is not left open at the

@@ -3540,14 +3540,30 @@ were each a 150ms height transition, so the transcript still moved on every swap
 a card-shaped motion. A crossfade between two cards at different document
 positions cannot stay in one place.
 
+**The third cause, found after the release.** The stage was fixed and the swap
+was in place, and the card still moved on every step — because the *scroll*
+moved. The stage is the last thing in the transcript, so its foot is the
+transcript's foot, and the row inserted above it is real height. `grow` followed
+that with `glideToTail`, the same streamed follow a reply uses, so the card sat a
+line lower than it had been until the glide had walked the scroll back: 25px of
+motion, easing home over about 230ms, on every step change. The measurement
+below was of a transcript short enough for `#log > :first-child { margin-top:
+auto }` to absorb the row, where the card does stay put; once the log has a
+scroll range nothing absorbs it, and the promise stopped holding in exactly the
+conversations long enough to be worth reading.
+
 **The fix.** The live step's detail is moved to one **stage** at the run's
 foot; new rows are inserted before the stage, so the chain and the rail grow
 upward out of a card whose box never moves. A step change is two opacity
 transitions in the same place. The stage is one fixed height, with its body
-scrolling and its head and approve/deny row outside the scrollport. Measured in
-the browser: the stage's top stayed within a pixel across a thought → tool →
-thought sequence, the tool step grew the transcript by 29px (its row), the
-500-line result by 0, and the stage itself had no animations on any step.
+scrolling and its head and approve/deny row outside the scrollport. **The foot of
+the transcript is held across a step as well** (`grow`'s `hold`), and the arriving
+row's own height runs from nothing to its line over 200ms with the foot held on
+every frame — including its padding, because a border-box row floors at its own
+padding. So the card cannot move either way: measured in the browser, its foot
+stays within a pixel across a thought → tool → thought sequence in an overflowed
+log, where the step grows the transcript by its row, and the same arrival with
+`hold` taken away moves it 25px. The stage itself has no animations on any step.
 
 The end of the turn is a separate case, and the final shape is a hybrid: the live
 step is the stage, every history row is an inline disclosure (D64), and when
@@ -3557,14 +3573,18 @@ reserve; `done` closes a blank the reply did not use.
 
 **Worth keeping.** A live list whose items change size has a layout jitter
 generator at every swap, and scrolling to the end only hides the symptom at the
-bottom edge. A fixed height is necessary but not sufficient: if the card is
-still mounted and unmounted per step, the fold moves it. Make the live item's
-outer box constant, put the variable content inside it, and crossfade in place.
-Also: a `max-height` is not a fixed height — a short card still stops at its
-content, and the first small result brings the jump back. Folding the live card
-at the end of the turn is the same jump *unless the vacated height is reserved*:
-the stage folds into a blank the reply fills (D64), and `done` closes what the
-reply did not use.
+bottom edge. A fixed height is necessary but not sufficient — twice over: once
+per step, if the card is still mounted and unmounted, and once per scroller, if
+the tail is followed with a glide after a height that was known in the frame it
+landed in. Make the live item's outer box constant, put the variable content
+inside it, crossfade in place — and hold the box's foot, so the scroll has
+nothing to chase. What the *scroll* does is part of the layout, not a detail of
+it, and the case to measure in is the transcript the reader is actually in: the
+overflowing one, where nothing absorbs a new line. Also: a `max-height` is not a
+fixed height — a short card still stops at its content, and the first small
+result brings the jump back. Folding the live card at the end of the turn is the
+same jump *unless the vacated height is reserved*: the stage folds into a blank
+the reply fills (D64), and `done` closes what the reply did not use.
 
 ### N155 — The reserved blank was funded a frame late, and the clamp ate it
 

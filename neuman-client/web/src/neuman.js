@@ -239,12 +239,14 @@ function settle() {
   lastScrollTop = log.scrollTop;
 }
 
-// A height transition is running: settle (or glide) on every frame, so the
-// reserve and the card's layout height are read from the same frame. The glide
-// trails the transition a little, so a stage opening pushes the conversation
-// up rather than dragging it at the transition's own speed. The reader
-// may switch sessions mid-fold; the animation belongs to the transcript it
-// started in, not to whatever is mounted now.
+// A height transition is running: hold the transcript's foot on every frame, so
+// the reserve and the card's layout height are read from the same frame. The
+// stage opening is the one height change a run makes without a row, and it obeys
+// the rule a row does (D62): the foot of the transcript is the fixed edge, so
+// the card opens upward out of the composer instead of growing past the bottom
+// of the window and drifting back. The reader may switch sessions mid-fold; the
+// animation belongs to the transcript it started in, not to whatever is mounted
+// now.
 function motion(ms) {
   if (!(ms > 0) || !isLiveRender()) return;
   const view = currentView;
@@ -252,7 +254,7 @@ function motion(ms) {
   const frame = (now) => {
     if (currentView !== view) return;
     if (pinned !== null) settle();
-    else if (followTail) glideToTail();
+    else if (followTail) followBottom();
     paintJumpLive();
     if (now < until) requestAnimationFrame(frame);
   };
@@ -707,13 +709,14 @@ function followBottom() {
 
 // The streamed follow: the transcript glides to its tail rather than jumping to
 // it, on the same exponential in time as the thought card (`followThought`,
-// D66). A reply growing by a line, a row inserted above the stage, the stage
-// opening — each pushes the conversation up instead of snapping it there, and
-// a burst of growth inside one glide only moves the target the glide is
-// already closing on.
+// D66). A reply growing by a line is a hundred small pushes, and a burst inside
+// one glide only moves the target the glide is already closing on.
 //
-// `followBottom` stays the instant form for jumps the reader asked for (the
-// arrow, the prompt cursor) and for the reserve's frame-exact bookkeeping.
+// Text is the only thing this is for. A step is not: its height is known in the
+// frame it lands in, so it is taken out of the scroll that frame and the thing
+// that changed carries the motion (D62). `followBottom` is also the instant form
+// for jumps the reader asked for (the arrow, the prompt cursor), for a step
+// arriving, and for the reserve's frame-exact bookkeeping.
 //
 // One loop per window. It belongs to the view it started in, stops the moment
 // the reader leaves the tail, and stops itself once the gap is closed.
@@ -770,7 +773,14 @@ function paintJumpLive() {
 // content above it does not move until the blank is full. A card is one fixed
 // stage and its body scrolls (D62), so the only heights that move over time are
 // the stage folding into the reserve and the reserve being filled.
-function grow(mutate) {
+//
+// `hold` is for a change whose new height is known in the frame it lands in — a
+// step arriving above the live card. The glide is the wrong instrument there: it
+// leaves the card a row's height lower than it was and walks it back, which is
+// exactly the motion the fixed stage exists to remove (D62, N154). Holding puts
+// the tail where it belongs before the frame is painted, so the only thing that
+// moves is the thing that changed.
+function grow(mutate, { hold = false } = {}) {
   const atEnd = followTail;
   const live = isLiveRender();
   const result = mutate();
@@ -784,7 +794,8 @@ function grow(mutate) {
     } else if (pinned !== null) {
       settle();
     } else if (atEnd && reserveH <= 0.5) {
-      glideToTail();
+      if (hold) followBottom();
+      else glideToTail();
     }
     // The mutation may have made the transcript overflow for the first time, so
     // the arrow's visibility is decided here as well as on scroll.
@@ -995,21 +1006,101 @@ function appendTranscript(node) {
 // Append a step — a tool call or a reasoning block — to the turn's open run,
 // opening one if this is the first. Keeping steps out of `add` is what stops a
 // run from being cut by its own members.
+//
+// Rows are the chain, so they go in front of the stage: the stage is the foot of
+// the run and the chain grows upward out of it (D62). The row's own height is the
+// motion — it runs from nothing to its line, with the transcript's foot held on
+// every frame — so the card it is growing out of cannot move. Replay opts out of
+// the arrival: a session opening is not a sequence of steps arriving, and a
+// hundred rows rising at once is a flash.
 function appendWork(node, { animate = true } = {}) {
   if (!workRun) {
     workRun = el("div", "work-run");
-    grow(() => appendTranscript(workRun));
+    // A new run sits in its own column gap above the last message; that height
+    // is taken out of the scroll in the same frame as everything else.
+    grow(() => appendTranscript(workRun), { hold: true });
   }
-  // Rows are the chain, so they go in front of the stage: the stage is the foot
-  // of the run and the chain grows upward out of it. Replay opts out of the
-  // arrival animation: a session opening is not a sequence of steps arriving,
-  // and a hundred rows fading in at once is a flash.
-  if (animate) node.classList.add("arrive");
-  return grow(() => {
+  const insert = () => {
     if (workRun._stage) workRun.insertBefore(node, workRun._stage);
     else workRun.appendChild(node);
     return node;
-  });
+  };
+  if (!animate) return grow(insert, { hold: true });
+  node.classList.add("arrive");
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    return grow(insert, { hold: true });
+  }
+  // Inserted at no height, measured at its natural one in the same task, then run
+  // up to it. Nothing paints the full-height row, and the insertion — the one
+  // moment the chain gains a row gap — is the `grow` that takes that height out
+  // of the scroll.
+  node.style.height = "0px";
+  node.style.paddingBlock = "0px";
+  grow(insert, { hold: true });
+  const { height, padding } = measureRow(node);
+  riseRow(node, height, padding);
+  return node;
+}
+
+// The row's natural height, and the padding its height may not go below. Read in
+// the one task the row is briefly tall in, so nothing paints it that way.
+function measureRow(node) {
+  node.style.height = "";
+  node.style.paddingBlock = "";
+  const padding = parseFloat(getComputedStyle(node).paddingTop) || 0;
+  const height = node.getBoundingClientRect().height;
+  node.style.height = "0px";
+  node.style.paddingBlock = "0px";
+  return { height, padding };
+}
+
+// A row arriving in the chain, on the frame clock: its height runs from nothing
+// to the line it will occupy, and the transcript's foot is held on every frame
+// (D62).
+//
+// Holding is what keeps the card still. The stage is the last thing in the
+// transcript, its height is fixed, and a fixed box whose foot does not move does
+// not move — so only the chain above it does, which is the reading the rail is
+// for.
+//
+// **The padding runs with the height.** `height: 0` on a border-box row is not
+// zero tall: its padding and border floor it, so a height alone would start the
+// chain with a step the size of the row's own padding and a slice of the line
+// already showing beside the card's edge.
+//
+// **The overflow is covered, not clipped.** The row's content spills below its
+// box, where the stage paints over it — later in the same grid, opaque, and
+// positioned like the row, so document order decides. That is what makes the
+// row come out from under the card's top edge instead of appearing in place, and
+// it is why a `z-index` on a row, or a transparent stage, would undo it.
+//
+// **The cost:** for these 200ms the row is shorter than its text, so the part
+// under the card cannot be read or selected, and the scroll is held rather than
+// left to the reader. A wheel up flips `followTail` synchronously (N141), so a
+// reader who starts scrolling in that window gets the transcript back within a
+// frame and the row finishes its rise where they are not looking.
+const ROW_RISE_MS = 200;
+
+function riseRow(node, height, padding) {
+  const start = performance.now();
+  const frame = (now) => {
+    const t = Math.min(1, (now - start) / ROW_RISE_MS);
+    const ease = 1 - Math.pow(1 - t, 3);
+    node.style.height = `${(height * ease).toFixed(2)}px`;
+    node.style.paddingBlock = `${(padding * ease).toFixed(2)}px`;
+    if (isLiveRender() && followTail) followBottom();
+    if (t < 1) {
+      requestAnimationFrame(frame);
+      return;
+    }
+    node.style.height = "";
+    node.style.paddingBlock = "";
+    if (isLiveRender() && followTail) {
+      followBottom();
+      paintJumpLive();
+    }
+  };
+  requestAnimationFrame(frame);
 }
 
 // A note is a line in a conversation, so there has to be a conversation to put

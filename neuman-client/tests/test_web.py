@@ -1092,7 +1092,7 @@ def test_following_the_tail_is_read_before_the_element_grows():
 
     script = (WEB / "neuman.js").read_text()
 
-    match = re.search(r"function grow\(mutate\)\s*\{(.*?)\n\}", script, re.S)
+    match = re.search(r"function grow\(mutate[^)]*\)\s*\{(.*?)\n\}", script, re.S)
     assert match, "grow() not found; this test would pass vacuously"
     body = re.sub(r"//.*", "", match.group(1))
 
@@ -1916,6 +1916,69 @@ def test_a_step_advances_by_crossfading_the_stage():
     assert "stage._detail = detail" in body, "the stage does not remember what it shows"
     assert "STEP_FADE_MS" in body, "the outgoing node is never removed after the fade"
     assert "row.after(" not in body, "the live detail is mounted under its row"
+
+
+def test_a_step_takes_its_height_out_of_the_scroll():
+    """A step arriving holds the transcript's foot; it does not glide after it.
+
+    The stage is one fixed box at the foot of the run (D62), so a step change
+    cannot resize it — and the card is also the *last* thing in the transcript, so
+    its foot is the transcript's foot. The row inserted above it is real height:
+    following that with `glideToTail` left the card a line lower than it had been
+    and walked it back over the next few hundred milliseconds, which is 29px of
+    motion on every step (measured in the browser; N154's measurement was of a
+    transcript short enough for `margin-top: auto` to absorb the row).
+
+    The glide is right for prose, where there is no frame to snap to. A step has a
+    known end, so the tail is set in the frame it lands in. Three things carry it
+    and each is easy to edit away: the arrival goes through `grow` with
+    `hold: true`, the row's height *runs* rather than being added at once (so the
+    rows above slide and the rail grows with them), and its padding runs with it,
+    because a border-box row floors at its own padding.
+    """
+
+    code = re.sub(r"//.*", "", (WEB / "neuman.js").read_text())
+    css = re.sub(r"/\*.*?\*/", "", (WEB / "neuman.css").read_text(), flags=re.S)
+
+    grow = re.search(r"function grow\(mutate[^)]*\)\s*\{(.*?)\n\}", code, re.S)
+    assert grow, "grow() is gone; this test would pass vacuously"
+    body = grow.group(1)
+    assert "if (hold) followBottom();" in body, (
+        "grow() has no way to hold the tail, so a step glides after itself again"
+    )
+    assert body.index("if (hold)") < body.index("glideToTail()"), (
+        "the hold is tested after the glide runs, so the glide always wins"
+    )
+
+    append = re.search(r"function appendWork\(node[^)]*\)\s*\{(.*?)\n\}", code, re.S)
+    assert append, "appendWork is gone; this test would pass vacuously"
+    body = append.group(1)
+    assert "hold: true" in body, "a step is inserted without holding the foot"
+    assert 'node.style.height = "0px"' in body, (
+        "the row is inserted at its full height: the chain gains a line in one frame"
+    )
+    assert "riseRow(" in body, "the row arrives without its height running"
+
+    rise = re.search(r"function riseRow\(node[^)]*\)\s*\{(.*?)\n\}", code, re.S)
+    assert rise, "riseRow is gone; this test would pass vacuously"
+    body = rise.group(1)
+    assert "followBottom()" in body, (
+        "the rise does not hold the transcript's foot, so the card moves as it runs"
+    )
+    assert "paddingBlock" in body, (
+        "the padding does not run with the height; a border-box row floors at its "
+        "own padding, so the chain still steps by that much before it grows"
+    )
+
+    # The height is the motion. A translate on the same arrival is a second one,
+    # which is what made the row look like it stumbled as it arrived.
+    row_in = re.search(r"@keyframes row-in\s*\{(.*?)\n  \}", css, re.S)
+    assert row_in, "@keyframes row-in is gone; this test would pass vacuously"
+    assert "opacity" in row_in.group(1), "the row arrives with no fade at all"
+    assert "translateY" not in row_in.group(1), (
+        "the arrival moves the row as well as growing it: two motions where the "
+        "height is the one that means something"
+    )
 
 
 def test_a_fold_lands_in_the_reserved_blank():

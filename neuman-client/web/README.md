@@ -225,13 +225,19 @@ from history do not play the live arrival animation.
 call's output fill it: the body scrolls — except a picture, which shrinks to the
 box (see `fs_image` below) — and a tool card's head and approve/deny row sit
 outside the scrollport (D62). A thought that streams for a minute and a
-call that returns a page of output are the same box; advancing the run inserts a
-one-line row above the stage and moves nothing below it. The step changes by two
-140ms opacity transitions in that box. A manual open of the live row toggles the
-stage; a manual close folds it over 160ms and follows the tail. A history row's
-detail is a disclosure under its row: it opens with the same fixed height, and
-the reader's viewport does not move to it — the log's `overflow-anchor: none`
-is what stops the browser from moving it instead.
+call that returns a page of output are the same box. The step changes by two
+140ms opacity transitions in that box, and **the foot of the transcript is held
+across it**: the stage is the last thing in the transcript, so its foot is the
+transcript's, and the tail is set in the frame the row lands rather than glided
+after it. The arriving row's own height runs from nothing to its line over 200ms
+with the foot held on every frame, so the rows above it slide up by exactly one
+line, the rail's spine grows with them, and the row comes out from under the
+card's top edge — the card is opaque and later in the same grid, so it covers the
+content the row is too short to hold. A manual open of the live row toggles the
+stage; a manual close folds it over 160ms with the tail held across the fold. A
+history row's detail is a disclosure under its row: it opens with the same fixed
+height, and the reader's viewport does not move to it — the log's
+`overflow-anchor: none` is what stops the browser from moving it instead.
 
 **Prose ends the run, and the stage folds into a reserved blank.** When a token
 starts a reply after a run, folding the stage immediately would shrink the

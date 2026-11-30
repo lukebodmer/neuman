@@ -487,14 +487,17 @@
   .work-run > .step-stage > .step-detail.entering { opacity: 0; }
   .work-run > .step-stage > .step-detail.leaving { opacity: 0; }
 
-  /* A new row grows out of the top of the stage. Its height is added at once —
-     the rows are the chain and have to be clickable — but it arrives with a
-     short fade so the eye reads it as emerging rather than appearing. */
+  /* A new row arrives as ink, not as layout: its height is what moves, run up
+     from nothing by `riseRow` while the transcript's foot is held, so the rows
+     above it slide up by exactly that much and the rail's spine grows with them
+     (D62). The fade is all that is left for the class to do — a translate on top
+     of the growth was a second, unrelated motion, and the row's content is
+     already coming out from under the card's top edge. */
   .work-run > .tool-row.arrive,
   .work-run > .think-row.arrive { animation: row-in 180ms ease-out; }
   @keyframes row-in {
-    from { opacity: 0; transform: translateY(5px); }
-    to { opacity: 1; transform: none; }
+    from { opacity: 0; }
+    to { opacity: 1; }
   }
   .tool .head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 13px; flex: none; }
   .tool .verb { color: var(--accent); font-weight: 600; }
