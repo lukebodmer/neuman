@@ -2365,6 +2365,31 @@
   #login { margin: auto; display: flex; flex-direction: column; gap: 10px; width: 300px; }
   #login h1 { font-size: 17px; margin: 0 0 4px; }
   #login .msg { color: var(--bad); font-size: 13px; min-height: 18px; }
+  /* The way in wears the public site's call to action — a pill, the accent
+     filled across it, and a soft glow in the accent — because this card is the
+     one screen that is a single column with a single act, and it is the first
+     thing anyone sees of the appliance. The shape is the hero's "Book a
+     consultation" (`privateai.solutions/src/pages/index.astro`), so the product
+     and the site that introduces it read as one thing.
+
+     Scoped to `#login`, not to `button.primary`: the send button and the
+     administration page's Save buttons are controls inside a working surface,
+     and a glowing pill on each of them would make every save the loudest thing
+     on screen. The card's secondary buttons take the pill's radius too, since a
+     square Cancel beside a pill reads as two unrelated languages.
+
+     The glow is the accent at 60% over 24px, derived from `--accent` rather
+     than `--shadow` so it keeps the palette's hue in every theme. It costs the
+     theme its flatness on this one control; that is the deliberate exception,
+     not a precedent — a hard ring on a control, or a gradient, is still the
+     drift the account chip's test watches for. */
+  #login button { border-radius: 999px; }
+  #login button.primary {
+    padding: 8px 16px;
+    font-size: 14px;
+    box-shadow: 0 0 24px -6px color-mix(in srgb, var(--accent) 60%, transparent);
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
   /* The certificate card is part of the login card: it appears where the
      password was refused, and cancel returns to the same fields. */
   #trust { border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }

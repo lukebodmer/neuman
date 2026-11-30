@@ -139,6 +139,17 @@ the same way. `button.primary` keeps a hover of its own for the login button:
 `button:hover` only moves a border, and on a filled button that border is already
 the accent.
 
+**The sign-in button is the public site's call to action.** It is a pill in the
+accent with a soft accent glow, the shape of the site's hero button, because the
+sign-in card is the one screen that is a single act — and the first thing anyone
+sees of the appliance. The shape is scoped to the sign-in cards: the send button
+and the console's Save buttons are controls inside a working surface, where a
+glowing pill would make every save the loudest thing in the row. The
+administration page writes the same rule out in `.admin-login` rather than
+inheriting it, because the two documents share the palette and not the layout
+(N158). It is the one soft glow the flat theme allows; a ring on a control, or
+a gradient, is still the drift the account chip's test watches for.
+
 **The model control moved down to the status line.** It is a per-turn scope
 choice like approval, and reasoning levels are the model's own declaration, so
 the model chip and the reasoning chip belong adjacent. `applyAdmin` swaps which

@@ -3958,8 +3958,14 @@ def test_the_account_is_a_circle_in_the_top_right_corner():
     # glow ring on hover — the only gradient and the only glow in the
     # stylesheet, which made the most prominent control the one that did not
     # look like the appliance. Asserted on the whole file rather than the rule,
-    # because the point is that the theme has none of either: a second one
-    # appearing anywhere is the same drift returning by another door.
+    # because the point is that the theme has no gradients and no glow *rings*:
+    # a second one appearing anywhere is the same drift returning by another
+    # door.
+    #
+    # The sign-in button's soft accent glow is the deliberate exception and is
+    # not a ring — a shadow under a filled pill, on the one screen that is a
+    # single act. `test_the_sign_in_button_wears_the_public_sites_pill` holds it
+    # to that one control.
     #
     # A `mask-image` is not a paint: it sets an alpha channel and draws no
     # colour, so the thought card's band is not the drift this is watching for.
@@ -3977,6 +3983,64 @@ def test_the_account_is_a_circle_in_the_top_right_corner():
     assert chip and 'aria-haspopup="dialog"' in chip.group(0), (
         "the chip opens a dialog now, and must say so rather than claiming a menu"
     )
+
+
+def test_the_sign_in_button_wears_the_public_sites_pill():
+    """The way in is the site's call to action: a pill with a soft accent glow.
+
+    The sign-in card is the one screen that is a single act, and the first
+    thing anyone sees of the appliance. The shape is the public site's hero
+    call to action, so the product and the page that introduces it read as one
+    thing. The glow is the one the flat theme allows — a soft accent shadow
+    under a filled pill, never a ring — and it is scoped to the sign-in card:
+    the send button and the console's Save buttons sit inside working surfaces,
+    where a glowing pill would make every save the loudest thing in the row.
+
+    Both documents spell the shape out themselves because they share the
+    palette and not the layout (N158), so both are checked here.
+    """
+
+    for sheet, radius, primary in (
+        (
+            "neuman.css",
+            r"#login button\s*\{([^}]*)\}",
+            r"#login button\.primary\s*\{([^}]*)\}",
+        ),
+        (
+            "admin.css",
+            r"body\.admin \.admin-login button\s*\{([^}]*)\}",
+            r"body\.admin \.admin-login button\.primary\s*\{([^}]*)\}",
+        ),
+    ):
+        css = (WEB / sheet).read_text()
+
+        rounding = re.search(radius, css)
+        assert rounding, (
+            f"{sheet}: the sign-in button has no rule; this test would pass vacuously"
+        )
+        assert "border-radius: 999px" in rounding.group(1), (
+            f"{sheet}: the sign-in button is not the site's pill"
+        )
+
+        fill = re.search(primary, css)
+        assert fill, f"{sheet}: the sign-in button's primary rule is gone"
+        block = fill.group(1)
+        assert "padding: 8px 16px" in block, "the pill's padding is not the site's"
+        assert (
+            "box-shadow: 0 0 24px -6px color-mix(in srgb, var(--accent) 60%, transparent)"
+            in block
+        ), "the site's soft accent glow is gone"
+
+        # The exception is one control, not a new house style: a second glow in
+        # either sheet is the drift the flat theme's test watches for.
+        assert css.count("box-shadow: 0 0 24px -6px") == 1, (
+            f"{sheet}: a second soft glow; the sign-in CTA is the only one allowed"
+        )
+
+    # The chat window's other filled buttons keep their rectangle.
+    base = re.search(r"\n  button\.primary\s*\{([^}]*)\}", (WEB / "neuman.css").read_text())
+    assert base, "button.primary has no base rule; this test would pass vacuously"
+    assert "box-shadow" not in base.group(1), "every primary button now glows"
 
 
 def test_settings_is_a_centred_modal_not_a_column_or_a_corner_card():

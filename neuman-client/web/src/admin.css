@@ -69,7 +69,19 @@ body.admin textarea:focus { outline: none; border-color: var(--accent); }
 .admin-login { max-width: 360px; margin: 12vh auto; }
 .admin-login h1 { font-size: 18px; margin: 0 0 8px; }
 .admin-login input { display: block; width: 100%; box-sizing: border-box; margin: 8px 0; }
-.admin-login button { width: 100%; margin-top: 4px; }
+body.admin .admin-login button { width: 100%; margin-top: 4px; border-radius: 999px; }
+/* The way in wears the same pill as the chat window's sign-in and the public
+   site's call to action (`privateai.solutions/src/pages/index.astro`). Written
+   out here rather than inherited, for N158's reason: the two documents share
+   the palette, not the layout. Scoped to `.admin-login`, because a `Save` in
+   the console proper sits beside a form, where a filled rectangle is the right
+   weight and a glowing pill would be the loudest thing in the row. */
+body.admin .admin-login button.primary {
+  padding: 8px 16px;
+  font-weight: 600;
+  box-shadow: 0 0 24px -6px color-mix(in srgb, var(--accent) 60%, transparent);
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
 .admin-login .msg { color: var(--bad); font-size: 13px; min-height: 18px; }
 
 /* -- the shell --------------------------------------------------------------
