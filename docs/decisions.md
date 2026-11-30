@@ -3989,6 +3989,77 @@ Final until explicitly reversed here, with a new entry.
   its menu bar, so some chords are eaten there; Chromium — the browser Neuman
   opens — leaves them to the page, and the editor is the way out.
 
+- **D127 — A steer is queued, applied at the step boundary, and the turn waits
+  for it.** The composer has said "Steer this turn" mid-turn since 0.1.0, but
+  the message was invisible until the harness drained it, and a steer that
+  arrived during the last card fell into the next turn — after that turn's
+  prompt, in both the log and the transcript (N23). The core still owns the
+  queue; the window now says so immediately. A queued row sits above the
+  composer, dim and outside the transcript, and the server's echo removes it.
+  The insertion point does not move: the top of a step, after the previous
+  answer's tool calls have been answered and before the next request is built.
+  That is pi's `postTools` boundary, Codex's "after next tool call", the
+  Copilot SDK's "after the committed tool call, still within the same turn",
+  and OpenHands' next step. pi's issue asking to interrupt the running tool and
+  apply a steer immediately was closed as not planned, and this does not revive
+  it.
+
+  **The turn takes one more step rather than ending under the message.** When
+  the model stops and a steer is waiting, the loop continues while the step
+  budget allows — pi's inner loop is literally
+  `hasMoreToolCalls || pendingMessages.length > 0`. When the budget is spent the
+  turn ends with `max_iterations` rather than `stop`, because the cap is what
+  stopped the answer from being given; `_finish` folds the leftover into the log
+  before `turn_complete`, so it is the last user row of the turn it was typed in
+  and the next prompt follows it. A steer that lands in the few awaits between
+  that drain and the task ending still waits in the branch's inbox and is
+  drained after the next prompt; the window keeps its queued row until then.
+  Ordering that case before the prompt would need a durable marker in the log,
+  because the projection derives `opens_turn` from row order.
+
+  **The window's row is the one optimistic draw, and it is outside the
+  transcript.** It is a strip above the composer (`#queued`), not a row in
+  `#log`: the transcript is what the core holds, and a row in it the core had not
+  written would be the one place the window's guess and the record looked alike.
+  The row is dim with a dashed edge and a line saying when it will be applied,
+  because colour alone is not a cue and because "when" is the one thing a
+  waiting message cannot otherwise say. `steer` and `user_message` gain an optional
+  `client_id`: the window mints it, the core echoes it on the row's frame, and
+  the window removes exactly that row. It is never logged and never reaches the
+  model; content is the fallback for a core that does not echo one. Codex keeps
+  the same pair — an echoed submission id with a content key for servers that
+  do not echo it — which is where the shape comes from.
+
+  **A steer that misses its turn is never dropped.** Every implementation that
+  has matured past a prototype queues or demotes it: pi keeps it in `pi.inbox`
+  and places it before the next input; Codex moves a rejected steer to its
+  "end of turn" section; the Copilot SDK moves it to the front of the next-turn
+  queue. Refusing it — which this design first proposed — loses the text on a
+  client whose box is already cleared, and turns a correction into a refusal the
+  person has to retype.
+
+  **The costs.** A steer at the step cap is logged but not answered until the
+  next message; the transcript shows it and `done` says `max_iterations`, so the
+  reader is told rather than left to infer. The strip is the window's own
+  bookkeeping: a socket that dies between the send and the echo leaves a row
+  saying "waiting" until the next turn drains it, and a reload loses the row (the
+  message survives if the core accepted it). The schema gains one optional field
+  on two frames. And a person cannot take a queued steer back yet — pi has
+  Alt+Up, Codex edits the last queued message, opencode has a queue panel —
+  because the inbox has no per-message identity to address. That is the next
+  change, not this one.
+
+  **Rejected: logging the steer when the socket receives it.** The row would
+  exist before the model had read it and could land between a tool call and its
+  result; the log records what the model saw. **Rejected: a `steer_queued`
+  frame.** It would be a second outbound type that is not a projection of a row,
+  and it still needs the same reconciliation the echo already provides.
+  **Rejected: persisting the client id.** A pending row is a fact about one
+  browser, not about the conversation. **Rejected: ordering the post-`done`
+  race before the next prompt.** The projection would have to know the row is a
+  steer, which means a durable marker in the event payload for a window measured
+  in milliseconds per turn.
+
 ## Platform ground truth
 
 Facts about Linux, Postgres, Python, and Nix that the design must assume.

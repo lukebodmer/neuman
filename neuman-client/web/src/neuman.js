@@ -1703,6 +1703,12 @@ function makeView(session, branch) {
     // open. A replayed transcript seeds the count in `replay`.
     turnOpen: false,
     turnIndex: 0,
+    // Steering messages typed in this window that the core has not logged yet,
+    // oldest first: `{ id, content, sinceSeq }`. The id is the window's own and
+    // rides the frame so the echo can be matched exactly; `sinceSeq` is where
+    // the projection was when it was queued, so a redraw can tell an already
+    // applied row from a still-waiting one (D127).
+    queued: [],
     // The inline editor open in this transcript, if any. It belongs to the
     // view, not the window: switching away leaves the bubble editable where it
     // was, and coming back returns to it.
@@ -1821,6 +1827,10 @@ function resetRender() {
   toolRows = new Map();
   scratchOrigins = new Map();
   renderView = null;
+  // The draft and the login surface have no conversation to queue against, and
+  // a strip left behind from the view that was just dropped would be a row
+  // nobody can act on.
+  paintQueued(null);
 }
 
 // Whether this window keeps a view's transcript and socket in memory. It is
@@ -1875,6 +1885,7 @@ function markTurnFailed(view) {
   view.detail = "";
   if (view === currentView) setBusy(false);
   setViewPhase(view, "open", "");
+  if (view === currentView) paintQueued(view);
   if (view !== currentView) dropView(view);
   paintGripBadge();
 }
@@ -2017,6 +2028,7 @@ function paintViewChrome(view) {
   toolSelection = view.toolSelection;
   paintTools();
   paintUsage(view);
+  paintQueued(view);
   setBusy(view.busy);
 }
 
@@ -8945,6 +8957,10 @@ function connect(view) {
       view.turnOpen = false;
     }
     if (view === currentView) {
+      // A closed socket is not a claim about the turn (D119), so a queued row
+      // does not get a boundary it cannot promise; it says only that it is
+      // still waiting (D127).
+      paintQueued(view);
       setBusy(view.busy);
       if (event.code === 4408) {
         // The feed dropped this reader for falling behind rather than stall the
@@ -9086,6 +9102,7 @@ async function applyResume(view, frame) {
     setViewPhase(view, "open", "");
   }
   if (view === currentView) setBusy(view.busy);
+  paintQueued(view);
   if (frame.state === "approval") loadPending(view);
 
   for (const queued of frame.frames || []) drawFrame(view, queued);
@@ -9119,6 +9136,26 @@ function redrawProjection(view, messages) {
     log.replaceChildren();
     replay(messages);
   });
+  // The strip is outside the transcript, so a redraw does not clear it. The
+  // projection is the authority on what the core applied: a queued row whose
+  // text appears there after the cut it was queued behind was applied while
+  // this window was away, and the strip must not keep saying otherwise (D127).
+  // Content is enough here — the projection carries no client id — and the
+  // `sinceSeq` bound keeps an older identical message from matching.
+  if (view.queued.length) {
+    view.queued = view.queued.filter(
+      (entry) =>
+        !messages.some(
+          (message) =>
+            message.role === "user"
+            && message.seq !== undefined
+            && message.seq !== null
+            && message.seq > (entry.sinceSeq || 0)
+            && messageText(message.content) === entry.content,
+        ),
+    );
+    paintQueued(view);
+  }
   view.turnOpen = false;
   view.busy = false;
 }
@@ -9254,11 +9291,10 @@ function handle(frame) {
 
     case "user_message":
       // The server echoes every user message — its own input *and* steering —
-      // so this is the only place a user bubble is drawn. Rendering
-      // optimistically on send as well would double every line in this tab,
-      // and the first version of this file did exactly that behind a
-      // `frame.echo` check for a field the contract does not have
-      // (`additionalProperties: false`, so it never could).
+      // so this is the only place a user bubble is drawn. A steer is drawn
+      // before its echo, but above the composer and not as a transcript row
+      // (`paintQueued`): what the reader sees in the conversation is still only
+      // what the core holds (D127).
       //
       // Waiting for the echo also makes a second tab consistent, and means a
       // message that the server rejected never appears as though it were sent.
@@ -9266,8 +9302,17 @@ function handle(frame) {
       // The first user turn of a turn is the opening prompt an edit forks
       // before. A steering message is not — the boundary resolves to the
       // previous turn, which would silently fork more than the reader asked for.
-      const opensTurn = !view.turnOpen;
+      //
+      // A steering echo can now say so itself: `client_id` is present exactly
+      // on the rows a window queued, so the window that queued it matches the
+      // echo exactly rather than by text. The content match is the fallback for
+      // a core that does not echo ids, and it is tried only while a turn is
+      // open, so an opening prompt can never consume a queued row.
+      const steering = frame.client_id !== undefined || view.turnOpen;
+      const queued = steering ? takeQueued(view, frame) : null;
+      const opensTurn = !view.turnOpen && frame.client_id === undefined;
       view.turnOpen = true;
+      if (queued) paintQueued(view);
       if (opensTurn && view.branch && view.branch.forked_from && !view.firstMessage) {
         view.firstMessage = frame.content;
         const known = (sessions.get(view.sessionId) || {}).branches || [];
@@ -9412,6 +9457,10 @@ function handle(frame) {
       // `turn_complete` seq is the boundary an edit uses; the projection places
       // the fork node before the next opening prompt.
       view.turnOpen = false;
+      // A steer the core did not fold before `turn_complete` is still in the
+      // branch's inbox; it will join the next turn. The cue says so rather than
+      // leaving a row that looks stuck (D127).
+      paintQueued(view);
       // A turn ended, so the next token starts a new bubble, and the work run
       // ends too — the next turn's first call must not join this one's run.
       agentTurn = null;
@@ -11491,6 +11540,83 @@ function clearSent(box, content) {
   box.style.height = "auto";
 }
 
+// -- the queued steer --------------------------------------------------------
+//
+// A steer is drawn before the core has it, because the gap between "sent" and
+// "in the log" is the step the agent is on — seconds normally, minutes under a
+// slow tool. The row is outside `#log` and visibly not a message: it sits above
+// the composer until the server's echo confirms it, then disappears as the real
+// bubble is drawn into the transcript (D127). That is the one optimistic draw
+// in this window, and it is allowed to be optimistic because it is never
+// presented as something the conversation already contains.
+//
+// The cost: the strip is this window's own bookkeeping. A message whose socket
+// went between the send and the echo has no echo to remove it, so `done` leaves
+// the row saying it is still waiting — which is true, the core will place a
+// steer it accepted when the next turn starts. A message that never reached the
+// core at all is lost with the next reload, exactly as the text in the box
+// would be today.
+
+// The id that joins a queued row to its echo. Not `crypto.randomUUID`: that
+// exists only in a secure context, and the appliance can be reached over plain
+// http on a LAN. Eight random bytes are the same name for one branch's queue.
+function steerId() {
+  const bytes = new Uint8Array(8);
+  if (window.crypto && window.crypto.getRandomValues) {
+    window.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function queueSteer(view, id, content) {
+  view.queued.push({ id, content, sinceSeq: view.projectionSeq });
+  paintQueued(view);
+}
+
+// The echo of a queued steer. The id is exact; content is the fallback for a
+// core that does not echo one, and the oldest match is taken because the core
+// emits echoes in the order it drained them.
+function takeQueued(view, frame) {
+  const index =
+    frame.client_id !== undefined
+      ? view.queued.findIndex((entry) => entry.id === frame.client_id)
+      : view.queued.findIndex((entry) => entry.content === frame.content);
+  return index < 0 ? null : view.queued.splice(index, 1)[0];
+}
+
+// Rebuild the strip from the view's queue. Rebuilt rather than patched: there
+// are at most a handful of rows and a rebuild cannot leave a stale cue behind.
+// The heading says when the core will apply it, because that is the one thing a
+// waiting message cannot otherwise say.
+function paintQueued(view) {
+  const strip = $("queued");
+  if (!strip) return;
+  // A background view's queue is not on screen; drawing it would replace the
+  // strip of the view that is.
+  if (view && view !== currentView) return;
+  const entries = (view && view.queued) || [];
+  strip.replaceChildren();
+  strip.classList.toggle("hidden", entries.length === 0);
+  if (!entries.length) return;
+  strip.appendChild(
+    el(
+      "div",
+      "queued-head",
+      view.running
+        ? "Steering — applied after this step"
+        : "Steering — waiting to be applied",
+    ),
+  );
+  for (const entry of entries) {
+    strip.appendChild(el("div", "queued-row", entry.content));
+  }
+  // The strip takes its height from the transcript. A reader at the tail
+  // should not have the reply move under them because they steered once.
+  if (followTail && isLiveRender()) followBottom();
+}
+
 async function submit() {
   if (currentView && currentView.editing) {
     focusViewEntry(currentView);
@@ -11509,7 +11635,12 @@ async function submit() {
   if (currentView && currentView.running) {
     const steering = currentView;
     if (!(await ensureSocket(steering))) return;
-    if (!send({ type: "steer", content }, steering)) return;
+    // The id is minted before the send because it has to be on the wire; the
+    // row is queued only after `send` accepted the frame, so a closed socket
+    // leaves the text in the box and nothing in the strip (D127).
+    const id = steerId();
+    if (!send({ type: "steer", content, client_id: id }, steering)) return;
+    queueSteer(steering, id, content);
     clearSent(box, content);
     paintComposerMode();
     return;

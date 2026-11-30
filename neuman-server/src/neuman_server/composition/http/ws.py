@@ -248,6 +248,23 @@ async def _branch_socket(websocket: WebSocket) -> None:
                     inbox=inbox,
                     task=turn,
                 )
+            elif kind == "steer":
+                # Shape-checked before it reaches the inbox: the frame comes
+                # from the network surface, and an id the core cannot echo is
+                # worse than no id at all — the window would keep a queued row
+                # nobody answers (D1, D127). A frame without one is valid: a
+                # client that has no pending row matches the echo on content.
+                content = message.get("content")
+                client_id = message.get("client_id")
+                if not isinstance(content, str) or not content:
+                    await websocket.send_json({"type": "error", "code": "invalid_request"})
+                    continue
+                if client_id is not None and (
+                    not isinstance(client_id, str) or not 1 <= len(client_id) <= 64
+                ):
+                    await websocket.send_json({"type": "error", "code": "invalid_request"})
+                    continue
+                inbox.post(InboxMessage(kind=kind, payload=message))
             else:
                 inbox.post(InboxMessage(kind=kind, payload=message))
 

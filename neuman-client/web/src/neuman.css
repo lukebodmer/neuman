@@ -71,9 +71,10 @@
        never squeezes the transcript (see `#sessions`). */
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 1fr auto auto;
+    grid-template-rows: 1fr auto auto auto;
     grid-template-areas:
       "log"
+      "queued"
       "banner"
       "composer";
   }
@@ -266,9 +267,11 @@
      the two it was written with, so the draft quietly stopped being centred and
      nothing said so — the heading still hung in the right place relative to the
      box, which is why it read as "the layout is different now" rather than as a
-     bug (N189). */
+     bug (N189). The queued strip is a row here too, empty and zero high in the
+     draft: a rule naming one track fewer than the areas is the same failure,
+     one surface over (D127). */
   body.drafting {
-    grid-template-rows: 0 auto minmax(0, 1fr);
+    grid-template-rows: 0 0 auto minmax(0, 1fr);
   }
   body.drafting #log {
     flex: none;
@@ -1772,6 +1775,40 @@
      card: the password form would fail the same way whatever it said, and the
      page says that in its own words (N183). */
   body:has(#login:not(.hidden)) #link-banner { display: none; }
+
+  /* The queued steering strip: at the foot of the chat, above the composer,
+     because a steer is not part of the transcript until the core echoes it
+     (D127). It takes its own grid row rather than sitting in `#log`, so a
+     reader who scrolls up still sees what has not been applied, and a row the
+     core has not written can never be mistaken for one it has. */
+  #queued {
+    grid-area: queued;
+    max-width: 88ch;
+    width: calc(100% - 32px);
+    margin: 0 auto 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+  }
+  #queued .queued-head {
+    align-self: flex-end;
+    color: var(--dim);
+    font-size: 11px;
+  }
+  /* The bubble the message will become, without the fill: dim ink and a dashed
+     edge say "not in the conversation yet" in a way opacity alone cannot — a
+     dimmed bubble still reads as a sent one, and the outline is the cue a
+     reader gets without relying on colour (D127). */
+  #queued .queued-row {
+    max-width: 78ch;
+    padding: 8px 12px;
+    border: 1px dashed var(--line);
+    border-radius: 9px;
+    color: var(--dim);
+    white-space: pre-wrap;
+    word-wrap: break-word;
+  }
 
   #context {
     grid-area: composer;

@@ -505,22 +505,87 @@ def test_a_new_turn_may_start_after_an_interrupt(surface):
     assert reasons == ["stop"]
 
 
-def test_steering_is_delivered_before_the_next_turn(surface):
-    """A steer folds into the conversation — at the next turn, not mid-turn.
+def test_a_steer_is_folded_into_the_turn_it_was_typed_in(surface):
+    """The boundary is the step, and the echo proves which turn it joined.
 
-    Measured rather than assumed (gotchas N23). The turn task and this
-    socket's receive loop share one event loop, and the turn runs its
-    iterations without yielding long enough for a queued frame to be read, so
-    a steer sent *during* a turn is drained at the start of the next one.
+    The turn is parked on an approval — an awaited point the receive loop
+    provably runs at — so the steer is in the inbox while the turn is still
+    live. It is drained after the tool call and before the next request: the
+    composer's promise, and pi's `postTools` boundary (D127). The `client_id`
+    comes back on the echo, which is what lets the window that drew the queued
+    row remove it.
 
-    Approvals and interrupts are unaffected, because both are awaited: the
-    loop blocks on `await_approval` and checks `interrupted()` between chunks,
-    which yields and lets the frame through. Those are the D12 properties, and
-    the tests above cover them.
+    This replaces N23's measured \"next turn\" result. What N23 observed was
+    the fake gateway: it never yields, so the frame was read only after the
+    turn. A real tool dispatch awaits, and so does an approval.
+    """
+    surface.gateway.scripts = [
+        tool_reply("fs_write", "call_1"),
+        text_reply("went to staging"),
+    ]
 
-    This asserts the behaviour that exists. Folding a steer into a running
-    turn is a harness design question — it interacts with what a steer should
-    do to an in-flight tool call — not a bug to fix in passing.
+    with surface.client() as client:
+        session_id = open_session(surface, client)
+        with client.websocket_connect(f"/ws/branches/{session_id}") as socket:
+            socket.send_json({"type": "message", "content": "write", "model": "m"})
+            while receive(socket)["type"] != "tool_approval_required":
+                pass
+
+            socket.send_json(
+                {"type": "steer", "content": "use staging", "client_id": "steer-1"}
+            )
+            socket.send_json({"type": "approval", "tool_call_id": "call_1", "approved": True})
+
+            steered = None
+            while True:
+                frame = receive(socket)
+                validate_frame(frame)
+                if frame["type"] == "user_message" and frame.get("client_id") == "steer-1":
+                    steered = frame
+                if frame["type"] == "done":
+                    break
+
+    assert steered is not None, "the steer was left for a turn it was not typed in"
+    second = surface.gateway.requests[1]["messages"]
+    assert any(
+        message["role"] == "user" and message["content"] == "use staging" for message in second
+    ), "the steer was not in the request after the tool call"
+
+
+def test_a_steer_with_an_unusable_client_id_is_refused(surface):
+    """The id is a window's join to its queued row, so a bad one is refused.
+
+    An id the core cannot echo is worse than no id: the window would keep a row
+    it can never match. The shape is therefore checked at the socket before the
+    inbox, and the client is told rather than left waiting (D1, D127). An idle
+    socket is used because the check precedes the turn: it does not depend on
+    one running.
+    """
+    surface.gateway.scripts = [text_reply("done")]
+
+    with surface.client() as client:
+        session_id = open_session(surface, client)
+        with client.websocket_connect(f"/ws/branches/{session_id}") as socket:
+            socket.send_json({"type": "message", "content": "go", "model": "m"})
+            while receive(socket)["type"] != "done":
+                pass
+
+            socket.send_json({"type": "steer", "content": "x", "client_id": "x" * 65})
+            frame = receive(socket)
+
+    validate_frame(frame)
+    assert frame == {"type": "error", "code": "invalid_request"}
+
+
+def test_a_steer_sent_between_turns_waits_for_the_next_one(surface):
+    """A steer with no turn to join is folded in at the next turn's first request.
+
+    The composer does not offer this — it steers only while a turn runs — but a
+    second window, or one whose `done` has not arrived, can still post one. The
+    message is not dropped: it waits in the branch's inbox and is logged after
+    the new prompt. That is the one case where the transcript reads
+    prompt-then-steer; D127 keeps the order because the model's history and the
+    transcript agree, and a reorder would need a durable marker in the log.
     """
 
     surface.gateway.scripts = [

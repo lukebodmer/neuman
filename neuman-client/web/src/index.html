@@ -573,6 +573,14 @@
 
 <div id="log" class="hidden"></div>
 
+<!-- Steering messages this window has sent but the core has not logged yet.
+     Outside `#log` on purpose: the transcript is what the core holds, and a row
+     in it that the core has not written would be the one place a reader could
+     not tell the window's guess from the record (D127). Its own grid row puts it
+     at the foot of the chat, always visible while the tool card it will land
+     after runs. -->
+<div id="queued" class="hidden" aria-label="Steering messages waiting to be added"></div>
+
 <!-- The client's own link to the appliance (D111).
 
      The page is served by the client, so it works while the client's dispatch

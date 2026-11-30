@@ -76,6 +76,11 @@ class PendingApproval:
 @dataclass(frozen=True, slots=True)
 class Steer:
     content: str
+    # The sender's own name for this message, echoed on the `user_message` frame
+    # it becomes so one window can attach the echo to the row it drew before the
+    # core had it. Opaque here, and deliberately not logged: a pending row is a
+    # fact about a browser, not about the conversation (D127).
+    client_id: str = ""
 
 
 class Inbox:
@@ -128,7 +133,12 @@ class Inbox:
                 self._approvals[approval.tool_call_id] = approval
 
         elif message.kind == "steer":
-            self._steers.put_nowait(Steer(content=str(message.payload.get("content", ""))))
+            self._steers.put_nowait(
+                Steer(
+                    content=str(message.payload.get("content", "")),
+                    client_id=str(message.payload.get("client_id") or ""),
+                )
+            )
 
     # -- consumer side (the loop) --------------------------------------------
 
@@ -149,6 +159,11 @@ class Inbox:
                 drained.append(self._steers.get_nowait())
             except asyncio.QueueEmpty:
                 return drained
+
+    def has_steers(self) -> bool:
+        """Whether a steering message is waiting. Cheap; the loop asks at a stop."""
+
+        return not self._steers.empty()
 
     async def await_approval(
         self,

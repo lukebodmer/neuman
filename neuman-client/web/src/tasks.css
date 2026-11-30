@@ -11,6 +11,7 @@
    conversation left mid-turn keeps streaming into its view, and Sessions puts
    it back exactly as it was. */
 body.tasks-mode #log,
+body.tasks-mode #queued,
 body.tasks-mode #context { display: none !important; }
 body.tasks-mode,
 body.tasks-mode.drafting { grid-template-rows: minmax(0, 1fr) auto; }

@@ -1010,14 +1010,21 @@ Two choices worth knowing:
 
 - **An unknown type is rendered, not dropped.** A client that silently ignores
   what it does not understand hides a protocol change behind a blank screen.
-- **User messages are drawn from the server's echo, never optimistically.** The
-  server echoes every one, so drawing on send as well doubles each line — which
-  the first version of this file did, behind a check for a field the contract
-  does not have.
+- **User messages are drawn from the server's echo.** The server echoes every
+  one, so drawing on send as well doubles each line — which the first version
+  of this file did. The one exception is a steering message, which is shown
+  immediately as a *queued* row above the composer, outside the transcript: the
+  core has not logged it yet, and the row says so until the echo arrives (D127).
+  The echo carries the `client_id` the window minted, so the row is removed
+  exactly; a core that does not echo ids is matched on content.
 
 The same input box steers mid-turn and sends between turns (D12: the WebSocket
 posts into the session inbox and the harness drains it). One box for both is
-the point — an agent you can correct while it works does not need stopping.
+the point — an agent you can correct while it works does not need stopping. A
+steer is applied at the step boundary: after the tool calls of the card it was
+typed under, before the next request. If the model has already stopped, the turn
+takes one more step; at the step cap the message is logged before `done` rather
+than falling into the next turn (D127).
 
 ## The composer
 
@@ -1044,6 +1051,23 @@ The Steer label moved from the glyph to the *name*, and it was a latent bug:
 deletes the icon and leaves a bare word. The arrow is right for both acts anyway
 — sending and steering are one gesture into one inbox — so the `title` and
 `aria-label` change and the glyph does not.
+
+**A steer is queued where you can see it.** The gap between pressing Enter and
+the core logging the message is a whole step — seconds normally, minutes while a
+tool runs or an approval waits. The message therefore appears immediately in
+`#queued`, above the composer and outside `#log`: dim ink, a dashed edge, and a
+line naming the boundary ("applied after this step"). It is not a transcript
+row, because the transcript is what the core has; a row in it the core had not
+written would be the one place the window's guess and the record looked alike
+(D127). When the echo arrives the strip row disappears and the real bubble is
+drawn at the transcript's foot — the move from queued to applied is the strip
+losing a row and the conversation gaining one, not a restyle.
+
+The strip survives a turn that ends without an echo: a steer accepted in the
+last few awaits before `done` waits in the branch's inbox and joins the next
+turn, and the row says "waiting to be applied" until it does. The cost: there is
+no way to take a queued steer back yet. The core has no per-message identity in
+the inbox to address, which is the next change, not this one.
 
 Send dims (`.ready`) until there is something to send. The word used to carry
 that by changing; a lone arrow at full contrast over an empty box invites a

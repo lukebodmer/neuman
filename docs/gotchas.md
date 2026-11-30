@@ -163,28 +163,26 @@ is the record of both.
   build fail with the file, line, and message.
 
 
-### N23 — Steering is delivered between turns, not within one — **KNOWN, TEST CORRECTED**
+### N23 — Steering is delivered between turns, not within one — **FIXED (D127)**
 - **What:** `test_steering_folds_into_the_conversation` was flaky (3 of 4
   runs). Made deterministic, it failed every time — so the flake was hiding a
   real answer rather than causing one.
 - **Measured:** instrumenting `Inbox.post` and `drain_steers` shows the steer
   posted to the *correct* inbox, but after **every** drain the turn performs.
-  The turn task and the WS receive loop share one event loop, and the turn
-  runs its iterations without awaiting anything that yields long enough for
-  the receive loop to process a queued frame. Adding a third iteration does
-  not help: the steer still lands after the last drain.
-- **What this does and does not mean.** Approvals and interrupts are
-  unaffected — both are *awaited* (`await_approval` blocks, `interrupted()` is
-  checked between chunks), so the loop yields and the frame is read. D12's
-  central claim stands and `vm-runner`'s approval and interrupt subtests prove
-  it. What does not hold is steering *mid-turn*: a steer sent while a turn is
-  running is delivered at the start of the **next** turn, not folded into the
-  current one.
-- **Disposition:** the test now asserts what the system does — a steer is
-  drained before the next turn — and says so. Changing the behaviour means the
-  loop awaiting a yield point between iterations, which is a harness design
-  decision (it interacts with how a steer should affect an in-flight tool
-  call), not a bug fix to slip into an unrelated commit.
+  The turn task and the WS receive loop share one event loop, and the fake
+  gateway in that test never yields, so the receive loop never runs while the
+  turn does. A real gateway awaits its stream and a real tool dispatch awaits
+  its runner, which is why approvals and interrupts were always delivered
+  (`await_approval` blocks, `interrupted()` is checked between chunks).
+- **What it meant:** a steer sent *during* a turn joined the next step when
+  there was one, and when there was not it fell into the next turn — after
+  that turn's prompt, in both the log and the transcript. The test was
+  asserting the fake's behaviour, not the system's.
+- **Fix (D127):** the loop takes another step when a steer is waiting at a
+  stop, bounded by `max_iterations`, and `_finish` folds a leftover steer into
+  the log before `turn_complete`. The window draws the queued row before the
+  echo so the gap is visible, and the echo carries the client's id. The test
+  now parks the turn on an approval and proves the steer joins the same turn.
 - **Worth keeping:** a flaky test is sometimes a *correct* test of a racy
   system, and sometimes an incorrect test of a deterministic one. Making it
   deterministic first is what tells you which — here it turned "sometimes

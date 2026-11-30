@@ -3276,7 +3276,7 @@ def test_a_replayed_transcript_seeds_the_turn_count_it_counted():
     script = (WEB / "neuman.js").read_text()
 
     body = _handle(script)
-    assert "const opensTurn = !view.turnOpen;" in body, (
+    assert "const opensTurn = !view.turnOpen" in body, (
         "the live path no longer reads the view's turn state"
     )
 
@@ -3374,6 +3374,51 @@ def test_an_edit_action_is_only_on_a_prompt_this_branch_wrote():
     assert "const ownStart = (view.branch.inherited_event_count || 0) + 1;" in live
     assert "frame.seq >= ownStart" in live, (
         "a live inherited prompt can be edited as though this branch wrote it"
+    )
+
+
+def test_a_steer_is_drawn_as_queued_until_the_echo_confirms_it():
+    """The one optimistic draw, and the join that makes it safe (D127).
+
+    A steer typed mid-turn is shown immediately above the composer, outside the
+    transcript, because the core has not logged it yet — the gap is the step the
+    agent is on. The echo removes the queued row exactly: `client_id` comes back
+    on the frame, and content is the fallback for a core that does not echo ids.
+    The row must not be drawn through `add()`, which would close the open reply
+    and the work run under a message the conversation does not contain.
+    """
+
+    script = (WEB / "neuman.js").read_text()
+
+    submit = re.search(r"async function submit\(\)\s*\{(.*?)\n\}", script, re.S)
+    assert submit, "submit() is gone; this test would pass vacuously"
+    body = submit.group(1)
+    assert "client_id: id" in body, "a steer goes out without the id its echo will carry"
+    assert "queueSteer(steering, id, content)" in body, (
+        "the row is not queued after the send that admitted it"
+    )
+
+    queue = re.search(r"function queueSteer\(view, id, content\)\s*\{(.*?)\n\}", script, re.S)
+    assert queue, "queueSteer() is gone; this test would pass vacuously"
+    assert "paintQueued(view)" in queue.group(1)
+    assert "add(" not in queue.group(1), (
+        "a queued steer closes the open reply it was typed over"
+    )
+
+    handle = _handle(script)
+    assert "takeQueued(view, frame)" in handle, (
+        "the echo does not take the queued row it answers"
+    )
+    assert "frame.client_id !== undefined" in handle, (
+        "an opening prompt could consume a queued row"
+    )
+
+    markup = (WEB / "index.html").read_text()
+    assert 'id="queued"' in markup, "the queued strip has no element"
+    css = (WEB / "neuman.css").read_text()
+    assert "grid-area: queued" in css, "the strip has no row of its own"
+    assert "#queued .queued-row" in css and "border: 1px dashed" in css, (
+        "a queued row has no cue that it is not applied"
     )
 
 

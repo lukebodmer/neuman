@@ -95,6 +95,36 @@ def _tool_call(name: str, arguments: str = "{}", call_id: str = "call1"):
     ]
 
 
+class _SteersOnStreamEnd(FakeGateway):
+    """Posts one steer when the first scripted answer finishes.
+
+    A real steer arrives at an await point, not between two synchronous calls;
+    the receive loop and the turn share one event loop. Posting from the
+    gateway's own stream is the deterministic stand-in: the message is in the
+    inbox when the loop looks at the end of the step, which is exactly the
+    case that used to fall into the next turn (N23, D127).
+    """
+
+    def __init__(self, inbox, scripts=None, *, content="use staging", client_id="steer-1"):
+        super().__init__(scripts)
+        self._inbox = inbox
+        self._content = content
+        self._client_id = client_id
+
+    async def stream(self, request, *, endpoint=None, api_key_file=None):
+        async for chunk in super().stream(
+            request, endpoint=endpoint, api_key_file=api_key_file
+        ):
+            yield chunk
+        if len(self.requests) == 1:
+            self._inbox.post(
+                InboxMessage(
+                    kind="steer",
+                    payload={"content": self._content, "client_id": self._client_id},
+                )
+            )
+
+
 # -- the plain path ---------------------------------------------------------
 
 
@@ -456,6 +486,77 @@ async def test_steering_messages_fold_into_the_conversation():
         if event.kind == "user_message"
     ]
     assert messages == ["go", "actually, stop"]
+
+
+async def test_a_steer_landing_on_the_last_step_gets_another_step():
+    """A steer is not left for the next turn when the answer is already written.
+
+    The boundary is the step, and a message that arrives while the last reply
+    streams would have no step to join. pi's loop continues while a steer is
+    waiting (`hasMoreToolCalls || pendingMessages.length > 0`), and D127 does
+    the same: the turn takes one more step, bounded by `max_iterations`, rather
+    than ending under the message.
+    """
+    inbox = Inbox("s1")
+    gateway = _SteersOnStreamEnd(
+        inbox,
+        [
+            [Chunk("content", {"text": "first"}), Chunk("finish", {"reason": "stop"})],
+            [Chunk("content", {"text": "second"}), Chunk("finish", {"reason": "stop"})],
+        ],
+    )
+    harness = _harness(gateway=gateway)
+
+    result = await harness.run_turn(
+        branch_id="s1", actor=ACTOR, message="go", model="m", inbox=inbox
+    )
+
+    assert result.reason == "stop"
+    assert len(gateway.requests) == 2, "the turn ended under the steer"
+    users = [
+        message["content"]
+        for message in gateway.requests[1]["messages"]
+        if message["role"] == "user"
+    ]
+    assert users == ["go", "use staging"]
+
+
+async def test_a_steer_at_the_step_cap_is_logged_in_its_own_turn():
+    """The message stays in the turn even when no step is left to answer it.
+
+    `_finish` folds a leftover steer into the log before `turn_complete`, so the
+    next turn's prompt follows it rather than preceding it, and the projection
+    reads it as a steering row (`opens_turn=False`) rather than as a prompt.
+    The reason names the cap, because that is what stopped it being answered —
+    not a clean stop.
+    """
+    inbox = Inbox("s1")
+    gateway = _SteersOnStreamEnd(
+        inbox,
+        [[Chunk("content", {"text": "only"}), Chunk("finish", {"reason": "stop"})]],
+    )
+    harness = _harness(gateway=gateway, policy=_policy(max_iterations=1))
+
+    result = await harness.run_turn(
+        branch_id="s1", actor=ACTOR, message="go", model="m", inbox=inbox
+    )
+
+    assert result.reason == "max_iterations"
+    events = await harness.event_repository.read("s1")
+    trailing = [
+        (
+            event.kind,
+            event.payload.get("type")
+            if event.kind == "harness_event"
+            else event.payload.get("content"),
+        )
+        for event in events[-2:]
+    ]
+    assert trailing == [("user_message", "use staging"), ("harness_event", "turn_complete")]
+
+    messages = project(events, for_display=True)
+    assert messages[-1]["content"] == "use staging"
+    assert messages[-1]["opens_turn"] is False
 
 
 # -- budget -----------------------------------------------------------------

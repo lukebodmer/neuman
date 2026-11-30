@@ -2932,8 +2932,14 @@ RESOURCES["ws.schema.json"] = json.loads(r"""
   },
   "steer": {
    "additionalProperties": false,
-   "description": "Inbound: extra user input folded into the conversation at the next safe point, without ending the turn.",
+   "description": "Inbound: extra user input folded into the conversation at the next safe point, without ending the turn. The safe point is the step boundary: after the tool calls of the answer being written, before the next request is built. A message that arrives after the turn's last step is folded into the log before `done` where the turn can still do it; a message the core accepted is never dropped.",
    "properties": {
+    "client_id": {
+     "description": "A client-minted id for this message, echoed on the `user_message` frame it becomes. It lets the window that queued the row attach the echo to it exactly, instead of matching on content; the core treats it as opaque, does not log it, and never shows it to the model. Omitted by a client that has no pending row to reconcile, in which case the echo carries none and a window matches on content.",
+     "maxLength": 64,
+     "minLength": 1,
+     "type": "string"
+    },
     "content": {
      "minLength": 1,
      "type": "string"
@@ -3205,6 +3211,12 @@ RESOURCES["ws.schema.json"] = json.loads(r"""
    "additionalProperties": false,
    "description": "Outbound: the turn's opening input, or a steering message, echoed as it entered the log. `seq` is its position in the branch's log; the opening message's seq is the `at_seq` a fork resolves `before` to retry it.",
    "properties": {
+    "client_id": {
+     "description": "Present only when this row is a steering message whose sender supplied one, so that sender's window can remove the queued row it drew before the core had the row. Opaque and not a fact about the conversation: a client that queued no row ignores it, and a core that receives none leaves it off, in which case the window matches the echo on content.",
+     "maxLength": 64,
+     "minLength": 1,
+     "type": "string"
+    },
     "content": {
      "type": "string"
     },

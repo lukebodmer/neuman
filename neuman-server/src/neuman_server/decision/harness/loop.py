@@ -716,6 +716,11 @@ class Harness:
     # rather than per branch (D97).
     _turn_cost: _TurnSpend | None = field(default=None, init=False, repr=False)
     _turn_tokens: int = field(default=0, init=False, repr=False)
+    # The turn's inbox. `_finish` reads it to fold a steer that arrived too late
+    # for another step into this turn's log before `turn_complete` (D127). Set
+    # per turn in `run_turn`, like `_pre_approved`: a Harness is built per turn,
+    # so there is no cross-turn leak.
+    _inbox: Inbox | None = field(default=None, init=False, repr=False)
 
     async def run_turn(
         self,
@@ -762,6 +767,10 @@ class Harness:
         client's own state machine depends on; the handlers inside the loop are
         what make the common cases legible.
         """
+
+        # Set before the try, so the terminal path can drain what the turn
+        # accepted even when `_run_turn` raised early (D127).
+        self._inbox = inbox
 
         try:
             return await self._run_turn(
@@ -974,14 +983,7 @@ class Harness:
                     fields={"branch": branch_id, "step": steps, "remaining": remaining},
                 )
 
-            for steer in inbox.drain_steers():
-                if steer.content:
-                    logged = await self._log(
-                        branch_id, "user_message", {"content": steer.content}
-                    )
-                    await self._emit(
-                        {"type": "user_message", "content": steer.content, "seq": logged.seq}
-                    )
+            await self._drain_steers(branch_id, inbox)
 
             # The model is resolved *before* context is managed, because the
             # budget depends on which model this turn goes to. Managing first —
@@ -1483,6 +1485,17 @@ class Harness:
                         }
                     )
                     return await self._finish(branch_id, steps, MODEL_ERROR)
+
+                # A steer that arrived while this reply was being written has no
+                # step left to join. Taking one more is what makes the composer's
+                # promise true — the correction is applied after the card it was
+                # typed under, in the same turn (D127). The step budget is the
+                # bound, and when it is spent the cap, not a clean stop, is the
+                # honest reason: `_finish` still logs the message in this turn.
+                if inbox.has_steers():
+                    if steps < policy.max_iterations:
+                        continue
+                    return await self._finish(branch_id, steps, MAX_ITERATIONS)
 
                 return await self._finish(branch_id, steps, STOP)
 
@@ -2849,6 +2862,32 @@ class Harness:
         # the frames then draw again.
         await self._emit({"type": "tool_result", "seq": logged.seq, **emitted})
 
+    async def _drain_steers(self, branch_id: str, inbox: Inbox) -> None:
+        """Fold every waiting steering message into the log, at one boundary.
+
+        Runs at the top of a step — after the previous answer's tool calls have
+        been answered and before the next request is built — and once more from
+        `_finish`, so a message that arrived during the last card is still part
+        of the turn it was typed in (D127).
+
+        `client_id` rides the frame and not the row: the log records what the
+        model saw, and an id one browser minted for its own pending row is not
+        part of that. A client that sent none gets a frame without one and
+        matches on content, exactly as it did before the field existed.
+        """
+        for steer in inbox.drain_steers():
+            if not steer.content:
+                continue
+            logged = await self._log(branch_id, "user_message", {"content": steer.content})
+            frame: dict[str, Any] = {
+                "type": "user_message",
+                "content": steer.content,
+                "seq": logged.seq,
+            }
+            if steer.client_id:
+                frame["client_id"] = steer.client_id
+            await self._emit(frame)
+
     async def _log(self, branch_id: str, kind: str, payload: dict[str, Any]) -> EventRecord:
         return await events.append(
             self.event_repository,
@@ -2863,6 +2902,14 @@ class Harness:
             await self.emit(event)
 
     async def _finish(self, branch_id: str, steps: int, reason: str) -> TurnResult:
+        # Before the boundary: a steer that missed the last step becomes the
+        # last user row of this turn rather than the first thing after the next
+        # turn's prompt. It cannot be answered now — there is no request left —
+        # but it is in the log, in the transcript, and in the history the next
+        # turn reads (D127). Best effort on the cancellation path, where a
+        # second cancel can take the write with it.
+        if self._inbox is not None:
+            await self._drain_steers(branch_id, self._inbox)
         logged = await self._log(
             branch_id, "harness_event", {"type": "turn_complete", "reason": reason}
         )
