@@ -11081,7 +11081,7 @@ function toolCard(proposal, { deferred = false, animate = true } = {}) {
 //
 // A run is the trace, and a trace is worth keeping and not always worth reading.
 // Twenty calls push the answer off the window, so the run folds to one line that
-// says what is in it — `20 steps · 8 thoughts · 12 calls` — and opens again on a
+// says what is in it — `20 steps · 8 thoughts · 12 tools` — and opens again on a
 // press. The header is that line: the control that folds the run, the summary
 // that says what was folded, and the only part of the chain a reader who does
 // not want to see reasoning ever needs (D51).
@@ -11119,14 +11119,14 @@ const RUN_CHEVRON =
 // detail and the header itself are not steps. The statuses are the row's own
 // outcome classes, so the header cannot disagree with the nodes it summarises.
 function runCounts(run) {
-  const counts = { steps: 0, thoughts: 0, calls: 0, failed: 0, waiting: 0, refused: 0 };
+  const counts = { steps: 0, thoughts: 0, tools: 0, failed: 0, waiting: 0, refused: 0 };
   for (const child of run.children) {
     if (child.classList.contains("think-row")) {
       counts.steps += 1;
       counts.thoughts += 1;
     } else if (child.classList.contains("tool-row")) {
       counts.steps += 1;
-      counts.calls += 1;
+      counts.tools += 1;
       if (child.classList.contains("outcome-failed")) counts.failed += 1;
       else if (child.classList.contains("outcome-waiting")) counts.waiting += 1;
       else if (child.classList.contains("outcome-refused")) counts.refused += 1;
@@ -11171,15 +11171,20 @@ function ensureRunHead(run) {
   head.onclick = () => toggleRun(run);
   run._head = head;
   run.insertBefore(head, run.firstChild);
-  // A press on the rail itself is the gesture the header's grip advertises. The
-  // gutter is the run's own box — the rows start after the 16px the rail lives
-  // in — so a click whose target is the run and whose x is in that strip is a
-  // fold, and no row's own press is affected.
+  // A press anywhere on the rail is the gesture the header's grip advertises:
+  // the spine between the rows, and the node at each step. The rail is the run's
+  // own 16px gutter — the rows start after it — so the strip is measured rather
+  // than the target. The listener is on the capture phase because a node is the
+  // row's own `::before`: a press on it targets the row, and the row's
+  // disclosure would take the press before a bubble-phase listener here ever
+  // ran. Only a run with a header claims the strip — below `RUN_FOLD_MIN` there
+  // is nothing to fold, so its nodes still open their cards.
   run.addEventListener("click", (event) => {
-    if (event.target !== run) return;
+    if (!run.classList.contains("has-head")) return;
     if (event.clientX - run.getBoundingClientRect().left >= 16) return;
+    event.stopPropagation();
     toggleRun(run);
-  });
+  }, true);
   return head;
 }
 
@@ -11202,7 +11207,7 @@ function paintRunHead(run, { tick = false } = {}) {
   }
   const parts = [];
   if (counts.thoughts) parts.push(plural(counts.thoughts, "thought", "thoughts"));
-  if (counts.calls) parts.push(plural(counts.calls, "call", "calls"));
+  if (counts.tools) parts.push(plural(counts.tools, "tool", "tools"));
   head._parts.textContent = parts.join(" · ");
   const flag = counts.failed
     ? `${counts.failed} failed`

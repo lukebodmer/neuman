@@ -303,7 +303,7 @@ is what you read, the run is what happened.
 
 **A run folds to a line that says what it was.** A chain of twenty steps pushes
 the answer off the window, so the run carries a header — `▾ 20 steps · 8
-thoughts · 12 calls` — and a press on it hides the rows and the stage, leaving
+thoughts · 12 tools` — and a press on it hides the rows and the stage, leaving
 the header as the chain. The header is placed absolutely above the rows and the
 run pays for it in `padding-top`, because a count wide enough to say `20 steps`
 must not widen the verb gutter every row's columns come from; it appears at
@@ -317,6 +317,18 @@ below it up by the chain's height — the gesture's point, but a jump. The fold 
 a reading choice rather than an account setting, so it lives with the view:
 reopening the session builds its chains open again, unless the setting below
 asks for them folded.
+
+**The rail is a second fold control.** A press anywhere in the run's 16px
+gutter — the spine between the rows, or the node at a step — folds the chain, so
+a reader who wants the trace out of the way does not have to find the header
+first. A press on a row's own line still opens that row's card and is the only
+thing that does: the node is the row's `::before`, so the two targets overlap,
+and the rail claims its strip in the capture phase before the row's disclosure
+can see the press. Below the fold threshold the gutter is not claimed, because a
+run with no header has nothing to fold and its node is only a row press. The
+cost: nothing on the rail is labelled as a control — the header's grip is the
+only thing that says a chain folds at all — so a reader who takes a node for the
+step's own control gets a fold where they expected a card.
 
 **The setting is the same fold, chosen in advance.** "Collapse the reasoning
 chain" folds every run as it starts and keeps it folded while it streams; the

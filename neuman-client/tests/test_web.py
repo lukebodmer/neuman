@@ -4335,6 +4335,11 @@ def test_a_run_folds_to_one_line_and_opens_again():
     The header is absolutely placed above the rows: a count wide enough to say
     "20 steps" must not widen the verb gutter every row is aligned on. The run
     pays for the line in `padding-top` instead, and only when the line is shown.
+
+    The rail is a second fold control: the spine between the rows and each
+    step's node fold the chain, while a press on a row's own line still opens
+    that row's card. The two can share a surface this small only because the
+    node's press is taken first, in the capture phase.
     """
 
     src = WEB
@@ -4383,13 +4388,26 @@ def test_a_run_folds_to_one_line_and_opens_again():
     # The grip sits on the rail's x and turns with the fold.
     assert ".run-grip" in styles and ".work-run.folded .run-grip svg" in styles
     assert "rotate(-90deg)" in styles, "the chevron does not point at the fold"
-    # The press on the rail itself is the gesture the grip advertises.
-    assert "event.target !== run" in code and "getBoundingClientRect().left" in code, (
-        "the rail gutter no longer folds the chain"
+    # The press on the rail itself is the gesture the grip advertises — the
+    # spine, and the node at each step. A node is the row's own `::before`, so
+    # its press targets the row: the rail listens in the capture phase and stops
+    # the row's disclosure, or a node opens the card it marks.
+    rail = re.search(
+        r'run\.addEventListener\("click", \(event\) => \{(.*?)\n  \}, true\);', code, re.S
+    )
+    assert rail, "the rail gutter no longer folds the chain"
+    assert "getBoundingClientRect().left" in rail.group(1)
+    assert "has-head" in rail.group(1), (
+        "a run below the fold threshold claims its nodes, so their press opens nothing"
+    )
+    assert "stopPropagation" in rail.group(1), (
+        "the row's own disclosure still takes a press on its node"
     )
     # The count and the breakdown are the words; colour is never the only carrier.
     assert '"thought"' in code and '"thoughts"' in code
-    assert '"call"' in code and '"calls"' in code
+    assert '"tool"' in code and '"tools"' in code, (
+        "the header counts calls; the reader's word for the row is tool"
+    )
 
 
 def test_the_gauge_opens_the_reading_instead_of_carrying_a_caption():
