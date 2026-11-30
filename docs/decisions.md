@@ -832,17 +832,33 @@ Final until explicitly reversed here, with a new entry.
   composer's Stop button carries the clock. It used to be a line drawn beside
   the run and removed on the first chunk, so the page moved twice per model
   call; a state in the event path is a seam waiting to happen (N151). The run
-  is also the row's grid: each row takes its three columns
-  from the run (`subgrid`, with the per-row template as the fallback), so verb,
-  subject and outcome line up down the whole run instead of each row sizing its
-  own. Three things follow on the rows themselves, and they are the point of the
-  entry: the audit name leaves the scan line for the opened card's head, the
-  node becomes the status (accent running, amber blocked on a human, red failed,
-  dim refused, receded once done) while the right edge carries the result's size
-  rather than a status word, and a row's verb may be a function of its arguments
-  because a single tool — `browse` — is several acts and, with the name gone, the
-  verb is the only thing left to say which. The mechanism this replaces was a
-  "chain" of consecutive calls; the name went with it.
+  is also the row's grid: each row takes its columns from the run (`subgrid`,
+  with the per-row template as the fallback), so verb and subject line up down
+  the whole run instead of each row sizing its own. Three things follow on the
+  rows themselves, and they are the point of the entry: the audit name leaves
+  the scan line for the opened card's head, the node becomes the status (accent
+  running, amber blocked on a human, red failed, dim refused, receded once done)
+  while the right edge carries the status word and nothing else, and a row's
+  verb may be a function of its arguments because a single tool — `browse` — is
+  several acts and, with the name gone, the verb is the only thing left to say
+  which.
+
+  **The right edge carries the word, not the result's size.** The size (`1.8 kB`)
+  was there as a glance at what came back, and it failed twice. It was the one
+  fact on the scan line nothing acted on — twenty sizes are not how anyone reads
+  a result, and the card is where the result is — and it was a *column*: the
+  tracks are the run's, so the widest cell in any row (`running · auto`,
+  `waiting for you`, a size) set the width for every row, and one call changing
+  state shortened every subject in the run. The size is gone; the word moved
+  into the row's own second cell, beside the subject, so only the row carrying a
+  word gives up any of its line — the grid is two tracks now, not three. The
+  cost: that row truncates its subject earlier than its neighbours — `answered
+  in another window` is a long word on a short line — and the run no longer
+  reads down a column of identical sizes, so what came back has to be opened
+  rather than measured from the rail.
+
+  The mechanism this replaces was a "chain" of consecutive calls; the name went
+  with it.
 
 - **D45 — A fetched page is drawn from an inert parse, never the live
   document.** `web_fetch` returns HTML, and the card draws the page it stands for

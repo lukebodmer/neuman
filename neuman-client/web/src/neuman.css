@@ -327,14 +327,17 @@
      toggles the detail beneath them — and both mark themselves while open, so a
      row and its detail read as one thing.
 
-     The row is a three-column grid — verb, subject, outcome — and the columns
-     belong to the *run*, not the row: every subject starts at one x and every
-     outcome ends at one x, so the list reads down a column instead of across a
-     ragged line (D44). `subgrid` inherits the run's tracks; the plain template
+     The row is a two-column grid — verb, then the row's own line — and the
+     columns belong to the *run*, not the row: every subject starts at one x and
+     every word ends at one x, so the list reads down a column instead of across
+     a ragged line (D44). `subgrid` inherits the run's tracks; the plain template
      before it is the fallback for a browser without subgrid, which loses the
-     alignment and keeps the layout. */
+     alignment and keeps the layout. The subject and the status word share that
+     second cell rather than taking a track each: a track is one width for the
+     whole run, so a long word in one row would reflow every other row, and the
+     word only ever needs room from its own line. */
   .work-run { position: relative; display: grid;
-    grid-template-columns: max-content minmax(0, 1fr) max-content;
+    grid-template-columns: max-content minmax(0, 1fr);
     column-gap: 8px; row-gap: 2px; padding-left: 16px;
     /* The run is a column inside the reading measure — the trace, set in from
        the prose that it belongs to rather than run to the same ragged edge. */
@@ -345,10 +348,11 @@
      and the node is 8px at `left: -16px`, so its middle is 4px in. A 2px bar at
      `left: 4px` centred on 5 and every dot sat a pixel to the left of it. */
   .work-run::before { content: ""; position: absolute; left: 3px; top: 10px;
-    bottom: 10px; width: 2px; background: var(--line); border-radius: 2px; }
+    bottom: 10px; width: 2px; background: var(--line); border-radius: 2px;
+    transition: background 0.16s ease; }
   .work-run > .tool-row, .work-run > .think-row {
     grid-column: 1 / -1; display: grid;
-    grid-template-columns: max-content minmax(0, 1fr) max-content;
+    grid-template-columns: max-content minmax(0, 1fr);
     grid-template-columns: subgrid;
     align-items: baseline; padding: 4px 8px; border-radius: 6px;
     font-size: 12.5px; cursor: pointer; min-width: 0; position: relative; }
@@ -382,6 +386,12 @@
      card keeps `--text`: there it is the content, not a trace. */
   .tool-row .subject { color: var(--work); }
   .tool-row .state { color: var(--dim); font-size: 11.5px; }
+  /* The subject and the state are one cell: the word takes its room from this
+     row's subject, and an empty state is no state. */
+  .tool-row .gist { display: flex; align-items: baseline; min-width: 0; }
+  .tool-row .gist .subject { flex: 1 1 auto; min-width: 0; }
+  .tool-row .gist .state { flex: none; margin-left: auto; padding-left: 8px; }
+  .tool-row .state:empty { display: none; }
   .think-row { color: var(--dim); font-style: italic; }
   /* The label, in the verb gutter: the word is what says a thought rather than
      a call, and it sits in the same column the verbs do. */
@@ -405,6 +415,37 @@
     text-align: left; cursor: pointer; transition: background 0.16s ease;
   }
   .work-run.has-head > .run-head { display: flex; }
+  /* The rail is the fold's second control, and it answers the pointer itself:
+     pointing at the gutter lights the spine and rings every node, and the row's
+     own tint stays with the row's line, where the card press lives. It is an
+     overlay because a node is the row's `::before` — without a box over the
+     gutter the row's `:hover` follows the pointer across a node and promises the
+     card instead of the fold. It carries the press as well as the pointer, and
+     it is hidden from the accessibility tree: the header button is the keyboard
+     control, so nothing here is the only way to fold.
+
+     The cost: the first 16px of a row's line is not the row, so a press there
+     folds the chain rather than opening the step, and nothing on the rail is
+     labelled — the header's grip is the only thing that says a chain folds. */
+  .work-run > .run-rail {
+    position: absolute; left: 0; top: 0; bottom: 0; width: 16px;
+    z-index: 1; display: none; cursor: pointer;
+  }
+  .work-run.has-head > .run-rail { display: block; }
+  /* The header is a control in its own right and keeps the top line, grip and
+     all, above the rail. */
+  .work-run > .run-head { z-index: 2; }
+  .work-run:has(> .run-rail:hover)::before {
+    background: color-mix(in srgb, var(--accent) 28%, var(--line));
+  }
+  .work-run > .run-rail:hover ~ .tool-row::before {
+    box-shadow: 0 0 0 2px var(--bg),
+      0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent);
+  }
+  .work-run > .run-rail:hover ~ .think-row::before {
+    box-shadow: 0 0 0 2px var(--line),
+      0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent);
+  }
   /* The folded line is a surface because it is now the whole chain; open, the
      header is a caption and only answers the pointer. */
   .work-run.folded > .run-head { background: var(--hover); }
@@ -458,6 +499,7 @@
   .work-run.folded > .think-row,
   .work-run.folded > .step-detail { display: none; }
   .work-run.folded::before { display: none; }
+  .work-run.folded > .run-rail { display: none; }
   .work-run.folded > .step-stage { display: none; }
   /* A verdict is not reasoning: the card with the buttons has to stay on
      screen even when the chain is folded (N89). */

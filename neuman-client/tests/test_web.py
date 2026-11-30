@@ -1259,9 +1259,9 @@ def test_a_replayed_tool_card_shows_its_outcome_not_a_placeholder():
     none of those transitions are in the stored history — the display projection
     carries the tool result and its `exit_code` instead. The card used to be
     stamped `from this session`, which said only what the transcript already
-    showed. Now the head says `failed` when it did, and the row carries the
-    result's size and an outcome for its node, so a reopened session reads the
-    same as the live one it replaced (D44).
+    showed. Now the head says `failed` when it did, and the row says the same word
+    and colours its node by the outcome, so a reopened session reads the same as
+    the live one it replaced (D44).
     """
 
     script = (WEB / "neuman.js").read_text()
@@ -1279,8 +1279,8 @@ def test_a_replayed_tool_card_shows_its_outcome_not_a_placeholder():
     assert 'failed ? "failed" : ""' in body, (
         "a replayed card shows an exit code (or nothing) instead of `failed`"
     )
-    assert "humanBytes(message.content)" in body, (
-        "a replayed row does not say how much came back"
+    assert "humanBytes(message.content)" not in body, (
+        "a replayed row still spends its line on the result's size"
     )
     assert 'failed ? "failed" : "done"' in body, (
         "a replayed row does not colour its node by outcome"
@@ -1346,21 +1346,27 @@ def test_a_finished_tool_says_failed_rather_than_an_exit_code():
     most readers cannot interpret at a glance; the failure is already in the result
     body, in red. So a finished success says nothing on the card, a failure says
     `failed`, and a timeout or cancellation keeps its more specific word. The
-    timeline row is where the result lands: its size on success, nothing when
-    there is no body, and its node carries the outcome — the live states
-    (`waiting for you`, `running`) stay in both, because a pending call is exactly
-    what a one-line glance is for (D44).
+    timeline row carries the same word in the same place, and its node the
+    outcome — the live states (`waiting for you`, `running`) stay in both, because
+    a pending call is exactly what a one-line glance is for (D44). The result's
+    size used to sit on the row instead; it is gone, because a number that only
+    moved when another row's word changed was the least useful thing on the line.
     """
 
     script = (WEB / "neuman.js").read_text()
     code = re.sub(r"//.*", "", script)
 
-    # `setToolState` is the one writer, and it takes the row form and the node's
-    # outcome separately.
-    writer = re.search(r"function setToolState\(([^)]*)\)", code)
+    # `setToolState` is the one writer: the card and the row read one string, and
+    # the node's outcome is passed separately.
+    writer = re.search(
+        r'function setToolState\(toolCallId, text, outcome = "running"\)\s*\{(.*?)\n\}',
+        code,
+        re.S,
+    )
     assert writer, "setToolState is gone; this test would pass vacuously"
-    assert "rowText" in writer.group(1), "setToolState cannot write a different row form"
-    assert "outcome" in writer.group(1), "setToolState cannot colour the node"
+    assert 'row.querySelector(".state").textContent = text' in writer.group(1), (
+        "the row and the card no longer say the same word"
+    )
 
     result = re.search(r'case "tool_result":\s*\{(.*?)\n    \}', code, re.S)
     assert result, "the tool_result handler is gone; this test would pass vacuously"
@@ -1370,11 +1376,61 @@ def test_a_finished_tool_says_failed_rather_than_an_exit_code():
     assert '"timed out"' in handler and '"cancelled"' in handler, (
         "a timeout or cancellation lost its more specific word"
     )
-    assert "humanBytes(frame.content)" in handler, (
-        "the timeline row does not say how much came back"
+    assert "humanBytes(frame.content)" not in handler, (
+        "the timeline row still spends its line on the result's size"
     )
-    assert "(frame.tool_call_id, outcome, summary, kind)" in handler, (
-        "the row is not given the result and the outcome together"
+    assert "setToolState(frame.tool_call_id, outcome, kind)" in handler, (
+        "the row is not given the word and the outcome together"
+    )
+
+
+def test_a_row_s_word_cannot_widen_another_row():
+    """A status word takes its room from its own row, not from the whole run.
+
+    The row was a three-column grid and the third column was one width for every
+    row (`subgrid`), so a call saying `running · auto` or `waiting for you`
+    shortened every subject above and below it — and the result's size, the thing
+    that column existed for, did nothing but move when that happened. The subject
+    and the word now share the row's second cell: the only row that gives up any
+    line is the one carrying the word (D44).
+    """
+
+    code = re.sub(r"//.*", "", (WEB / "neuman.js").read_text())
+    styles = re.sub(r"/\*.*?\*/", "", (WEB / "neuman.css").read_text(), flags=re.S)
+
+    run = re.search(r"\.work-run \{([^}]*)\}", styles)
+    assert run, "the run has no grid rule; this test would pass vacuously"
+    assert "grid-template-columns: max-content minmax(0, 1fr);" in run.group(1), (
+        "the run still gives the status word a track of its own"
+    )
+    assert run.group(1).count("max-content") == 1, (
+        "a third track is back; one row's word can reflow the run again"
+    )
+
+    gist = re.search(r"\.tool-row \.gist \{([^}]*)\}", styles)
+    assert gist and "display: flex" in gist.group(1), (
+        "the subject and the word are not one cell"
+    )
+    assert ".tool-row .state:empty { display: none; }" in styles, (
+        "a row with no word still reserves the width"
+    )
+
+    built = re.search(
+        r'const gist = el\("span", "gist"\);(.*?)row\.appendChild\(gist\);', code, re.S
+    )
+    assert built, "the tool row is not built with a gist cell"
+    assert '"subject"' in built.group(1) and '"state"' in built.group(1), (
+        "the gist does not hold the subject and the word"
+    )
+
+    writer = re.search(
+        r'function setToolState\(toolCallId, text, outcome = "running"\)\s*\{(.*?)\n\}',
+        code,
+        re.S,
+    )
+    assert writer, "setToolState is gone; this test would pass vacuously"
+    assert 'row.querySelector(".state").textContent = text' in writer.group(1), (
+        "the row and the card say different things"
     )
 
 
@@ -4339,7 +4395,8 @@ def test_a_run_folds_to_one_line_and_opens_again():
     The rail is a second fold control: the spine between the rows and each
     step's node fold the chain, while a press on a row's own line still opens
     that row's card. The two can share a surface this small only because the
-    node's press is taken first, in the capture phase.
+    rail is an overlay over the gutter — a node is the row's own `::before`, so
+    with nothing over the strip the row would take the press and the tint.
     """
 
     src = WEB
@@ -4388,21 +4445,31 @@ def test_a_run_folds_to_one_line_and_opens_again():
     # The grip sits on the rail's x and turns with the fold.
     assert ".run-grip" in styles and ".work-run.folded .run-grip svg" in styles
     assert "rotate(-90deg)" in styles, "the chevron does not point at the fold"
-    # The press on the rail itself is the gesture the grip advertises — the
-    # spine, and the node at each step. A node is the row's own `::before`, so
-    # its press targets the row: the rail listens in the capture phase and stops
-    # the row's disclosure, or a node opens the card it marks.
-    rail = re.search(
-        r'run\.addEventListener\("click", \(event\) => \{(.*?)\n  \}, true\);', code, re.S
+    # The rail is the fold's second control, and it is an overlay because a node
+    # is the row's own `::before`: with nothing over the gutter the row's `:hover`
+    # follows the pointer across a node, and the row's disclosure takes the press.
+    # The overlay is both the pointer and the press, shown only where there is a
+    # header to fold to, and hidden from the keyboard — the header is the control
+    # there.
+    assert 'const rail = el("span", "run-rail")' in code
+    assert 'rail.setAttribute("aria-hidden", "true")' in code, (
+        "the overlay is a second fold control for a screen reader"
     )
-    assert rail, "the rail gutter no longer folds the chain"
-    assert "getBoundingClientRect().left" in rail.group(1)
-    assert "has-head" in rail.group(1), (
-        "a run below the fold threshold claims its nodes, so their press opens nothing"
+    assert "rail.onclick = () => toggleRun(run)" in code, (
+        "the rail is a hover target with no press"
     )
-    assert "stopPropagation" in rail.group(1), (
-        "the row's own disclosure still takes a press on its node"
+    overlay = re.search(r"\.work-run > \.run-rail \{([^}]*)\}", styles)
+    assert overlay, ".run-rail has no rule; this test would pass vacuously"
+    assert "position: absolute" in overlay.group(1) and "width: 16px" in overlay.group(1)
+    assert "display: none" in overlay.group(1), "the rail is drawn on every short run"
+    assert "cursor: pointer" in overlay.group(1), "the rail does not say it is pressable"
+    assert ".work-run.has-head > .run-rail { display: block; }" in styles
+    assert ".work-run > .run-head { z-index: 2; }" in styles, (
+        "the rail covers the header's grip"
     )
+    assert ".work-run:has(> .run-rail:hover)::before" in styles and (
+        ".work-run > .run-rail:hover ~ .tool-row::before" in styles
+    ), "a pointer over the rail says nothing"
     # The count and the breakdown are the words; colour is never the only carrier.
     assert '"thought"' in code and '"thoughts"' in code
     assert '"tool"' in code and '"tools"' in code, (

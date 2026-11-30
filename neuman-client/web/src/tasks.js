@@ -1228,11 +1228,14 @@ function tasksCallRow(rail, key, call, result) {
     else tasksState.opened.add(id);
     tasksPaint();
   });
-  row.append(
-    el("span", "verb", toolVerb(name, args)),
+  // The subject and the state are one cell, as in the transcript: the state is a
+  // word at the end of the row's own line, never a column that sizes the run.
+  const gist = el("span", "gist");
+  gist.append(
     el("span", "subject", toolSubject(name, args)),
-    el("span", "state", !result ? "" : failed ? "failed" : result.content ? humanBytes(result.content) : "")
+    el("span", "state", failed ? "failed" : "")
   );
+  row.append(el("span", "verb", toolVerb(name, args)), gist);
   rail.append(row);
   if (tasksState.opened.has(id)) {
     row.classList.add("focused");

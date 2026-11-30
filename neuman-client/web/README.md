@@ -294,9 +294,9 @@ rail: the acts stay in the order they happened, and the hollow node is what
 tells a thought from a call (D44). The rail is centred on the nodes rather than
 near them: a node is 8px at the run's left edge, so it centres on 4px, and the
 2px bar starts at 3px — the spine meets every dot through its middle. The run is
-also the row's grid: every row takes its three columns from the run, so verbs
-sit in one gutter, subjects start at one x and outcomes end at one x, and the
-list reads down a column instead of across a ragged line. It is set in from the
+also the row's grid: every row takes its columns from the run, so verbs sit in
+one gutter and every subject starts at one x, and the list reads down a column
+instead of across a ragged line. It is set in from the
 prose on both sides, and its subjects use `--work` — a neutral set a step back
 from the prose's `--text` — so the two registers do not scan alike: the answer
 is what you read, the run is what happened.
@@ -318,17 +318,21 @@ a reading choice rather than an account setting, so it lives with the view:
 reopening the session builds its chains open again, unless the setting below
 asks for them folded.
 
-**The rail is a second fold control.** A press anywhere in the run's 16px
-gutter — the spine between the rows, or the node at a step — folds the chain, so
-a reader who wants the trace out of the way does not have to find the header
-first. A press on a row's own line still opens that row's card and is the only
-thing that does: the node is the row's `::before`, so the two targets overlap,
-and the rail claims its strip in the capture phase before the row's disclosure
-can see the press. Below the fold threshold the gutter is not claimed, because a
-run with no header has nothing to fold and its node is only a row press. The
-cost: nothing on the rail is labelled as a control — the header's grip is the
-only thing that says a chain folds at all — so a reader who takes a node for the
-step's own control gets a fold where they expected a card.
+**The rail is a second fold control, and it answers the pointer.** A press
+anywhere in the run's 16px gutter — the spine between the rows, or the node at a
+step — folds the chain, so a reader who wants the trace out of the way does not
+have to find the header first. A press on a row's own line still opens that
+row's card and is the only thing that does. The rail is an overlay over the
+strip that does this, and it is the overlay that gives the rail a hover of its
+own: a node is the row's `::before`, so without an element there the row's
+`:hover` follows the pointer across a node and promises the card. Pointing at
+the rail brightens the spine and rings each node; pointing at a row's line
+still tints the row, so the tint means one thing again. Below the fold
+threshold the gutter is not claimed, because a run with no header has nothing
+to fold and its node is only a row press. The cost: nothing on the rail is
+labelled as a control — the header's grip is the only thing that says a chain
+folds at all — and a reader who takes a node for the step's own control gets a
+fold where they expected a card.
 
 **The setting is the same fold, chosen in advance.** "Collapse the reasoning
 chain" folds every run as it starts and keeps it folded while it streams; the
@@ -346,7 +350,7 @@ one press away, and a reader who never presses it is trusting the reply.
 A tool call is two elements from one source: a **row** in the timeline and the
 **detail** the row opens. The row is the one line a reader scans — the verb a
 person calls the act (`Read`, `Search`, `Trash`), the subject (the file, the
-query, the command) and the outcome. The audit name (`fs_read`) is **not on the
+query, the command) and, when the call has one, a status word. The audit name (`fs_read`) is **not on the
 row**: with the verb and the subject already saying what the act is and what it
 is about, the name was a third label for the same fact and it pushed every
 subject to a different x. It stays on the element (`data-tool`) and in the
@@ -355,8 +359,16 @@ manifest use belongs. A `browse` call, whose verb is a function of its
 action, reads `Search`, `Open`, `Read`, `Screenshot` or `Eval`: with the name
 gone, the verb is the only thing that can say which act it was.
 
-The row's right edge carries the **result**, not the status: the size of what
-came back, or nothing while the call is still running. **The node on the rail is
+**The row's right edge carries the status word, and only the word** —
+`waiting for you`, `failed`, `timed out`, `cancelled`, `refused`,
+`running · auto` — and nothing at all for a call that succeeded. The result's
+size (`1.8 kB`) used to sit there. It was the one fact on the scan line nothing
+acted on, and because the row's columns come from the run, the widest thing in
+that column — a size, or a call saying `running · auto` — set the width for the
+whole run and shortened every subject in it. The size is gone. The word is no
+longer a column either: it sits at the end of its own row's line, in the same
+cell as the subject, so it can only shorten the row that carries it, and a row
+with no word gives the whole line to its subject. **The node on the rail is
 the status** — accent while running, amber while a human is being asked, red on
 failure, dim when refused, and a receded blue once it is done — and every one of
 those is repeated as a word on the card, so the colour is never the only

@@ -548,16 +548,17 @@ const TOOL_OUTCOMES = ["running", "done", "waiting", "failed", "refused"];
 let toolRows = new Map();
 
 // One state string, written to the detail's head and the timeline row. The two
-// present the same fact differently — the row is a one-line glance and the card
-// is the detail — and this is the only writer either place reads, so they cannot
-// drift. `rowText` defaults to the full state because most states read the same
-// in both; the terminal outcome is the exception, passed the result's size
-// instead, so the timeline's right edge says what came back rather than repeating
-// a status the node already colours (D44). `outcome` drives that node, and is the
-// one place the row's colour is set. The write stays inside the frame handler's
-// `grow()` like every other post-mount mutation, so a state change that ever
-// alters the outline follows the tail (D62).
-function setToolState(toolCallId, text, rowText = text, outcome = "running") {
+// present the same fact — the row is a one-line glance and the card is the
+// detail — and this is the only writer either place reads, so they cannot drift.
+// The row's right edge carries the word and nothing else: the result's size used
+// to live there, and because that column was one width for the whole run, a
+// single call's size or status reflowed every row above and below it — the size
+// was also the one fact on the scan line nothing acted on (D44). `outcome`
+// drives the node's colour, and is the one place the row's colour is set. The
+// write stays inside the frame handler's `grow()` like every other post-mount
+// mutation, so a state change that ever alters the outline follows the tail
+// (D62).
+function setToolState(toolCallId, text, outcome = "running") {
   const card = toolCards.get(toolCallId);
   if (card) card.querySelector(".state").textContent = text;
   // A refused shell will never produce the output its caret is waiting for, so
@@ -569,7 +570,7 @@ function setToolState(toolCallId, text, rowText = text, outcome = "running") {
   }
   const row = toolRows.get(toolCallId);
   if (!row) return;
-  row.querySelector(".state").textContent = rowText;
+  row.querySelector(".state").textContent = text;
   for (const kind of TOOL_OUTCOMES) {
     row.classList.toggle(`outcome-${kind}`, kind === outcome);
   }
@@ -581,10 +582,10 @@ function setToolState(toolCallId, text, rowText = text, outcome = "running") {
     if (outcome !== "waiting") run.classList.remove("needs-verdict");
     paintRunHead(run);
   }
-  // A failure's row text is empty — the red node is the glance and the card has
-  // the word — so the tooltip falls back to the card's state to keep `failed`
-  // reachable without a mouse.
-  row.title = [row._label, rowText || text].filter(Boolean).join(" · ");
+  // Both present the same fact now that the size is gone, so a failure's row
+  // text and its tooltip come from the one string. A state the row does not
+  // carry is the empty string, and the span hides itself.
+  row.title = [row._label, text].filter(Boolean).join(" · ");
 }
 
 // -- plumbing ---------------------------------------------------------------
@@ -8597,16 +8598,14 @@ function replay(messages) {
         // The outcome, where a live card says `failed`. `wall_ms` is not in the
         // display projection, and the exit code is not shown either: the result
         // body carries the failure in red, and `exit 0`/`exit 2` is a number most
-        // readers cannot read. The row's right edge instead says what came back —
-        // the result's size — and its node says how it ended, so a reopened
-        // session reads the same as the live one it replaced. A call whose result
-        // never arrived keeps that initial `proposed`.
+        // readers cannot read. The row says the word, so a reopened session reads
+        // the same as the live one it replaced; a call whose result never arrived
+        // has no word to show.
         const hasExit = message.exit_code !== undefined && message.exit_code !== null;
         const failed = hasExit && message.exit_code !== 0;
         setToolState(
           message.tool_call_id,
           failed ? "failed" : "",
-          failed || !message.content ? "" : humanBytes(message.content),
           failed ? "failed" : "done",
         );
       } else {
@@ -9393,7 +9392,6 @@ function handle(frame) {
         setToolState(
           frame.tool_call_id,
           frame.accepted ? `running · ${who}` : `refused · ${who}`,
-          undefined,
           frame.accepted ? "running" : "refused",
         );
       });
@@ -9408,18 +9406,17 @@ function handle(frame) {
       });
       // What the card's head says about the outcome. Not the exit code: `exit 2`
       // is a number most readers cannot interpret at a glance, and the failure is
-      // already in the result body, in red. A finished success says nothing on the
-      // card — the result is the state — while the row spends its right edge on
-      // what came back, because the node already carries *how* it ended (D44).
+      // already in the result body, in red. A finished success says nothing — the
+      // result is the state — and a failure's word is carried by the card and the
+      // row alike (D44).
       let outcome = "";
       let kind = "done";
       if (frame.timed_out) { outcome = "timed out"; kind = "failed"; }
       else if (frame.cancelled) { outcome = "cancelled"; kind = "refused"; }
       else if (frame.exit_code) { outcome = "failed"; kind = "failed"; }
-      const summary = outcome || !frame.content ? "" : humanBytes(frame.content);
       const body = card.querySelector(".tool-body");
       grow(() => {
-        setToolState(frame.tool_call_id, outcome, summary, kind);
+        setToolState(frame.tool_call_id, outcome, kind);
         // The card's height is fixed (D62), so the transcript has nothing to
         // follow here: the result arrives under the arguments, inside the
         // card's own scrollport, and follows that tail unless the reader has
@@ -11056,8 +11053,12 @@ function toolCard(proposal, { deferred = false, animate = true } = {}) {
   row.title = title;
   row.classList.add("outcome-running");
   row.appendChild(el("span", "verb", verb));
-  if (subject) row.appendChild(el("span", "subject", subject));
-  row.appendChild(el("span", "state", "proposed"));
+  // The subject and the state are one cell, so a status word takes its width
+  // from this row's own subject and no other row's (D44).
+  const gist = el("span", "gist");
+  gist.appendChild(el("span", "subject", subject));
+  gist.appendChild(el("span", "state", ""));
+  row.appendChild(gist);
   row._detail = card;
   row.onclick = () => pressRow(row);
   row.onkeydown = (event) => {
@@ -11171,20 +11172,20 @@ function ensureRunHead(run) {
   head.onclick = () => toggleRun(run);
   run._head = head;
   run.insertBefore(head, run.firstChild);
-  // A press anywhere on the rail is the gesture the header's grip advertises:
-  // the spine between the rows, and the node at each step. The rail is the run's
-  // own 16px gutter — the rows start after it — so the strip is measured rather
-  // than the target. The listener is on the capture phase because a node is the
-  // row's own `::before`: a press on it targets the row, and the row's
-  // disclosure would take the press before a bubble-phase listener here ever
-  // ran. Only a run with a header claims the strip — below `RUN_FOLD_MIN` there
-  // is nothing to fold, so its nodes still open their cards.
-  run.addEventListener("click", (event) => {
-    if (!run.classList.contains("has-head")) return;
-    if (event.clientX - run.getBoundingClientRect().left >= 16) return;
-    event.stopPropagation();
-    toggleRun(run);
-  }, true);
+  // The rail is the fold's second control, and this overlay is both its pointer
+  // and its press. It has to be an element of its own because a node is the
+  // row's `::before`: with nothing over the 16px gutter the row's `:hover`
+  // follows the pointer across a node and promises the card, and a press there
+  // opens the step instead of folding the chain. It is hidden from the
+  // accessibility tree and focus — the header is the keyboard control, so the
+  // rail is never the only way to fold. It is shown only where there is a header
+  // to fold to, so below `RUN_FOLD_MIN` the strip is not claimed and a node is
+  // still just a row press. The cost: the first 16px of a row's line is not the
+  // row, and a press there folds the chain rather than opening the step.
+  const rail = el("span", "run-rail");
+  rail.setAttribute("aria-hidden", "true");
+  rail.onclick = () => toggleRun(run);
+  run.insertBefore(rail, head.nextSibling);
   return head;
 }
 
@@ -11303,7 +11304,6 @@ async function decide(toolCallId, approved) {
       setToolState(
         toolCallId,
         approved ? "approved" : "denied",
-        undefined,
         approved ? "running" : "refused",
       );
     });
@@ -11343,7 +11343,7 @@ function stagePending(call) {
   }
   const ask = card.querySelector(".ask");
   if (ask) ask.classList.remove("hidden");
-  setToolState(call.tool_call_id, "waiting for you", undefined, "waiting");
+  setToolState(call.tool_call_id, "waiting for you", "waiting");
   renderView.remotePending.add(call.tool_call_id);
 }
 
@@ -11379,7 +11379,7 @@ function settlePending(view) {
         // result arrives when the session is reopened. The state also takes the
         // folded run's verdict override out, so a folded chain goes back to its
         // one line.
-        setToolState(callId, "answered in another window", undefined, "running");
+        setToolState(callId, "answered in another window", "running");
       });
     }
     view.remotePending.clear();
