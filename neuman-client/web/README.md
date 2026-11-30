@@ -1055,19 +1055,19 @@ deletes the icon and leaves a bare word. The arrow is right for both acts anyway
 **A steer is queued where you can see it.** The gap between pressing Enter and
 the core logging the message is a whole step — seconds normally, minutes while a
 tool runs or an approval waits. The message therefore appears immediately in
-`#queued`, above the composer and outside `#log`: dim ink, a dashed edge, and a
-line naming the boundary ("applied after this step"). It is not a transcript
-row, because the transcript is what the core has; a row in it the core had not
-written would be the one place the window's guess and the record looked alike
-(D127). When the echo arrives the strip row disappears and the real bubble is
-drawn at the transcript's foot — the move from queued to applied is the strip
-losing a row and the conversation gaining one, not a restyle.
+`#queued`, above the composer and outside `#log`: dim ink and a dashed edge. It
+is not a transcript row, because the transcript is what the core has; a row in
+it the core had not written would be the one place the window's guess and the
+record looked alike (D127). When the echo arrives the strip row disappears and
+the real bubble is drawn at the transcript's foot — the move from queued to
+applied is the strip losing a row and the conversation gaining one, not a
+restyle.
 
 The strip survives a turn that ends without an echo: a steer accepted in the
 last few awaits before `done` waits in the branch's inbox and joins the next
-turn, and the row says "waiting to be applied" until it does. The cost: there is
-no way to take a queued steer back yet. The core has no per-message identity in
-the inbox to address, which is the next change, not this one.
+turn, and the row stays until it does. The cost: there is no way to take a
+queued steer back yet. The core has no per-message identity in the inbox to
+address, which is the next change, not this one.
 
 Send dims (`.ready`) until there is something to send. The word used to carry
 that by changing; a lone arrow at full contrast over an empty box invites a

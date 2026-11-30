@@ -4021,14 +4021,14 @@ Final until explicitly reversed here, with a new entry.
   transcript.** It is a strip above the composer (`#queued`), not a row in
   `#log`: the transcript is what the core holds, and a row in it the core had not
   written would be the one place the window's guess and the record looked alike.
-  The row is dim with a dashed edge and a line saying when it will be applied,
-  because colour alone is not a cue and because "when" is the one thing a
-  waiting message cannot otherwise say. `steer` and `user_message` gain an optional
-  `client_id`: the window mints it, the core echoes it on the row's frame, and
-  the window removes exactly that row. It is never logged and never reaches the
-  model; content is the fallback for a core that does not echo one. Codex keeps
-  the same pair — an echoed submission id with a content key for servers that
-  do not echo it — which is where the shape comes from.
+  The row is dim with a dashed edge: a shape cue as well as a colour one, which
+  is what keeps it legible to a reader who cannot see the hue; the strip's
+  accessible name says what the rows are. `steer` and `user_message` gain an
+  optional `client_id`: the window mints it, the core echoes it on the row's
+  frame, and the window removes exactly that row. It is never logged and never
+  reaches the model; content is the fallback for a core that does not echo one.
+  Codex keeps the same pair — an echoed submission id with a content key for
+  servers that do not echo it — which is where the shape comes from.
 
   **A steer that misses its turn is never dropped.** Every implementation that
   has matured past a prototype queues or demotes it: pi keeps it in `pi.inbox`
@@ -4041,10 +4041,10 @@ Final until explicitly reversed here, with a new entry.
   **The costs.** A steer at the step cap is logged but not answered until the
   next message; the transcript shows it and `done` says `max_iterations`, so the
   reader is told rather than left to infer. The strip is the window's own
-  bookkeeping: a socket that dies between the send and the echo leaves a row
-  saying "waiting" until the next turn drains it, and a reload loses the row (the
-  message survives if the core accepted it). The schema gains one optional field
-  on two frames. And a person cannot take a queued steer back yet — pi has
+  bookkeeping: a socket that dies between the send and the echo leaves the row in
+  place until the next turn drains it, and a reload loses the row (the message
+  survives if the core accepted it). The schema gains one optional field on two
+  frames. And a person cannot take a queued steer back yet — pi has
   Alt+Up, Codex edits the last queued message, opencode has a queue panel —
   because the inbox has no per-message identity to address. That is the next
   change, not this one.

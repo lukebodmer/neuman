@@ -1791,11 +1791,6 @@
     align-items: flex-end;
     gap: 4px;
   }
-  #queued .queued-head {
-    align-self: flex-end;
-    color: var(--dim);
-    font-size: 11px;
-  }
   /* The bubble the message will become, without the fill: dim ink and a dashed
      edge say "not in the conversation yet" in a way opacity alone cannot — a
      dimmed bubble still reads as a sent one, and the outline is the cue a

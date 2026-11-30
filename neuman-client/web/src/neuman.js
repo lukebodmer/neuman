@@ -1885,7 +1885,6 @@ function markTurnFailed(view) {
   view.detail = "";
   if (view === currentView) setBusy(false);
   setViewPhase(view, "open", "");
-  if (view === currentView) paintQueued(view);
   if (view !== currentView) dropView(view);
   paintGripBadge();
 }
@@ -8957,10 +8956,6 @@ function connect(view) {
       view.turnOpen = false;
     }
     if (view === currentView) {
-      // A closed socket is not a claim about the turn (D119), so a queued row
-      // does not get a boundary it cannot promise; it says only that it is
-      // still waiting (D127).
-      paintQueued(view);
       setBusy(view.busy);
       if (event.code === 4408) {
         // The feed dropped this reader for falling behind rather than stall the
@@ -9102,7 +9097,6 @@ async function applyResume(view, frame) {
     setViewPhase(view, "open", "");
   }
   if (view === currentView) setBusy(view.busy);
-  paintQueued(view);
   if (frame.state === "approval") loadPending(view);
 
   for (const queued of frame.frames || []) drawFrame(view, queued);
@@ -9457,10 +9451,6 @@ function handle(frame) {
       // `turn_complete` seq is the boundary an edit uses; the projection places
       // the fork node before the next opening prompt.
       view.turnOpen = false;
-      // A steer the core did not fold before `turn_complete` is still in the
-      // branch's inbox; it will join the next turn. The cue says so rather than
-      // leaving a row that looks stuck (D127).
-      paintQueued(view);
       // A turn ended, so the next token starts a new bubble, and the work run
       // ends too — the next turn's first call must not join this one's run.
       agentTurn = null;
@@ -11588,8 +11578,8 @@ function takeQueued(view, frame) {
 
 // Rebuild the strip from the view's queue. Rebuilt rather than patched: there
 // are at most a handful of rows and a rebuild cannot leave a stale cue behind.
-// The heading says when the core will apply it, because that is the one thing a
-// waiting message cannot otherwise say.
+// The row carries the cue itself — dim ink and a dashed edge — so there is no
+// heading to keep in step with the turn (D127).
 function paintQueued(view) {
   const strip = $("queued");
   if (!strip) return;
@@ -11600,15 +11590,6 @@ function paintQueued(view) {
   strip.replaceChildren();
   strip.classList.toggle("hidden", entries.length === 0);
   if (!entries.length) return;
-  strip.appendChild(
-    el(
-      "div",
-      "queued-head",
-      view.running
-        ? "Steering — applied after this step"
-        : "Steering — waiting to be applied",
-    ),
-  );
   for (const entry of entries) {
     strip.appendChild(el("div", "queued-row", entry.content));
   }
