@@ -82,6 +82,14 @@
           </button>
 
           <p class="admin-nav-group">Activity</p>
+          <!-- The one activity a person asks for rather than the server
+               records: a report from a window. Its badge is the same count the
+               overview's Needs attention card names. -->
+          <button type="button" data-tab="reports" aria-current="false" title="Reports">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4z" /><path d="M4 13h4l2 3h4l2-3h4" /></svg>
+            <span class="admin-nav-label">Reports</span>
+            <span class="admin-nav-badge hidden" data-badge="reports"></span>
+          </button>
           <button type="button" data-tab="sessions" aria-current="false" title="Sessions">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5a2.5 2.5 0 0 1-2.5 2.5H8l-4 3.5V6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5z" /></svg>
             <span class="admin-nav-label">Sessions</span>
@@ -533,6 +541,35 @@
                 </div>
                 <p id="compose-note" class="dim admin-hint"></p>
                 <div id="composed-sections"></div>
+              </div>
+            </div>
+          </section>
+
+          <section id="tab-reports" class="admin-section hidden">
+            <header class="admin-page-head">
+              <div class="admin-page-head-text">
+                <h1>Reports</h1>
+                <p>What people sent from their window, and what only an
+                  administrator can answer.</p>
+              </div>
+            </header>
+            <div class="admin-page-body">
+              <div class="admin-card">
+                <div class="admin-row">
+                  <select id="report-status">
+                    <option value="open">open</option>
+                    <option value="new">new</option>
+                    <option value="closed">closed</option>
+                    <option value="all">all</option>
+                  </select>
+                  <input id="report-account" placeholder="account (optional)" />
+                  <button id="load-reports" type="button">Load</button>
+                </div>
+                <p class="dim admin-stamp">Opening a report marks it read. The
+                  session log and the account's permissions are one press away
+                  in the detail; nothing here is sent anywhere unless you copy
+                  it.</p>
+                <div id="reports"></div>
               </div>
             </div>
           </section>

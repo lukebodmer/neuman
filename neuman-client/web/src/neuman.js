@@ -77,6 +77,30 @@ let toolCards = new Map();
 // branch's scratch keeps the digest, because this one did not produce it.
 let scratchOrigins = new Map();
 
+// -- report a problem ---------------------------------------------------------
+//
+// What the window saw, kept in a bounded ring so the dialog can describe the
+// bug rather than the last second of it. The rings hold *structure* — frame
+// type, seq, tool name, exit status, error code — and never a message, a tool
+// argument or a result: the conversation is the branch's record, which the
+// administrator can open, not something this copies into a support row (N99
+// is why the errors persist across a reload).
+const REPORT_MAX_FRAMES = 40;
+const REPORT_MAX_ERRORS = 10;
+const REPORT_ERROR_KEY = "neuman.report.errors";
+let reportFrames = [];
+let reportErrors = [];
+const reportStreamed = { token: 0, reasoning: 0 };
+let reportShot = null;
+let reportSnapshot = null;
+try {
+  const stored = JSON.parse(sessionStorage.getItem(REPORT_ERROR_KEY) || "[]");
+  if (Array.isArray(stored)) reportErrors = stored.slice(-REPORT_MAX_ERRORS);
+} catch {
+  // A tab that refuses sessionStorage still gets the in-memory ring.
+  reportErrors = [];
+}
+
 const $ = (id) => document.getElementById(id);
 // The transcript being rendered into. `#log` for the branch on screen;
 // a view's detached holder while a background branch's frames arrive. The
@@ -2264,6 +2288,14 @@ function showLogin(message) {
   views.clear();
   currentView = null;
   activeBranchId = null;
+  // The report rings are the last account's conversation state. The persisted
+  // errors stay (N99: a reload is what a person does to a frozen window, and
+  // the report must survive it); the frames and the captured picture do not.
+  reportFrames = [];
+  reportStreamed.token = 0;
+  reportStreamed.reasoning = 0;
+  reportShot = null;
+  reportSnapshot = null;
   $("log").replaceChildren();
   $("log").dataset.session = "";
   resetRender();
@@ -2305,6 +2337,9 @@ function showLogin(message) {
   // policy of the account that just signed out, and leaving it open would display
   // one account's reach over another's login form.
   $("settings").classList.add("hidden");
+  // The report dialog carries the last account's window state in its preview,
+  // so it goes with Settings. Its persisted errors stay for the next page.
+  $("report").classList.add("hidden");
   // The scrim with it. It is a full-window overlay, so leaving it up would dim
   // the login form and swallow the first click on it.
   $("scrim").classList.add("hidden");
@@ -2693,6 +2728,19 @@ const SHORTCUTS = [
     isOpen: () => !document.body.classList.contains("rail-collapsed"),
   },
   {
+    id: "report",
+    label: "Report a problem",
+    group: "window",
+    defaultChord: "Alt+Shift+B",
+    openers: ["report-open"],
+    open: toggleReportDialog,
+    isOpen: reportIsOpen,
+    // The opener lives in Settings, which is closed most of the time; the
+    // action itself is available from anywhere. Without this the shortcut
+    // would only exist while the dialog that contains its button was open.
+    visible: () => true,
+  },
+  {
     id: "settings",
     label: "Settings",
     group: "window",
@@ -2852,6 +2900,7 @@ function paintStaticHints() {
   setHint($("context-chip"), "Context", "context");
   setHint($("tools-chip"), "Tools", "tools");
   setHint($("sessions-grip"), "Sessions", "sessions");
+  setHint($("report-open"), "Report a problem", "report");
   setHint($("account-toggle"), "Account and settings", "settings");
 }
 
@@ -3387,6 +3436,346 @@ function closeSettings() {
 
 function settingsOpen() {
   return !$("settings").classList.contains("hidden");
+}
+
+// -- report a problem ---------------------------------------------------------
+//
+// One dialog, one POST, one record for the appliance's administrators. The
+// report is deliberately not a GitHub issue and not a tool call: the person is
+// asking the people who run this appliance for help, and whether it becomes a
+// public issue is their decision after they have read it. The window cannot
+// reach GitHub itself — `connect-src 'self'` — and no token exists on either
+// side, which is the point.
+function reportIsOpen() {
+  return !$("report").classList.contains("hidden");
+}
+
+function reportMessage(text, bad = false) {
+  const node = $("report-msg");
+  node.textContent = text || "";
+  node.classList.toggle("bad", Boolean(bad));
+}
+
+// The window's own account of itself. Every field is named; nothing is spread
+// from a server object, because a spread is how a `first_message` or a
+// `working_dir` would arrive in a report without anyone deciding it should.
+function reportSnapshotNow() {
+  const view = currentView;
+  const link = lastLink || {};
+  const policy = policyState && policyState.policy ? policyState.policy : {};
+  return {
+    format: 1,
+    at: new Date().toISOString(),
+    client: {
+      release: link.client_release || null,
+      rpc: link.client_rpc || null,
+      appliance: link.appliance_release || null,
+      appliance_rpc: link.appliance_rpc || null,
+      link: link.state || null,
+      machine: localMachine || null,
+    },
+    window: {
+      ua: String(navigator.userAgent || "").slice(0, 300),
+      platform: String(navigator.platform || ""),
+      viewport: [window.innerWidth, window.innerHeight],
+      dpr: window.devicePixelRatio || 1,
+      theme: interfacePrefs.palette || null,
+      lang: navigator.language || null,
+    },
+    session: view
+      ? {
+          id: view.sessionId,
+          branch: view.id,
+          branch_machine: view.machine || null,
+          branches:
+            view.session && Number.isInteger(view.session.branch_count)
+              ? view.session.branch_count
+              : null,
+          forked_from: view.branch && view.branch.forked_from ? view.branch.forked_from : null,
+          model: view.model || null,
+          reasoning: view.reasoning || null,
+          approval: view.approval || null,
+          tool_selection: Array.isArray(view.toolSelection) ? view.toolSelection : null,
+          tools: Array.isArray(policy.tools) ? policy.tools : [],
+          seq: Number.isInteger(view.projectionSeq) ? view.projectionSeq : null,
+          turn: view.turnOpen ? "running" : "idle",
+        }
+      : null,
+    streamed: { ...reportStreamed },
+    frames: reportFrames.slice(-REPORT_MAX_FRAMES),
+    errors: reportErrors.slice(-REPORT_MAX_ERRORS),
+    screenshot: reportShot
+      ? {
+          width: reportShot.width,
+          height: reportShot.height,
+          surface: reportShot.surface,
+        }
+      : null,
+  };
+}
+
+// One inbound frame, as structure. Token and reasoning frames are counted and
+// dropped: a ring of forty would otherwise be forty pieces of one reply, and
+// the text itself belongs to the branch, not to this record.
+function reportRecordFrame(view, frame) {
+  if (view !== currentView || !frame || typeof frame.type !== "string") return;
+  const type = frame.type;
+  if (type === "token" || type === "reasoning") {
+    reportStreamed[type] += 1;
+    return;
+  }
+  const entry = { at: new Date().toISOString(), type };
+  if (Number.isInteger(frame.seq)) entry.seq = frame.seq;
+  if (typeof frame.name === "string") entry.tool = frame.name;
+  if (typeof frame.tool === "string") entry.tool = frame.tool;
+  if (typeof frame.code === "string") entry.code = frame.code;
+  if (typeof frame.reason === "string") entry.reason = frame.reason;
+  if (typeof frame.state === "string") entry.state = frame.state;
+  if (type === "tool_result") {
+    entry.exit = Number.isInteger(frame.exit_code) ? frame.exit_code : null;
+    entry.ok = frame.exit_code === 0 && !frame.cancelled && !frame.timed_out;
+  }
+  if (type === "tool_decision") entry.accepted = Boolean(frame.accepted);
+  if (type === "error") entry.message = String(frame.message || "").slice(0, 300);
+  if (type === "resume") entry.from_seq = frame.from_seq;
+  reportFrames.push(entry);
+  if (reportFrames.length > REPORT_MAX_FRAMES) reportFrames.shift();
+}
+
+function reportRecordOutbound(frame) {
+  if (!frame || typeof frame.type !== "string") return;
+  const entry = { at: new Date().toISOString(), type: frame.type, dir: "out" };
+  if (typeof frame.tool_call_id === "string") entry.call = frame.tool_call_id.slice(0, 12);
+  reportFrames.push(entry);
+  if (reportFrames.length > REPORT_MAX_FRAMES) reportFrames.shift();
+}
+
+// A failure is what the report exists for (N99). The message is capped and the
+// stack is the top of it; a report may carry a path, and the dialog shows the
+// whole snapshot before it is sent.
+function reportRecordError(where, error, frame = null) {
+  const message = error && error.message ? String(error.message) : String(error || "");
+  const stack = error && error.stack
+    ? String(error.stack).split("\n").slice(0, 5).join("\n")
+    : "";
+  reportErrors.push({
+    at: new Date().toISOString(),
+    where,
+    frame: frame || null,
+    message: message.slice(0, 500),
+    stack: stack.slice(0, 1500),
+  });
+  reportErrors = reportErrors.slice(-REPORT_MAX_ERRORS);
+  try {
+    sessionStorage.setItem(REPORT_ERROR_KEY, JSON.stringify(reportErrors));
+  } catch {
+    // The ring still holds them for this page; a tab with no sessionStorage
+    // loses them on reload, which is the browser's limit rather than a choice.
+  }
+}
+
+function reportMarkdown() {
+  const description = $("report-what").value.trim() || "(no description)";
+  const snapshot = reportSnapshot || {};
+  return (
+    `### What happened\n\n${description}\n\n` +
+    `### Window snapshot\n\n\`\`\`json\n${JSON.stringify(snapshot, null, 2)}\n\`\`\`\n\n` +
+    (reportShot ? "A screenshot is attached.\n" : "No screenshot.\n")
+  );
+}
+
+function paintReportPreview() {
+  $("report-preview").textContent = reportMarkdown();
+}
+
+function paintReportShot() {
+  const image = $("report-shot-img");
+  const note = $("report-shot-note");
+  // The snapshot is taken when the dialog opens; the picture can arrive after
+  // that, so the JSON's `screenshot` object follows the picture rather than
+  // describing a state that was true for one second.
+  if (reportSnapshot) {
+    reportSnapshot.screenshot = reportShot
+      ? {
+          width: reportShot.width,
+          height: reportShot.height,
+          surface: reportShot.surface,
+        }
+      : null;
+  }
+  if (!reportShot) {
+    image.classList.add("hidden");
+    image.removeAttribute("src");
+    $("report-shot-clear").classList.add("hidden");
+    $("report-shot-take").textContent = "Take screenshot";
+    note.textContent = "No screenshot.";
+    return;
+  }
+  image.src = reportShot.dataUrl;
+  image.classList.remove("hidden");
+  $("report-shot-clear").classList.remove("hidden");
+  $("report-shot-take").textContent = "Retake";
+  const where = reportShot.surface && reportShot.surface !== "browser"
+    ? " · captured from a window, not this tab"
+    : " · this tab";
+  note.textContent = `${reportShot.width} × ${reportShot.height}${where}`;
+}
+
+// The browser's own consent surface for a screenshot. The dialog and the scrim
+// are hidden first: the capture is the window as it looked before the report
+// form covered it, and a screenshot of the dialog is not what anyone means.
+async function takeReportShot() {
+  const media = navigator.mediaDevices;
+  if (!media || typeof media.getDisplayMedia !== "function") {
+    reportMessage("This browser cannot capture the window; attach one yourself.", true);
+    return;
+  }
+  const dialog = $("report");
+  const scrim = $("scrim");
+  dialog.classList.add("hidden");
+  scrim.classList.add("hidden");
+
+  let stream = null;
+  try {
+    stream = await media.getDisplayMedia({
+      video: { displaySurface: "browser" },
+      preferCurrentTab: true,
+      audio: false,
+    });
+  } catch {
+    dialog.classList.remove("hidden");
+    scrim.classList.remove("hidden");
+    reportMessage("No screenshot taken.");
+    return;
+  }
+
+  try {
+    const track = stream.getVideoTracks()[0];
+    const settings = track && typeof track.getSettings === "function"
+      ? track.getSettings()
+      : {};
+    const video = document.createElement("video");
+    video.muted = true;
+    video.playsInline = true;
+    video.srcObject = stream;
+    await video.play().catch(() => {});
+    if (!video.videoWidth) {
+      await new Promise((resolve) => {
+        video.addEventListener("loadedmetadata", resolve, { once: true });
+        setTimeout(resolve, 1000);
+      });
+    }
+    await new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve)),
+    );
+    const width = video.videoWidth || window.innerWidth;
+    const height = video.videoHeight || window.innerHeight;
+    const scale = Math.min(1, 1600 / Math.max(1, width));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("no canvas context");
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    reportShot = {
+      dataUrl: canvas.toDataURL("image/png"),
+      width: canvas.width,
+      height: canvas.height,
+      surface: settings.displaySurface || "unknown",
+    };
+    paintReportShot();
+    paintReportPreview();
+    reportMessage("Screenshot taken.");
+  } catch {
+    reportMessage("Could not take the screenshot.", true);
+  } finally {
+    for (const item of stream.getTracks()) item.stop();
+    dialog.classList.remove("hidden");
+    scrim.classList.remove("hidden");
+  }
+}
+
+async function sendReport() {
+  const description = $("report-what").value.trim();
+  if (!description) {
+    reportMessage("Say what happened first.", true);
+    $("report-what").focus({ preventScroll: true });
+    return;
+  }
+  const snapshot = reportSnapshot || reportSnapshotNow();
+  const session = snapshot.session || {};
+  const comma = reportShot ? reportShot.dataUrl.indexOf(",") : -1;
+  const body = {
+    format: 1,
+    description,
+    snapshot,
+    session_id: session.id || null,
+    branch_id: session.branch || null,
+    seq: Number.isInteger(session.seq) ? session.seq : null,
+    screenshot: reportShot && comma >= 0 ? reportShot.dataUrl.slice(comma + 1) : null,
+  };
+  const button = $("report-send");
+  button.disabled = true;
+  reportMessage("Sending…");
+  try {
+    await api("POST", "/api/reports", body);
+    reportMessage("Sent to the administrators.");
+    reportFrames = [];
+    reportErrors = [];
+    reportStreamed.token = 0;
+    reportStreamed.reasoning = 0;
+    reportShot = null;
+    reportSnapshot = null;
+    $("report-what").value = "";
+    paintReportShot();
+    paintReportPreview();
+    try {
+      sessionStorage.removeItem(REPORT_ERROR_KEY);
+    } catch {
+      // Nothing to clear if the tab does not allow it.
+    }
+    setTimeout(closeReport, 600);
+  } catch (error) {
+    reportMessage(`Could not send: ${error.message}`, true);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function copyReport() {
+  try {
+    await navigator.clipboard.writeText(reportMarkdown());
+    reportMessage("Copied.");
+  } catch {
+    reportMessage("Could not copy; select the preview and copy it.", true);
+    $("report-details").open = true;
+  }
+}
+
+function openReport() {
+  if (settingsOpen()) closeSettings();
+  reportSnapshot = reportSnapshotNow();
+  paintReportPreview();
+  paintReportShot();
+  reportMessage("");
+  $("scrim").classList.remove("hidden");
+  $("report").classList.remove("hidden");
+  $("report-what").focus({ preventScroll: true });
+}
+
+function closeReport() {
+  $("report").classList.add("hidden");
+  $("scrim").classList.add("hidden");
+  if (!$("composer").classList.contains("hidden")) {
+    $("input").focus({ preventScroll: true });
+    return;
+  }
+  $("account-toggle").focus({ preventScroll: true });
+}
+
+function toggleReportDialog() {
+  if (reportIsOpen()) closeReport();
+  else openReport();
 }
 
 // The colour is the glance; the mode name is the label, kept because
@@ -9001,6 +9390,7 @@ async function drainInbox(view) {
   try {
     while (view.inbox.length) {
       const frame = view.inbox.shift();
+      reportRecordFrame(view, frame);
       if (frame.type === "resume") await applyResume(view, frame);
       else drawFrame(view, frame);
     }
@@ -9036,6 +9426,7 @@ function drawFrame(view, frame) {
   } catch (error) {
     const report = () => note(
       `Could not render a "${frame && frame.type}" frame: ${error && error.message}`);
+    reportRecordError("render", error, frame && frame.type);
     if (view === currentView) report();
     else withView(view, report);
     // Rethrown on a macrotask so the console still gets the real stack with
@@ -11396,6 +11787,7 @@ function send(frame, view = currentView) {
     return false;
   }
   sock.send(JSON.stringify(frame));
+  if (view === currentView) reportRecordOutbound(frame);
   return true;
 }
 
@@ -11959,11 +12351,11 @@ document.addEventListener("pointerdown", (event) => {
 // the way down would hide the menu, and then the button's own handler would see
 // it hidden and reopen it, so the control would never close.
 document.addEventListener("pointerdown", (event) => {
-  // Settings is modal, so a press lands either in the dialog or on its scrim
-  // and nothing behind it is reachable. Returning here is what keeps one press
-  // from doing two things: the scrim's own handler closes the dialog, and
-  // without this the same press would also collapse the rail underneath it.
-  if (settingsOpen()) return;
+  // Settings and the report are modal, so a press lands either in the dialog
+  // or on the scrim and nothing behind it is reachable. Returning here is what
+  // keeps one press from doing two things: the scrim's own handler closes the
+  // dialog, and without this the same press would also collapse the rail.
+  if (settingsOpen() || reportIsOpen()) return;
 
   // The per-row session menu, which has no id to list below: it is built on
   // demand and lives on `body`. Its own buttons stop propagation, so reaching
@@ -12133,9 +12525,15 @@ document.addEventListener("keydown", (event) => {
     (entry) => (keymap[entry.id] || entry.defaultChord) === chord,
   );
   if (!action) return;
-  // Settings is modal: a chord aimed at a surface behind the scrim would open
-  // something the reader cannot reach. Its own chord still closes it.
-  if (settingsOpen() && action.id !== "settings") {
+  // Settings and the report dialog are modal: a chord aimed at a surface
+  // behind the scrim would open something the reader cannot reach. Each one's
+  // own chord still closes it, and the report chord may open over Settings
+  // because it closes it first.
+  if (reportIsOpen() && action.id !== "report") {
+    event.preventDefault();
+    return;
+  }
+  if (settingsOpen() && action.id !== "settings" && action.id !== "report") {
     event.preventDefault();
     return;
   }
@@ -12172,8 +12570,12 @@ document.addEventListener("keydown", (event) => {
     node.focus({ preventScroll: true });
     return;
   }
-  // Settings before the rail and the cards: it is modal, so nothing behind it
-  // is actually reachable and Escape can only sensibly mean this.
+  // Settings and the report are modal, so nothing behind them is reachable and
+  // Escape can only sensibly mean the one on top.
+  if (reportIsOpen()) {
+    closeReport();
+    return;
+  }
   if (settingsOpen()) {
     closeSettings();
     return;
@@ -12292,9 +12694,9 @@ document.addEventListener("keydown", (event) => {
   if (!$("cwd-menu").classList.contains("hidden")
       || !$("attach-menu").classList.contains("hidden")) return;
   // A modal is open, so the composer is behind a scrim and unreachable. Without
-  // this, typing a letter in Settings moved focus to a field the reader cannot
-  // see and dropped the keystroke into the next message.
-  if (settingsOpen()) return;
+  // this, typing a letter in Settings or the report moved focus to a field the
+  // reader cannot see and dropped the keystroke into the next message.
+  if (settingsOpen() || reportIsOpen()) return;
   if ($("composer").classList.contains("hidden")) return;
   if (currentView && currentView.editing) {
     const ta = currentView.editing.node.querySelector("textarea");
@@ -12539,7 +12941,29 @@ $("settings-close").onclick = closeSettings;
 // document-level listener inferring "not inside the dialog": it also blocks the
 // press from reaching whatever is underneath, which is what makes the dialog
 // modal rather than merely on top.
-$("scrim").onclick = closeSettings;
+$("scrim").onclick = () => {
+  if (reportIsOpen()) closeReport();
+  else closeSettings();
+};
+
+// The report dialog is its own surface; one listener per control, and the
+// textarea repaints the preview as it is typed so "what will be sent" is never
+// a stale copy of the field beside it.
+$("report-open").onclick = openReport;
+$("report-close").onclick = closeReport;
+$("report-copy").onclick = copyReport;
+$("report-send").onclick = sendReport;
+$("report-shot-take").onclick = takeReportShot;
+$("report-shot-clear").onclick = () => {
+  reportShot = null;
+  paintReportShot();
+  paintReportPreview();
+  reportMessage("Screenshot removed.");
+};
+$("report-what").addEventListener("input", () => {
+  paintReportPreview();
+  $("report-send").disabled = !$("report-what").value.trim();
+});
 
 for (const tab of SETTINGS_TABS) {
   $(`tab-${tab}`).onclick = () => showSettingsTab(tab);
@@ -12752,6 +13176,17 @@ $("link-retry").addEventListener("click", async () => {
 
 loadLink();
 setInterval(loadLink, LINK_POLL_MS);
+
+// The two failures nothing else catches. The transcript's render path records
+// its own (N99), and these catch what escapes an event handler or a promise —
+// the kind of evidence that otherwise exists only in a console the person has
+// already closed by reloading.
+window.addEventListener("error", (event) => {
+  reportRecordError("window", event.error || event.message);
+});
+window.addEventListener("unhandledrejection", (event) => {
+  reportRecordError("promise", event.reason);
+});
 
 // -- start ------------------------------------------------------------------
 //

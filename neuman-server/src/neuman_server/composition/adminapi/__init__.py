@@ -24,6 +24,7 @@ from .gateway import admin_gateway_routes
 from .machines import machine_routes
 from .overview import admin_overview_routes
 from .policy import admin_policy_routes
+from .reports import admin_report_routes
 from .sessions import admin_session_routes
 from .settings import admin_settings_routes
 from .system import admin_system_routes
@@ -38,6 +39,7 @@ def admin_routes() -> list[Any]:
         *admin_policy_routes(),
         *admin_audit_routes(),
         *admin_session_routes(),
+        *admin_report_routes(),
         *admin_settings_routes(),
         *admin_system_routes(),
         *admin_tool_routes(),

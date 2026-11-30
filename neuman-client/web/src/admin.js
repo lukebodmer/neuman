@@ -134,10 +134,11 @@ function expandingTable(headers, rows) {
    message and the build line, and the reason for the failure is unreachable from
    here. `window` already reads the last N in SQL, so this asks for the same size
    page from the other end. */
-async function sessionLog(session) {
+async function sessionLog(session, branch = null) {
+  const suffix = branch ? `&branch=${encodeURIComponent(branch)}` : "";
   const log = await api(
     "GET",
-    `/api/admin/sessions/${encodeURIComponent(session.id)}?view=events&last=50`
+    `/api/admin/sessions/${encodeURIComponent(session.id)}?view=events&last=50${suffix}`
   );
   const pre = document.createElement("pre");
   pre.className = "admin-pre";
@@ -347,6 +348,7 @@ const loaders = {
   tools: loadTools,
   prompt: loadPrompt,
   sessions: loadSessions,
+  reports: loadReports,
   usage: loadUsage,
   audit: loadAudit,
   events: loadEvents,
@@ -374,6 +376,10 @@ function showTab(name, remember = true) {
   // visit re-reads it: a remembered total would be from the first visit and
   // would look current (D69: a number with no timestamp is a rumour).
   if (name === "usage") loaded.delete("usage");
+  // Reports are the one list that arrives from outside the page's own actions:
+  // a new one lands while the operator is on another tab, so a cached list
+  // would be a claim about the inbox rather than the inbox.
+  if (name === "reports") loaded.delete("reports");
   // The overview watches while it is showing and stops when it is not; a
   // return visit starts it again rather than showing what it last saw.
   stopOverview();
@@ -509,6 +515,7 @@ const tabLabels = {
   models: "Models",
   providers: "Providers",
   events: "Events",
+  reports: "Reports",
 };
 
 // The rail's badges are the same items the attention card lists. The page
@@ -520,7 +527,7 @@ function paintBadges(items) {
   for (const item of items) {
     if (!item.tab) continue;
     const held = counts.get(item.tab) || { count: 0, error: false };
-    held.count += 1;
+    held.count += Number(item.count) || 1;
     held.error = held.error || item.level === "error";
     counts.set(item.tab, held);
   }
@@ -4431,6 +4438,156 @@ async function loadSessions() {
   replace("sessions", expandingTable(["Title", "Account", "Created", "Tokens"], rows));
 }
 
+// -- reports ----------------------------------------------------------------
+
+// What the row says. Three states from two timestamps, the same reading the
+// store's filters use: new is unread, open is read and not closed, closed is
+// closed. A closed report that was never read is still closed.
+function reportState(report) {
+  if (report.closed_at) return "closed";
+  if (report.read_at) return "open";
+  return "new";
+}
+
+function reportWhen(iso) {
+  return (iso || "").slice(0, 19).replace("T", " ");
+}
+
+// The body the operator can paste into a GitHub issue, built here rather than
+// on the server because the operator is the one choosing what to disclose and
+// may edit it after copying. The account name is included: an issue needs
+// someone to answer, and the operator removes it if they disagree.
+function reportMarkdown(report) {
+  const snapshot = JSON.stringify(report.snapshot || {}, null, 2);
+  const where = [
+    report.session_id ? `session ${report.session_id}` : null,
+    report.branch_id ? `branch ${report.branch_id}` : null,
+  ].filter(Boolean).join(" · ");
+  return (
+    `### What happened\n\n${report.description}\n\n` +
+    `### Window snapshot\n\n\`\`\`json\n${snapshot}\n\`\`\`\n\n` +
+    `Reported by ${report.account} · ${report.created_at}` +
+    `${where ? ` · ${where}` : ""}.\n`
+  );
+}
+
+async function loadReports() {
+  const status = $("report-status").value || "open";
+  const account = $("report-account").value.trim();
+  const query = new URLSearchParams({ status, limit: "100" });
+  if (account) query.set("account", account);
+  const data = await api("GET", `/api/admin/reports?${query.toString()}`);
+  const rows = (data.reports || []).map((report) => ({
+    label: report.preview || "(no description)",
+    cells: [
+      report.account,
+      reportWhen(report.created_at),
+      reportState(report),
+      report.screenshot ? "yes" : "—",
+    ],
+    build: () => reportDetail(report.id),
+  }));
+  replace(
+    "reports",
+    rows.length
+      ? expandingTable(["Report", "Account", "When", "Status", "Screenshot"], rows)
+      : element("p", "admin-calm", "No reports."),
+  );
+  // The inbox badge is the unread count, which is what the overview's
+  // attention item names. Painting it from the list keeps the two in step even
+  // when the operator arrives on this tab from a bookmark.
+  const badge = $("tabs").querySelector('[data-badge="reports"]');
+  if (badge) {
+    const count = Number(data.new) || 0;
+    badge.textContent = count ? String(count) : "";
+    badge.classList.toggle("hidden", !count);
+    badge.classList.toggle("warn", Boolean(count));
+    badge.classList.toggle("bad", false);
+  }
+}
+
+async function reportDetail(id) {
+  const report = await api("GET", `/api/admin/reports/${encodeURIComponent(id)}`);
+  const wrap = element("div", "report-detail");
+  wrap.append(element("p", "report-text", report.description));
+  wrap.append(
+    element(
+      "p",
+      "dim",
+      `${report.account} · ${reportWhen(report.created_at)} · ${reportState(report)}` +
+        `${report.handled_by ? ` · ${report.handled_by}` : ""}`,
+    ),
+  );
+  if (report.screenshot) {
+    const image = element("img", "report-image");
+    image.src = `/api/admin/reports/${encodeURIComponent(report.id)}/screenshot`;
+    image.alt = `Screenshot attached by ${report.account}`;
+    image.loading = "lazy";
+    wrap.append(image);
+    const download = element("a", null, "Download screenshot");
+    download.href =
+      `/api/admin/reports/${encodeURIComponent(report.id)}/screenshot?download=1`;
+    wrap.append(download);
+  }
+  const snapshot = element("details", "report-json");
+  snapshot.append(element("summary", null, "Snapshot"));
+  snapshot.append(
+    element("pre", "admin-pre", JSON.stringify(report.snapshot || {}, null, 2)),
+  );
+  wrap.append(snapshot);
+  if (report.session_id) {
+    const log = element("details", "report-json");
+    log.append(element("summary", null, "Session log"));
+    try {
+      log.append(await sessionLog({ id: report.session_id }, report.branch_id));
+    } catch {
+      // A report outlives a purged transcript by design; the rest of the
+      // report is still readable when the log it names is gone.
+      log.append(element("p", "dim", "The session no longer exists."));
+    }
+    wrap.append(log);
+  } else {
+    wrap.append(element("p", "dim", "Filed before a session existed."));
+  }
+  if (report.note) wrap.append(element("p", "dim", `Note: ${report.note}`));
+  wrap.append(reportActions(report));
+  return wrap;
+}
+
+function reportActions(report) {
+  const wrap = element("div", "report-actions");
+  wrap.append(
+    button("Copy for GitHub", async () => {
+      await navigator.clipboard.writeText(reportMarkdown(report));
+      note("Copied. Open GitHub in your own browser and paste it there.");
+    }),
+  );
+  if (!report.closed_at) {
+    const field = element("input", "report-note-input");
+    field.placeholder = "what was done (optional)";
+    field.maxLength = 2000;
+    wrap.append(field);
+    wrap.append(
+      button("Close", async () => {
+        await api("POST", `/api/admin/reports/${encodeURIComponent(report.id)}/close`, {
+          note: field.value,
+        });
+        note("Report closed.");
+        await loadReports();
+      }),
+    );
+  }
+  wrap.append(
+    button("Delete", async () => {
+      if (!confirm("Delete this report and its screenshot?")) return;
+      await api("DELETE", `/api/admin/reports/${encodeURIComponent(report.id)}`);
+      note("Report deleted.");
+      await loadReports();
+    }),
+  );
+  return wrap;
+}
+
 // -- usage ------------------------------------------------------------------
 
 // 173232041 → "173.2M". The table has six columns, and a seven-figure count in
@@ -4758,6 +4915,10 @@ $("compose-prompt").onclick = () => {
 $("load-sessions").onclick = () => {
   loaded.delete("sessions");
   loadSessions().catch((error) => note(error.message, true));
+};
+$("load-reports").onclick = () => {
+  loaded.delete("reports");
+  loadReports().catch((error) => note(error.message, true));
 };
 $("load-audit").onclick = () => {
   loadAudit().catch((error) => note(error.message, true));

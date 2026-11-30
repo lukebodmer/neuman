@@ -51,7 +51,12 @@ from fakes import (
 
 from neuman_server.adapters.clients import RPC_VERSION
 from neuman_server.adapters.gpu import GpuReporter
-from neuman_server.adapters.persistence import TaskRow, TaskRunRow
+from neuman_server.adapters.persistence import (
+    ReportDetail,
+    ReportSummary,
+    TaskRow,
+    TaskRunRow,
+)
 from neuman_server.adapters.persistence.machines import CLIENT, MachineRow
 from neuman_server.adapters.registry import load_registry
 from neuman_server.composition.app import Services
@@ -646,6 +651,116 @@ class _FakeConnection:
         return list(self._rows)
 
 
+class FakeReportStore:
+    """The report rows, in memory. The SQL is the appliance VM test's job.
+
+    It returns the real `ReportSummary` / `ReportDetail` dataclasses rather than
+    dictionaries, so a change to the shape the routes render breaks here rather
+    than in production. `names` is filled by `build_surface`; the real store
+    joins `accounts` for the same answer.
+    """
+
+    def __init__(self) -> None:
+        self.rows: dict[str, dict[str, Any]] = {}
+        self.pictures: dict[str, tuple[str, bytes]] = {}
+        self.names: dict[str, str] = {}
+
+    def _detail(self, row: dict[str, Any]) -> dict[str, Any]:
+        return {**row, "account": self.names.get(row["account_id"], row["account_id"])}
+
+    async def create(
+        self,
+        *,
+        account_id: str,
+        session_id: str | None,
+        branch_id: str | None,
+        seq: int | None,
+        description: str,
+        snapshot: dict[str, Any],
+        screenshot: tuple[str, bytes] | None,
+    ) -> tuple[str, datetime]:
+        report_id = uuid.uuid4().hex
+        created_at = datetime.now(UTC)
+        self.rows[report_id] = {
+            "id": report_id,
+            "account_id": account_id,
+            "session_id": session_id,
+            "branch_id": branch_id,
+            "seq": seq,
+            "created_at": created_at,
+            "description": description,
+            "snapshot": snapshot,
+            "read_at": None,
+            "closed_at": None,
+            "handled_by": None,
+            "note": None,
+            "screenshot_sha256": "fake" if screenshot else None,
+            "screenshot_media": screenshot[0] if screenshot else None,
+            "screenshot_bytes": len(screenshot[1]) if screenshot else None,
+        }
+        if screenshot is not None:
+            self.pictures[report_id] = screenshot
+        return report_id, created_at
+
+    async def list(
+        self, *, status: str, account: str | None, limit: int
+    ) -> list[ReportSummary]:
+        rows = list(self.rows.values())
+        if status == "new":
+            rows = [row for row in rows if row["read_at"] is None]
+        elif status == "open":
+            rows = [row for row in rows if row["closed_at"] is None]
+        elif status == "closed":
+            rows = [row for row in rows if row["closed_at"] is not None]
+        if account:
+            rows = [row for row in rows if self.names.get(row["account_id"]) == account]
+        rows.sort(key=lambda row: (row["created_at"], row["id"]), reverse=True)
+        return [
+            ReportSummary.of(
+                {
+                    **self._detail(row),
+                    "preview": row["description"][:160],
+                    "screenshot": row["screenshot_sha256"] is not None,
+                }
+            )
+            for row in rows[:limit]
+        ]
+
+    async def count_new(self) -> int:
+        return sum(1 for row in self.rows.values() if row["read_at"] is None)
+
+    async def get(self, report_id: str) -> ReportDetail | None:
+        row = self.rows.get(report_id)
+        return ReportDetail.of(self._detail(row)) if row else None
+
+    async def mark_read(self, report_id: str) -> datetime | None:
+        row = self.rows.get(report_id)
+        if row is None:
+            return None
+        if row["read_at"] is None:
+            row["read_at"] = datetime.now(UTC)
+        return row["read_at"]
+
+    async def close(
+        self, report_id: str, *, handled_by: str, note: str
+    ) -> tuple[datetime, str, str] | None:
+        row = self.rows.get(report_id)
+        if row is None:
+            return None
+        row["closed_at"] = datetime.now(UTC)
+        row["handled_by"] = handled_by
+        row["note"] = note
+        return row["closed_at"], handled_by, row["account_id"]
+
+    async def delete(self, report_id: str) -> str | None:
+        row = self.rows.pop(report_id, None)
+        self.pictures.pop(report_id, None)
+        return row["account_id"] if row else None
+
+    async def screenshot(self, report_id: str) -> tuple[str, bytes] | None:
+        return self.pictures.get(report_id)
+
+
 # -- the surface ------------------------------------------------------------
 
 
@@ -946,6 +1061,7 @@ class Surface:
     settings: Any
     tasks: FakeTaskStore
     task_runs: FakeTaskRunStore
+    reports: FakeReportStore
 
     def store_baseline(self) -> None:
         """Make the stored row match `services.baseline` after a test edited it.
@@ -1033,6 +1149,7 @@ def build_surface(
     branch_store = FakeBranches(agent_sessions)
     task_store = FakeTaskStore()
     task_run_store = FakeTaskRunStore()
+    reports = FakeReportStore()
     events = FakeEvents()
     images = FakeImages()
     machines = FakeMachines()
@@ -1069,6 +1186,9 @@ def build_surface(
             rpc=RPC_VERSION,
         )
 
+    for account in account_store.rows.values():
+        reports.names[account.id] = account.name
+
     # Patch the stores where composition imports them. Each module does
     # `from ...adapters.persistence import XStore`, so the name must be replaced
     # in the importing module's namespace, not in the persistence package.
@@ -1093,6 +1213,7 @@ def build_surface(
         "UsageStore": lambda conn: usage,
         "TaskStore": lambda conn: task_store,
         "TaskRunStore": lambda conn: task_run_store,
+        "ReportStore": lambda conn: reports,
         # A class rather than a factory, so a test can patch one of its methods
         # the way it would patch the real store's.
         "SettingsStore": settings_store,
@@ -1214,4 +1335,5 @@ def build_surface(
         settings=settings_store,
         tasks=task_store,
         task_runs=task_run_store,
+        reports=reports,
     )

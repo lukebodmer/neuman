@@ -3871,6 +3871,13 @@ Final until explicitly reversed here, with a new entry.
   next person has to prove it is unused before removing it, and until then it is
   a surface nobody promised.
 
+  **D128 adds an act, not a reading.** Report a problem sits at the foot of this
+  sidebar beside Sign out. It is not a section of facts about the machine — the
+  thing this entry removed — but a button that opens a dialog and sends the
+  account's own words and window to the administrators. The dialog is outside
+  Settings, and the section list stays what this entry says it is: preferences
+  and reach.
+
 - **D122 — The popovers are one surface with eight bodies.** Approval, reasoning,
   machine, branch, context, tools, models and the working-directory chooser had
   each grown a header, a radius and a row rhythm of their own; four copies of a
@@ -4075,6 +4082,73 @@ Final until explicitly reversed here, with a new entry.
   race before the next prompt.** The projection would have to know the row is a
   steer, which means a durable marker in the event payload for a window measured
   in milliseconds per turn.
+
+- **D128 — A report goes to the appliance's administrators; only they decide
+  whether it leaves.** The first shape considered for “report a bug” was a
+  prefilled GitHub issue opened from the chat window: no token, the person's own
+  GitHub account, the person's own browser. It is small, and it makes every user
+  a publisher. A business appliance is not a public project: the person's
+  screenshot can show a client's files, the words can name a patient, and the
+  administrator is the one accountable for what the appliance holds. The report
+  now goes to the admin inbox first.
+
+  **What the person sends is the window's account of itself.** The description,
+  a screenshot of the tab (taken through `getDisplayMedia`, with the report
+  dialog and its scrim hidden), and a bounded snapshot: versions and dispatch
+  shapes, viewport and theme, the session and branch ids, the machine, model,
+  approval and tool names, the last forty *state* frames (type, seq, tool, exit,
+  error code — never a token, an argument or a result), the last ten render or
+  uncaught errors, and whether a picture is attached. The conversation is not
+  copied: the branch id is the pointer, and an administrator can open the log
+  under the authority that already lets them read any account's session. That
+  split is the point — the report carries what only the window knows, and the
+  appliance already holds the rest.
+
+  **The inbox is the admin page's.** `POST /api/reports` stores the row and the
+  picture (`reports`, `report_screenshots` in migration 0007). `GET
+  /api/admin/reports` lists new, open and closed; the detail marks the first read
+  and returns the snapshot; the picture has its own route; close and delete are
+  explicit acts. Every read, close and delete appends `report.read`,
+  `report.close` or `report.delete` with the administrator and the report's
+  owner — the same answer `session.read` gives — and none of them carries the
+  description or the snapshot. `report.filed` names the row and whether a
+  screenshot was attached. The overview's Needs attention card and the Reports
+  nav badge are the same count, so the inbox is findable on the first screen.
+
+  **Leaving the appliance is an administrator's act.** The detail offers Copy
+  for GitHub (a markdown body built from the report, editable after pasting) and
+  Download screenshot. There is no GitHub token in the window, the client or the
+  server, and no request from the appliance to GitHub: the administrator copies
+  into their own browser, or sends it to their own tracker, or fixes the
+  appliance and closes the report. The audit chain can say the report was read
+  and closed; it cannot say a browser posted it, and it does not pretend to.
+
+  **The costs.** A report is a support record, not a ticket system: no
+  assignment, no reply channel, no SLA — `handled_by` and a note are the whole
+  workflow. The screenshot is stored at rest and therefore in every backup, so
+  it is as sensitive as the session images beside it; an administrator can delete
+  the report and its picture, but there is no automatic report retention, because
+  silently deleting someone's request for help is the wrong failure direction
+  (the session and audit retention rules already say why). A report cannot be
+  filed while the core is unreachable or the person cannot sign in; that is the
+  `doctor` path. The person needs no GitHub account and the appliance needs no
+  internet for a report to be useful. And an administrator who is not a
+  developer may only be able to forward it — which is still the right first
+  reader, because they know the deployment and can redact.
+
+  **Rejected: the direct GitHub handoff as the default.** It is the smaller
+  feature and remains available through Copy for GitHub, but it puts the
+  public-disclosure decision on the person with the least context and makes a
+  private appliance depend on a public account. **Rejected: a client-side GitHub
+  token.** It would be a secret in the reach of the tools that already run as
+  the person, and an OAuth flow is a larger surface than the whole inbox.
+  **Rejected: the appliance posting to GitHub.** It breaks “the appliance's own
+  outbound path is the model gateway”, and a project token cannot be shipped to
+  every deployment. **Rejected: a project-run relay.** A third party in the
+  privacy model and a spam surface, for a feature a copy button covers.
+  **Rejected: not storing the report.** Without a row there is no inbox, no
+  read audit and no picture; the administrator would be back to asking the
+  person to reproduce it.
 
 ## Platform ground truth
 

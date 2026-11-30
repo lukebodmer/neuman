@@ -168,6 +168,21 @@ another person's conversation is itself recorded in the audit log, so
 administrators can review what an agent did, and everyone can see that they
 did.
 
+### Reports
+
+What people sent from their window: their own words, a screenshot of what they
+saw, and the window's state — the session and branch, the frames it had
+received, the errors it had caught, the versions and the viewport. The list is
+new, open and closed; opening a report marks it read, and that read is recorded
+in the audit log.
+
+The detail carries the session log and the account's permissions, so the first
+thing to try is usually visible without leaving the page. **Copy for GitHub**
+puts a public issue body on the clipboard and **Download screenshot** gets the
+picture; pasting them into a tracker is the administrator's act in their own
+browser. The appliance sends nothing to GitHub, and a report can be closed or
+deleted here without it ever leaving the building.
+
 ### Usage
 
 Tokens used today, by account. **Settled** counts finished model calls, as the

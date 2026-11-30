@@ -10,6 +10,7 @@ from .identity import AccountStore, SessionStore
 from .images import ImageStore
 from .machines import CLIENT, MachineRow, MachineStore
 from .policy import GenerationStore, GrantStore
+from .reports import ReportDetail, ReportStore, ReportSummary
 from .sessions import SESSION_SORTS, AgentSessionStore, BranchStore
 from .settings import SettingsStore
 from .tasks import TaskRow, TaskRunRow, TaskRunStore, TaskStore
@@ -27,6 +28,9 @@ __all__ = [
     "ImageStore",
     "MachineRow",
     "MachineStore",
+    "ReportDetail",
+    "ReportStore",
+    "ReportSummary",
     "SessionStore",
     "SettingsStore",
     "TaskRow",

@@ -8047,3 +8047,133 @@ def test_a_shortcut_opens_the_same_surface_the_control_opens():
     assert "held.touchedAt <= requestedAt" in poll.group(0), (
         "a poll issued before a turn started can clear it"
     )
+
+
+# -- reporting a problem -----------------------------------------------------
+
+
+def test_a_report_is_sent_to_the_appliance_and_not_to_github():
+    """The report is a support request to the administrators, not a publication.
+
+    The window has no token and no way to reach GitHub — `connect-src 'self'`
+    — and the appliance has no outbound path for this. The one POST is the whole
+    feature: the administrators read it in the admin page and decide what, if
+    anything, leaves the building. Asserted against the source because the route
+    and the dialog are in different halves (the server suite checks the route).
+    """
+
+    script = (WEB / "neuman.js").read_text()
+    markup = (WEB / "index.html").read_text()
+
+    assert 'id="report"' in markup and 'aria-modal="true"' in markup, (
+        "the report dialog is not a modal"
+    )
+    assert 'id="report-open"' in markup, "there is no way to open the report"
+    assert 'api("POST", "/api/reports"' in script, "the dialog never sends the report"
+    assert "reportSnapshotNow" in script, "the report has no window snapshot"
+    assert "format: 1" in script, "the report envelope has no format"
+    assert "github.com" not in script.lower(), (
+        "the chat window still names a GitHub URL; the report goes to the administrators"
+    )
+
+
+def test_the_report_snapshot_names_its_fields():
+    """A spread is how a `first_message` or a `working_dir` arrives uninvited.
+
+    Every field in the snapshot is written by name, and the conversation is not
+    one of them: the branch id points at the log the administrator can already
+    read. The credential the page holds is never touched either.
+    """
+
+    script = (WEB / "neuman.js").read_text()
+    match = re.search(r"function reportSnapshotNow\(\)\s*\{(.*?)\n\}", script, re.S)
+    assert match, "reportSnapshotNow() is gone; this test would pass vacuously"
+    body = match.group(1)
+
+    for field in ("format: 1", "client:", "window:", "session:", "frames:", "errors:"):
+        assert field in body, f"the snapshot does not name {field}"
+    for spread in ("...view", "...v", "...branch", "...session"):
+        assert spread not in body, f"the snapshot spreads {spread[3:]} into the report"
+    assert "csrf" not in body, "the snapshot carries the CSRF token"
+    assert "document.cookie" not in body, "the snapshot reads the cookie"
+
+    # The rings record structure. A token frame would fill the whole ring with
+    # one reply, and the text belongs to the branch rather than to this row.
+    frame = re.search(r"function reportRecordFrame\(.*?\n\}", script, re.S)
+    assert frame, "reportRecordFrame() is gone; this test would pass vacuously"
+    assert 'type === "token"' in frame.group(0)
+    assert "reportStreamed[type] += 1" in frame.group(0)
+    assert "content" not in frame.group(0), "a frame's content enters the ring"
+
+
+def test_the_report_screenshot_is_taken_in_a_click():
+    """Screen capture needs the browser's own consent, and a frame to draw."""
+
+    script = (WEB / "neuman.js").read_text()
+    match = re.search(r"async function takeReportShot\(\)\s*\{(.*?)\n\}", script, re.S)
+    assert match, "takeReportShot() is gone; this test would pass vacuously"
+    body = match.group(1)
+
+    assert "getDisplayMedia" in body, "the screenshot is not the browser's capture"
+    assert 'classList.add("hidden")' in body, (
+        "the dialog is still covering the window the screenshot is meant to show"
+    )
+    assert 'toDataURL("image/png")' in body, "the screenshot is not a PNG for the route"
+    assert "reportShot" in body, "the capture never reaches the report"
+
+
+def test_the_report_dialog_is_dismissed_by_escape_and_the_scrim():
+    """A second modal is still a modal: Escape takes the one on top."""
+
+    script = (WEB / "neuman.js").read_text()
+
+    assert "function reportIsOpen()" in script
+    assert "if (reportIsOpen())" in script and "closeReport();" in script, (
+        "Escape does not close the report dialog"
+    )
+    assert "if (reportIsOpen()) closeReport();" in script, (
+        "the scrim closes Settings while the report is on top of it"
+    )
+    assert '$("report-close").onclick = closeReport;' in script
+    assert '$("report").classList.add("hidden")' in script, (
+        "signing out leaves the last account's report dialog open"
+    )
+
+
+def test_report_errors_survive_a_reload_and_are_recorded_where_frames_throw():
+    """N99: the console is destroyed by the reload, the report must not be."""
+
+    script = (WEB / "neuman.js").read_text()
+
+    assert "REPORT_ERROR_KEY" in script and "sessionStorage.setItem" in script, (
+        "render errors live only in memory, so a reload loses the evidence"
+    )
+    assert "function reportRecordError(" in script
+    draw = re.search(r"function drawFrame\(.*?\n\}", script, re.S)
+    assert draw and 'reportRecordError("render"' in draw.group(0), (
+        "a frame that fails to render is not recorded"
+    )
+    drain = re.search(r"async function drainInbox\(.*?\n\}", script, re.S)
+    assert drain and "reportRecordFrame(view, frame)" in drain.group(0)
+    send = re.search(r"function send\(frame.*?\n\}", script, re.S)
+    assert send and "reportRecordOutbound(frame)" in send.group(0)
+
+
+def test_the_report_inbox_is_an_admin_tab():
+    """The administrators' half: a tab, a list and a picture route."""
+
+    markup = (WEB / "admin.html").read_text()
+    script = (WEB / "admin.js").read_text()
+
+    assert 'data-tab="reports"' in markup, "Reports has no place in the rail"
+    assert 'id="tab-reports"' in markup, "the Reports section is gone"
+    assert 'data-badge="reports"' in markup, "the inbox cannot show waiting reports"
+    assert "reports: loadReports" in script, "the tab does not load the inbox"
+    assert "`/api/admin/reports?" in script, "the page never asks for the inbox"
+    assert "expandingTable(" in script, "the inbox rows do not open"
+    assert "reportMarkdown(report)" in script, "the admin cannot copy a report"
+    assert "/screenshot" in script, "the admin cannot see the picture"
+    assert "sessionLog({ id: report.session_id }, report.branch_id)" in script, (
+        "the report does not open the session it names"
+    )
+    assert "innerHTML" not in script, "the admin page builds report content as markup"

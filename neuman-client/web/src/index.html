@@ -330,8 +330,14 @@
     <button role="tab" id="tab-usage" aria-controls="pane-usage"
             aria-selected="false">Usage</button>
 
-    <!-- Pinned to the bottom of the sidebar, away from the tabs, because it is
-         not a section you visit — it is the way out of the appliance. -->
+    <!-- The two acts at the foot of the account surface. Report a problem is
+         the one that leaves this account for the administrators of the
+         appliance: it opens a dialog, and what it sends is stored here rather
+         than posted to a third party. Sign out stays last, because it is the
+         way out. -->
+    <button id="report-open" type="button" aria-haspopup="dialog"
+            aria-keyshortcuts="Alt+Shift+B" title="Report a problem"
+            data-hint-id="report">Report a problem</button>
     <button id="logout">Sign out</button>
   </nav>
 
@@ -568,6 +574,49 @@
       <section id="pane-usage" role="tabpanel" aria-labelledby="tab-usage"
                class="hidden"></section>
     </div>
+  </div>
+</aside>
+
+<!-- Report a problem: the window's own account of what it did, sent to the
+     appliance's administrators. It is modal like Settings and shares its
+     scrim; only one of the two is open at a time. The screenshot is captured
+     from this tab, with the dialog and scrim hidden first, and stored on the
+     appliance — never uploaded from here. -->
+<aside id="report" class="hidden" role="dialog" aria-modal="true"
+       aria-labelledby="report-title" tabindex="-1">
+  <div id="report-head">
+    <h2 id="report-title">Report a problem</h2>
+    <button id="report-close" type="button" aria-label="Close report">✕</button>
+  </div>
+  <div id="report-body">
+    <p class="report-lead">This goes to the administrators of this appliance.
+      It is stored here and is not sent anywhere else unless an administrator
+      chooses to.</p>
+    <label class="report-field">
+      <span class="report-label">What happened?</span>
+      <textarea id="report-what" rows="4" maxlength="10000"
+                placeholder="What did you expect, and what happened instead?"></textarea>
+    </label>
+    <div class="report-shot">
+      <div class="report-shot-head">
+        <span class="report-label">Screenshot</span>
+        <span id="report-shot-note" class="report-note">No screenshot.</span>
+      </div>
+      <img id="report-shot-img" class="hidden" alt="Screenshot of this window" />
+      <div class="report-shot-actions">
+        <button id="report-shot-take" type="button">Take screenshot</button>
+        <button id="report-shot-clear" type="button" class="hidden">Remove</button>
+      </div>
+    </div>
+    <details id="report-details" class="report-details">
+      <summary>What will be sent</summary>
+      <pre id="report-preview" class="report-preview"></pre>
+    </details>
+  </div>
+  <div id="report-foot">
+    <span id="report-msg" class="report-note" role="status"></span>
+    <button id="report-copy" type="button">Copy report</button>
+    <button id="report-send" type="button" class="primary">Send report</button>
   </div>
 </aside>
 

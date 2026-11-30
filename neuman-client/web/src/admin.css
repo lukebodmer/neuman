@@ -1837,3 +1837,17 @@ body.admin button.admin-attention-go {
 .machine-on { color: var(--accent); font-size: 12px; }
 .machine-notes-row { display: flex; gap: 8px; align-items: center; }
 .machine-notes { flex: 1 1 auto; min-width: 0; font-size: 12px; }
+
+/* A report's detail: the words, the picture, the snapshot and the acts. The
+   text keeps its newlines without becoming markup — it is the person's own
+   account, not a document the admin page parses. */
+.report-detail { display: flex; flex-direction: column; gap: 10px; }
+.report-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere;
+  line-height: 1.5; }
+.report-image { max-width: 100%; max-height: 360px; object-fit: contain;
+  align-self: flex-start; border: 1px solid var(--line); border-radius: 6px; }
+.report-detail a { color: var(--accent); font-size: 12px; }
+.report-json summary { cursor: pointer; color: var(--dim); }
+.report-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding-top: 6px; border-top: 1px solid var(--line); }
+.report-note-input { flex: 1 1 180px; min-width: 0; font-size: 12px; }

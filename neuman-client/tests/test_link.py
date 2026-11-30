@@ -129,3 +129,22 @@ def test_connecting_and_connected_are_silent():
     link.connected(release="0.2.0", rpc=1, accepted=(1,))
     assert link.state == "connected"
     assert link.visible is False
+
+
+def test_the_page_is_told_the_versions_its_report_needs():
+    """`/api/local` promised to name versions and did not.
+
+    The report is the first reader that asks while the link is *connected*, and
+    a connected client otherwise learns neither release: the refusal banner only
+    exists when something is wrong. These are public facts — `/versions`
+    answers them without a session — so carrying them here widens nothing.
+    """
+
+    link = _refused(client_rpc=1, accepted=[2])
+    payload = link.to_json()
+
+    assert payload["client_release"] == "0.1.0"
+    assert payload["client_rpc"] == 1
+    assert payload["appliance_release"] == "0.2.0"
+    assert payload["appliance_rpc"] == 2
+    assert payload["accepted"] == [2]

@@ -251,6 +251,16 @@ class Link:
             "body": self.body(),
             "command": self.command(),
             "url": self.url(),
+            # The report needs the two releases and the shapes each speaks, and
+            # it is the window's own account of itself rather than `doctor`'s:
+            # a connected client otherwise learns neither number (D111). These
+            # are public facts — `/versions` answers them without a session — so
+            # nothing here widens what the page could already have read.
+            "client_release": self.client_release,
+            "client_rpc": self.client_rpc,
+            "appliance_release": self.appliance_release,
+            "appliance_rpc": self.appliance_rpc,
+            "accepted": list(self.accepted),
         }
 
 

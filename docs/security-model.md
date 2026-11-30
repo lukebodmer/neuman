@@ -280,6 +280,18 @@ more.
   are chained in an order that cannot be altered afterwards, together with the
   client that reported them. The record is of the report; the effect itself
   happened on a machine the appliance does not control.
+- **A bug report is a person's own request to the appliance's administrators.**
+  The window composes it, shows exactly what it will contain, and stores it on
+  the appliance; administrators read it under their own authority, and the read
+  is appended to the chain. It carries the *window's* view — words, a screenshot
+  of what was on screen, the frames and errors it saw — rather than the
+  conversation, which stays in the branch and is reached through the ids the
+  report names. Nothing is sent to GitHub or anywhere else by the appliance:
+  copying it into a tracker is an administrator's act in their own browser, and
+  the record can say the report was read, not that a browser posted it. The
+  cost: a screenshot is stored at rest and therefore in a backup, so it is as
+  sensitive as the session images beside it and administrators can delete it;
+  and a report, like every client report, is a claim about what the window saw.
 - **Administrators are accountable.** An administrator can change any grant,
   including their own, and every change is written to the tamper-evident record.
 - **Watching a turn reads it; being there is what spends.** A socket on a

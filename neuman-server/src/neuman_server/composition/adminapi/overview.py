@@ -25,7 +25,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ...adapters.persistence import AccountStore, AuditStore
+from ...adapters.persistence import AccountStore, AuditStore, ReportStore
 from ...adapters.persistence.events import ServerEventStore
 from ...adapters.persistence.harness import UsageStore
 from ...adapters.weights import weights_state
@@ -118,6 +118,7 @@ async def _overview(request: Request) -> Response:
         changes = await audit.recent_of(_CHANGES, 8)
         backups = await audit.search("", action="ops.backup", limit=1)
         applied = await schema_version(conn)
+        reports = await ReportStore(conn).count_new()
 
     runtime = await services.runtime.status() if services.runtime is not None else None
     fetching = await services.fetch.status() if services.fetch is not None else None
@@ -131,6 +132,7 @@ async def _overview(request: Request) -> Response:
                 fetching=fetching,
                 accounts=accounts,
                 events=events,
+                reports=reports,
                 last_backup=backups[0].ts if backups else None,
                 schema=(applied, latest_version()),
                 now=now,
@@ -169,6 +171,7 @@ def _attention(
     fetching: dict[str, Any] | None,
     accounts: Any,
     events: dict[str, int],
+    reports: int,
     last_backup: datetime | None,
     schema: tuple[int, int],
     now: datetime,
@@ -181,8 +184,14 @@ def _attention(
 
     items: list[dict[str, Any]] = []
 
-    def add(level: str, text: str, tab: str | None) -> None:
-        items.append({"level": level, "text": text, "tab": tab})
+    def add(level: str, text: str, tab: str | None, count: int | None = None) -> None:
+        item = {"level": level, "text": text, "tab": tab}
+        # A tab badge names how many things need attention. Most items are one
+        # thing; the report inbox is a count, because two reports are two
+        # separate people waiting rather than one card about two.
+        if count is not None:
+            item["count"] = count
+        items.append(item)
 
     applied, expected = schema
     if applied != expected:
@@ -278,6 +287,20 @@ def _attention(
     if events.get("error"):
         count = events["error"]
         add("warn", f"{count} error{'s' if count != 1 else ''} in the last day.", "events")
+
+    # A report is a person asking for help, not a fault in the appliance. It is
+    # still "does anything need me": the inbox is the one place only an
+    # administrator can answer, and a count here is what makes the Reports tab
+    # findable without opening every tab in turn.
+    if reports:
+        noun = "report" if reports == 1 else "reports"
+        add(
+            "warn",
+            f"{reports} {noun} from a window {'is' if reports == 1 else 'are'} "
+            "waiting for an administrator.",
+            "reports",
+            reports,
+        )
 
     if last_backup is None:
         add(

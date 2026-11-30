@@ -167,6 +167,15 @@ that may no longer be the write the verdict applies to. It is held with the wait
 and never written to the log. The verdict itself is unchanged in where it goes:
 the branch's inbox, which any socket on the branch can post to (D63).
 
+**A report is an ordinary `/api` write, not a new link.** The chat window's
+`POST /api/reports` goes through the same client forward as every other read and
+write; the core stores the words, the snapshot and the screenshot, and appends
+one audit entry. The administration page reads the inbox and the picture through
+`/api/admin/reports`, the same forward with an administrator's session. There is
+no socket, no port and no outbound path from the appliance: the report stays in
+the database, and an administrator who copies it into a tracker is using their
+own browser's network, not Neuman's.
+
 ## The client link
 
 A client is an API consumer with a session. It logs in over `bind:port`, keeps

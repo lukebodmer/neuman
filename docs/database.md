@@ -18,7 +18,7 @@ initial file carries the reasoning for every table; this page is the map.
 
 ## Everything in it
 
-Nineteen tables plus the migrator's own bookkeeping. `→` marks a foreign
+The tables below, plus the migrator's own bookkeeping. `→` marks a foreign
 key and names its delete behaviour; **bold** marks the primary key.
 
 | Table | Key | Columns | Holds |
@@ -38,6 +38,8 @@ key and names its delete behaviour; **bold** marks the primary key.
 | `session_images` | **`sha256`** TEXT | `media_type` TEXT, `data` BYTEA, `created_at` TSTZ | The one copy of each image's bytes, content-addressed. No foreign key: one picture may be referenced by several sessions. |
 | `session_image_refs` | **(`session_id`, `sha256`)** | `session_id` → `agent_sessions` CASCADE | The reference graph that roots each image. An image is collected only when no row names it. Indexed by `sha256`. |
 | `session_search` | **`session_id`** → `agent_sessions` CASCADE | `document` TSVECTOR, `body` TEXT | A derived, rebuildable full-text view over what was *said* in a session. GIN on `document`. |
+| `reports` | **`id`** TEXT | `account_id` → `accounts` CASCADE, `session_id` TEXT, `branch_id` TEXT, `seq` BIGINT, `created_at` TSTZ, `description` TEXT, `snapshot` JSONB, `read_at` TSTZ, `closed_at` TSTZ, `handled_by` TEXT, `note` TEXT, `screenshot_sha256` TEXT, `screenshot_media` TEXT, `screenshot_bytes` BIGINT | One support request from a window to the appliance's administrators. Session and branch are pointers, not keys, so a report outlives a purged transcript. Indexed by status, account, and unread. |
+| `report_screenshots` | **`report_id`** → `reports` CASCADE | `media_type` TEXT, `data` BYTEA | The one picture a report may carry, beside the row so the inbox list never reads it. |
 | `usage_daily` | **(`account_id`, `day`)** | `account_id` → `accounts` CASCADE, `settled` BIGINT, `reserved` BIGINT, `updated_at` TSTZ | Per-account, per-day token accounting. |
 | `usage_reservations` | **`id`** TEXT | `account_id` TEXT, `day` DATE, `tokens` BIGINT, `created_at` TSTZ, (`account_id`, `day`) → `usage_daily` CASCADE | Individual in-flight reservations. Indexed by `created_at` so orphans can be swept by age. |
 | `tasks` | **`id`** TEXT | `account_id` → `accounts` CASCADE, `name` TEXT, `workspace` TEXT, `run_root` TEXT, `machine` TEXT NOT NULL, `inputs` JSONB `[]`, `steps` JSONB, `schedule` JSONB, `outputs` JSONB `[]`, `enabled` BOOL `true`, `created_at` TSTZ, `updated_at` TSTZ, `next_run_at` TSTZ, `last_run_at` TSTZ | An account's saved recipe (D92–D97). `steps` and `inputs` are the `task` contract's shapes. Indexed by `(account_id, created_at DESC)`, and partially by `next_run_at` for the scheduler. |
@@ -288,6 +290,25 @@ never describe an event that does not exist.
 collection a crash interrupted instead of leaving the bytes forever. See
 `docs/decisions.md` D28 and N148.
 
+## Reports
+
+**`reports`** — one person asking the appliance's administrators for help. It
+carries what only the *window* knows: the words, a snapshot of the page's state,
+and optionally a screenshot. `session_id` and `branch_id` are **text pointers,
+not foreign keys**: retention may purge the transcript, while the report remains
+the record that someone asked about it. `account_id` is a foreign key and
+cascades with the account. `read_at` and `closed_at` are nullable timestamps
+rather than a status string; new is unread, open is read and not closed, closed
+is closed. `handled_by` is the administrator who closed it.
+
+**`report_screenshots`** — the picture, one per report, cascading with the
+report. It is a table rather than a column on every list read for the reason
+`session_images` is: the backup is a `pg_dump`, and a page of reports must not
+carry the pictures it is not showing. Deleting the report deletes the picture;
+there is no separate retention clock, because a report is a support record an
+administrator closes and deletes deliberately rather than a conversation that
+ages out.
+
 **`session_search`** — a derived, rebuildable full-text view over what was
 *said* in each session, for the client's session filter (D52).
 Same shape as `audit_search` and the same guarantee: rebuilding it never touches
@@ -344,7 +365,8 @@ Actions include `identity.account_created`, `identity.bootstrap_admin`,
 `policy.overlay_set`, `policy.overlay_cleared`, `policy.auto_accept`,
 `settings.baseline_set`, `settings.role_renamed`, `settings.prompt_set`,
 `settings.tool_package_enabled`, `settings.tool_package_disabled`, `tool.dispatch`,
-`tool.denied`, `ops.backup`, and `ops.restore`.
+`tool.denied`, `report.filed`, `report.list`, `report.read`, `report.close`,
+`report.delete`, `ops.backup`, and `ops.restore`.
 
 Governance events are emitted by core operations, never by transport surfaces,
 so a surface cannot bypass the chain (D8). Tampering is not prevented — root
