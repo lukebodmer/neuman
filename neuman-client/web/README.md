@@ -1104,10 +1104,10 @@ for the row highlighted beside it.
 **The card is one height.** It used to be `max-height`, so it grew and shrank
 with whichever panel held the most rows: a folder of two entries next to a
 preview of a ten-entry one dragged the whole box — and the path you were reading
-— up and down under the pointer. The height is fixed at `min(340px,
+— up and down under the pointer. The height is fixed at `min(420px,
 --headroom-cap)`, where the cap is the room above the control that opened the
 chooser, at every depth and every selection, and each panel scrolls its own rows
-inside it. The 340px maximum is the taste limit; the `38vh` term is gone because
+inside it. The 420px maximum is the taste limit; the `38vh` term is gone because
 the card is no longer anchored to the composer's top edge. The cost is empty
 space in a short directory, which is much cheaper than a window that moves while
 you aim at it.

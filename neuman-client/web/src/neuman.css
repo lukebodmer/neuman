@@ -1166,9 +1166,9 @@
        reading — up and down under the pointer. The height is now the same at
        every level and every selection, and each panel scrolls its own rows
        inside it. */
-    /* The 340px maximum is the taste limit; the measured cap is the room
+    /* The 420px maximum is the taste limit; the measured cap is the room
        above the control that opened the chooser. */
-    height: min(340px, var(--headroom-cap));
+    height: min(420px, var(--headroom-cap));
     /* The *rows* scroll, not the menu. The filter field is the first child and
        scrolling the menu would carry it off the top — a field that disappears
        as you look down the list it filters. */

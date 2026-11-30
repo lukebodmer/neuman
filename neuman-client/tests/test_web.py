@@ -584,7 +584,7 @@ def test_the_card_is_one_height_and_the_chip_belongs_to_one_row():
 
     menu = re.search(r"#cwd-menu, #attach-menu \{(.*?)\n  \}", css, re.S)
     assert menu, "the chooser's box is gone; this test would pass vacuously"
-    assert "height: min(340px, var(--headroom-cap));" in menu.group(1), (
+    assert "height: min(420px, var(--headroom-cap));" in menu.group(1), (
         "the card is still sized by its contents, so it will jerk as panels change"
     )
     assert "max-height" not in menu.group(1), (

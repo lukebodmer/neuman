@@ -2895,7 +2895,7 @@ places are a stylesheet rule and a state class rather than two stylesheet rules.
 **Later.** The cards now open from the chip or button that opened them, so the
 measurement is taken from that control's top (`--anchor-headroom`); `--headroom`
 survives as the fallback before a card is placed. The two choosers dropped their
-`38vh` taste limit for a 340px maximum; the tools and models panels keep theirs.
+`38vh` taste limit for a fixed maximum; the tools and models panels keep theirs.
 
 
 ### N136 — The session list was a different width in each browser, and one kept shrinking
