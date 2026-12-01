@@ -58,12 +58,46 @@ connected and the release each one runs — the line to read before installing a
 release whose client floor moved (D111). One row per **(account, computer)**, so
 on a shared box it answers "who is on the dgx" rather than "somebody is".
 
+### Network
+
+What the appliance answers on, and the computers attached to it. The first
+card is the session surface: whether it is on loopback or on the network, the
+address and port, whether TLS is configured, and the URLs a client would point
+at — one per interface when it listens on every address. It warns in place
+about the one configuration that cannot work: listening beyond loopback with no
+TLS, where a Neuman client refuses to send a password and anything else that
+speaks HTTP will send one in clear.
+
+Two things it deliberately cannot do, and says so: test that a name resolves or
+that the firewall lets the port through, and name *the* URL when a proxy or NAT
+sits in front. `curl <address>/versions` from another machine answers the first
+two, and that route needs no credential on purpose.
+
+**Check again** re-reads. The second card is the client serving the page — the
+computer it runs on and the address it dials — which is how a reverse proxy in
+front of a loopback core becomes visible: the client's address is a name, the
+core's bind is `127.0.0.1`, and the card says which is which.
+
+The section is read-only, and that is the design rather than a missing form
+(D129). These are the settings a *restart* changes, so they live in the
+deployment and the page names it:
+
+| Installation | What to edit |
+|---|---|
+| NixOS | `services.neuman.bind`, `.port`, `.tls.certificate` and `.tls.key` |
+| Ubuntu package | `NEUMAN_BIND`, `NEUMAN_PORT`, `NEUMAN_TLS_CERT`, `NEUMAN_TLS_KEY` in `/etc/neuman/server.env` |
+
+Then `systemctl restart neuman-server`. The database holds none of it and
+neither does this page; `neuman-admin status` prints the same three facts for a
+script.
+
 ### Machines
 
 Every computer any account's client has connected from, what it runs, and
-whether it is online now (D112). A machine is a named place dispatches execute;
-it is scoped to an account, because what each person can read there differs, so
-one physical box appears once per person and the label is what groups them.
+whether it is online now (D112) — listed on the **Network** tab. A machine is a
+named place dispatches execute; it is scoped to an account, because what each
+person can read there differs, so one physical box appears once per person and
+the label is what groups them.
 
 - **Notes** is the only field you write, and it is the one the appliance cannot
   learn: what is installed there. "FreeSurfer 7.4, ANTs 2.5, CUDA 12, atlas at

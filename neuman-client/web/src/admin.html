@@ -45,6 +45,15 @@
             <span class="admin-nav-label">Overview</span>
           </button>
 
+          <!-- The appliance itself: what it answers on and what has connected.
+               Beside Overview because it is the second thing an operator setting
+               one up needs, and before Access for the same reason. -->
+          <p class="admin-nav-group">Appliance</p>
+          <button type="button" data-tab="network" aria-current="false" title="Network">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M3 12h18" /><path d="M12 3c2.4 2.6 3.7 5.6 3.7 9s-1.3 6.4-3.7 9c-2.4-2.6-3.7-5.6-3.7-9S9.6 5.6 12 3z" /></svg>
+            <span class="admin-nav-label">Network</span>
+          </button>
+
           <p class="admin-nav-group">Access</p>
           <button type="button" data-tab="accounts" aria-current="false" title="Accounts">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5" /><path d="M5 20c0-3.3 3.1-5.6 7-5.6s7 2.3 7 5.6" /></svg>
@@ -143,14 +152,50 @@
                 <div id="overview-now" class="admin-card"></div>
                 <div id="overview-today" class="admin-card"></div>
               </div>
-              <!-- The machines any client has connected from: what each one runs,
-                   and the one fact the appliance cannot learn — what is
-                   installed there. Told to the model, because the handshake
-                   advertises Neuman's own tools and says nothing about PATH
-                   (D112). -->
-              <div id="overview-machines" class="admin-card"></div>
               <div id="overview-recent" class="admin-card"></div>
               <p id="overview-about" class="dim admin-stamp"></p>
+            </div>
+          </section>
+
+          <section id="tab-network" class="admin-section hidden">
+            <!-- Read-only, and the head says so: every value here is written by
+                 the deployment (the NixOS module or /etc/neuman/server.env) and
+                 read by the server once at startup, because a listen address is
+                 a thing a restart changes rather than a thing policy changes
+                 (D68, D104). The section's job is to say what is in force and
+                 name the file that changes it. -->
+            <header class="admin-page-head">
+              <div class="admin-page-head-text">
+                <h1>Network</h1>
+                <p>What this appliance answers on, and the computers that have connected to it. Read-only: the address, the port and TLS are deployment settings, named at the foot of the first card.</p>
+              </div>
+              <div class="admin-page-actions">
+                <button id="network-check" type="button">Check again</button>
+              </div>
+            </header>
+            <div class="admin-page-body">
+              <div class="admin-card">
+                <h2>The session surface <span class="admin-tip" data-tip="The one port that faces anything: every client and every API request arrives here. It is loopback unless the deployment moves it."></span></h2>
+                <div id="network-problems" class="network-problems"></div>
+                <dl id="network-surface" class="admin-facts"></dl>
+                <div id="network-urls" class="network-urls"></div>
+                <p class="dim admin-hint">
+                  This page cannot test reachability. Whether a name resolves here, whether the
+                  firewall lets the port through, and whether a proxy sits in front are facts about
+                  your network, not about this process. From another machine,
+                  <code>curl &lt;address&gt;/versions</code> answers the first two — that route needs no
+                  credential on purpose.
+                </p>
+                <div id="network-where" class="network-where"></div>
+              </div>
+              <div id="network-client" class="admin-card"></div>
+              <!-- The computers any account's client has connected from: what
+                   each one runs, and the one fact the appliance cannot learn —
+                   what is installed there. Told to the model, because the
+                   handshake advertises Neuman's own tools and says nothing about
+                   PATH (D112). -->
+              <div id="network-machines" class="admin-card"></div>
+              <p id="network-stamp" class="dim admin-stamp"></p>
             </div>
           </section>
 

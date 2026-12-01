@@ -4162,6 +4162,50 @@ Final until explicitly reversed here, with a new entry.
   read audit and no picture; the administrator would be back to asking the
   person to reproduce it.
 
+- **D129 — The administration page reports the network and does not set it.**
+  Its **Network** section answers what a new deployment asks first: whether the
+  session surface is on loopback or on the network, at what address a client
+  would reach it, and which computers are attached. The address, the port, TLS
+  and the machines are read at request time — from `Settings` and from the
+  host — and nothing is stored. The first three stay where D68 and D104 put
+  them, the module or `/etc/neuman/server.env`, applied by a restart; the
+  section names both spellings and the restart command, and
+  `neuman-admin status` carries the same three facts for a script.
+
+  **Why not let it write them, which is what an operator asks for.** Four
+  reasons, each sufficient. The server cannot apply a listen-address change:
+  there is no root component (D1), the unit is `User=neuman` under
+  `ProtectSystem=strict`, and a process that re-execs itself takes the admin
+  socket down with it — the one surface that could undo a bad bind, on a
+  headless appliance whose only way back is a console. The page is served by a
+  *client* over that same port, so the tab that changed the bind is the first
+  thing to stop working, and a self-revert would be as invisible as the change.
+  A database value would be a third home for a fact that already has two (the
+  module and the package's conffile), the second source D68 removed: a copy
+  that stops being true after the first edit. And it would not fix the failure
+  it is reached for — a port opened in the page and closed by
+  `networking.firewall` is indistinguishable, from inside, from one that is not
+  bound at all.
+
+  **What it costs.** An operator who came to change the address leaves with a
+  file to edit and a unit to restart: a longer path than a form, and on NixOS a
+  rebuild rather than a restart. The section cannot warn about a firewall it
+  does not own, so its "what this page cannot know" paragraph is the whole of
+  that guidance.
+
+  **Rejected: a privileged helper that owns the listener** — a small root unit
+  taking a request over a socket. It would make the page able to apply the
+  change, and it would add a root component to an appliance whose security
+  model states there is none (D1), for a value an operator changes once per
+  machine.
+
+  **Rejected: storing the value and letting a restart pick it up.** That is the
+  shape D104's closing paragraph names: the deployment owns a value and the
+  page says so, never a seed that is consumed once and then lies. If Nix-side
+  configuration returns, it returns as the assertion the pin was trying to be,
+  over the whole runtime document — not as one field where the module and the
+  panel both claim a vote.
+
 ## Platform ground truth
 
 Facts about Linux, Postgres, Python, and Nix that the design must assume.

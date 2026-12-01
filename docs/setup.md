@@ -66,6 +66,13 @@ Or keep the default loopback bind and put a reverse proxy in front. The default
 is loopback because exposing the session surface is a decision, not something to
 inherit (D1); the client refuses `http://` to anything but loopback (below).
 
+Whichever you chose, the administration page's **Network** section reports what
+is actually in force — loopback or network, the port, whether TLS is on, the
+addresses a client could use, and the computers that have connected — once you
+have a client to open it with. It is read-only on purpose: these are the
+settings a restart changes, so it names the block above rather than editing it
+(D129, [administration](administration.md#network)).
+
 ### The client, on the machine the human uses
 
 The core decides; nothing runs on it. The executor, the chat UI and the browser

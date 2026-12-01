@@ -340,6 +340,7 @@ async function signIn() {
 
 const loaders = {
   overview: loadOverview,
+  network: loadNetwork,
   accounts: loadAccounts,
   groups: loadGroups,
   roles: loadRoles,
@@ -376,6 +377,10 @@ function showTab(name, remember = true) {
   // visit re-reads it: a remembered total would be from the first visit and
   // would look current (D69: a number with no timestamp is a rumour).
   if (name === "usage") loaded.delete("usage");
+  // The Network section is a snapshot of a live thing: a restart rebinds, a
+  // laptop closes, a proxy comes up. Every visit re-reads rather than showing
+  // what the last visit saw (D69: a value with no time on it is a rumour).
+  if (name === "network") loaded.delete("network");
   // Reports are the one list that arrives from outside the page's own actions:
   // a new one lands while the operator is on another tab, so a cached list
   // would be a claim about the inbox rather than the inbox.
@@ -493,7 +498,6 @@ function paintOverview(body) {
   paintAttention(body.attention);
   paintNow(body.now);
   paintToday(body.today);
-  paintMachines();
   paintRecent(body.recent);
   const about = body.about;
   const schema =
@@ -652,23 +656,27 @@ function dollars(usd) {
 // The computers any account's client has connected from (D112), and the one
 // field on that row an operator writes.
 //
-// Its own read rather than part of the overview response: the overview is a
-// snapshot with a GPU sample attached and a card that failed to load must not
-// take the rest of the page with it. Re-read on every overview tick — a machine
-// comes and goes — but never while somebody is typing in a notes box, because
-// replacing the input underneath a cursor is how a settings page loses an edit.
+// Its own read rather than part of the Network response: the surface facts and
+// the machine list come from two routes and a card that failed to load must not
+// take the other with it. Read when the section opens and on **Check again**
+// — a machine comes and goes — but never while somebody is typing in a notes
+// box, because replacing the input underneath a cursor is how a settings page
+// loses an edit.
 let machinesBusy = false;
 
 async function paintMachines() {
-  const card = $("overview-machines");
+  const card = $("network-machines");
   if (!card || machinesBusy) return;
   if (card.contains(document.activeElement)) return;
   machinesBusy = true;
   try {
     renderMachines(card, (await api("GET", "/api/admin/machines")).machines || []);
-  } catch {
-    // The next tick tries again. A machine list that cannot be read is not
-    // worth a card saying so, on top of whatever the overview already says.
+  } catch (error) {
+    // It has its own card here, so it says so: on the overview this was one
+    // list among many and silence was better than a line about a failure the
+    // rest of the page already implied.
+    card.replaceChildren(element("h2", null, "Machines"));
+    card.append(element("p", "dim", `The machine list could not be read: ${error.message}`));
   } finally {
     machinesBusy = false;
   }
@@ -738,6 +746,222 @@ function renderMachines(card, machines) {
     list.append(row);
   }
   card.append(list);
+}
+
+// -- network ----------------------------------------------------------------
+
+// What this appliance answers on, and the computers attached to it. Read-only
+// by design: the address, the port and TLS are deployment settings the server
+// read once at startup, and a page that wrote them would be a second copy of a
+// value that only takes effect after a restart it cannot perform — taking the
+// admin socket with it, which is the one surface that could undo the mistake
+// (D68, D104). So the section reports what is in force and names the file that
+// changes it.
+
+async function loadNetwork() {
+  // The machine list is its own read with its own card, so the two are asked
+  // for together rather than one waiting on the other: a failure in either must
+  // leave the other drawn.
+  let body;
+  try {
+    [body] = await Promise.all([api("GET", "/api/admin/network"), paintMachines()]);
+  } catch (error) {
+    // A page newer than the appliance is the supported direction (D111): this
+    // section ships with the client, and the server updates on its own, slower
+    // schedule — so against an older server the route is simply not there. Said
+    // here rather than as the page's error banner, because nothing is broken.
+    const message =
+      `This appliance is older than this page and does not report its network ` +
+      `settings (${error.message}). \`neuman-admin status\` on the appliance still ` +
+      `prints the address, the port and whether TLS is on.`;
+    $("network-problems").replaceChildren(element("p", "dim", message));
+    for (const id of ["network-surface", "network-urls", "network-where"]) {
+      $(id).replaceChildren();
+    }
+    $("network-stamp").textContent = "";
+    paintWindowClient({});
+    return;
+  }
+  paintNetwork(body);
+  paintWindowClient(body);
+  const when = body.read_at ? `read ${reportWhen(body.read_at)}` : "read just now";
+  $("network-stamp").textContent = body.hostname ? `${when} on ${body.hostname}` : when;
+}
+
+// What `bind` means, in the words the operator was looking for. `0.0.0.0:8443`
+// is not a URL and not a sentence; "every address on this machine" is both.
+function reachSentence(surface) {
+  if (surface.reach === "loopback") {
+    return "this computer only — nothing on your network can reach it";
+  }
+  if (surface.reach === "every-address") return "every address on this machine";
+  if (surface.reach === "one-address") return `this machine, at ${surface.bind}`;
+  return String(surface.bind || "unknown");
+}
+
+function paintNetwork(body) {
+  const surface = body.surface || {};
+
+  const problems = $("network-problems");
+  problems.replaceChildren();
+  if ((body.problems || []).length) {
+    const list = element("ul", "admin-attention");
+    for (const item of body.problems) {
+      const row = element("li", item.level === "error" ? "error" : null);
+      row.append(element("span", "admin-attention-text", item.text));
+      list.append(row);
+    }
+    problems.append(list);
+  }
+
+  const facts = $("network-surface");
+  facts.replaceChildren();
+  const fact = (label, value, warn = false) => {
+    facts.append(element("dt", null, label), element("dd", warn ? "warn" : null, value));
+  };
+  fact("Listening on", `${surface.bind}:${surface.port}`);
+  fact("Reach", reachSentence(surface));
+  fact(
+    "TLS",
+    surface.tls ? "configured on this port" : "not configured here",
+    !surface.tls && surface.reach !== "loopback"
+  );
+
+  // Candidates, not *the* URL: whether one resolves, is routable from the
+  // client's network, or survives a proxy is the paragraph below the card.
+  const urls = $("network-urls");
+  urls.replaceChildren();
+  if ((body.urls || []).length) {
+    urls.append(element("p", "dim", "A client would point at:"));
+    const list = element("ul", "network-url-list");
+    for (const row of body.urls) {
+      const item = element("li");
+      item.append(element("code", null, row.url));
+      if (row.interface) item.append(element("span", "dim", `on ${row.interface}`));
+      list.append(item);
+    }
+    urls.append(list);
+  }
+
+  const where = $("network-where");
+  where.replaceChildren();
+  const deployment = body.deployment || {};
+  where.append(element("h2", null, "Where this is set"));
+  const lines = element("dl", "admin-facts");
+  const line = (label, value) => {
+    lines.append(element("dt", null, label), element("dd", "mono", value));
+  };
+  line("NixOS", deployment.nixos || "");
+  line("Ubuntu package", deployment.package || "");
+  line("Then", deployment.restart || "");
+  where.append(lines);
+  where.append(
+    element(
+      "p",
+      "dim admin-hint",
+      "Neither this page nor the database holds these: the server reads them from the " +
+        "deployment when it starts, so a change takes effect on the next restart and " +
+        "nowhere else (D104)."
+    )
+  );
+}
+
+// What the client serving this page is pointed at, beside what the core is bound
+// to. It is the one comparison neither side can make alone: `/api/local` answers
+// from this process and the bind comes from the core, and a proxy in front of a
+// loopback core is exactly the deployment where the two differ and nothing else
+// says so (D111, D114).
+async function paintWindowClient(body) {
+  const card = $("network-client");
+  card.replaceChildren(element("h2", null, "The client serving this page"));
+
+  let local = null;
+  try {
+    const response = await fetch("/api/local", {
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    if (response.ok) local = await response.json();
+  } catch {
+    // The daemon is restarting. One line is the honest answer; a card of blanks
+    // would look like a client with nothing to say.
+  }
+  if (!local) {
+    card.append(
+      element(
+        "p",
+        "dim",
+        "This client is not answering, so it cannot say which address it uses."
+      )
+    );
+    return;
+  }
+
+  const facts = element("dl", "admin-facts");
+  const fact = (label, value, warn = false) => {
+    facts.append(element("dt", null, label), element("dd", warn ? "warn" : null, value));
+  };
+  fact("Computer", local.machine || "unnamed");
+  fact(
+    "Appliance address",
+    local.server || "not set — this client is showing its sign-in card"
+  );
+  card.append(facts);
+
+  const note = addressNote(local.server, body.surface || {}, body.interfaces || []);
+  if (note) card.append(element("p", "dim admin-hint", note));
+}
+
+// The host names this core itself answers on: its bind when that is one
+// address, every interface address when it is all of them, and loopback when it
+// is loopback. Anything else a client is configured with is DNS, a proxy or a
+// tunnel — a different question from "is this the same appliance".
+function ownHosts(surface, interfaces) {
+  const hosts = new Set();
+  if (surface.reach === "every-address") {
+    for (const row of interfaces) {
+      for (const address of row.addresses || []) hosts.add(address);
+    }
+  } else if (surface.reach === "one-address") {
+    if (surface.bind) hosts.add(surface.bind);
+  } else {
+    for (const name of ["127.0.0.1", "localhost", "::1", "[::1]"]) hosts.add(name);
+    if (surface.bind) hosts.add(surface.bind);
+  }
+  return hosts;
+}
+
+function addressNote(server, surface, interfaces) {
+  if (!server) return null;
+  let url;
+  try {
+    url = new URL(server);
+  } catch {
+    return `${server} is not an address this page can read.`;
+  }
+  const port = url.port ? Number(url.port) : url.protocol === "https:" ? 443 : 80;
+
+  if (!ownHosts(surface, interfaces).has(url.hostname)) {
+    // A name or address this appliance does not hold: something is in front of
+    // it and the port is the front's own. Comparing that to the core's port is
+    // how the ordinary reverse-proxy deployment would be drawn as a mistake.
+    if (surface.reach === "loopback") {
+      return (
+        `The core listens on ${surface.bind}, which is this machine only, so ` +
+        `this client reaches it through a proxy or a tunnel in front of it.`
+      );
+    }
+    return null;
+  }
+  if (surface.port && port !== surface.port) {
+    // The failure with no other symptom: two appliances, or a typo'd port, and
+    // every request goes somewhere that is not this one.
+    return (
+      `This client uses port ${port} on this appliance; the session surface ` +
+      `listens on ${surface.port} — one of the two is another port.`
+    );
+  }
+  return null;
 }
 
 function paintToday(today) {
@@ -4937,6 +5161,13 @@ $("verify-audit").onclick = () => {
 $("load-events").onclick = () => {
   loaded.delete("events");
   loadEvents().catch((error) => note(error.message, true));
+};
+// The surface can change under an open tab — a restart rebinds, a laptop closes —
+// so the section is re-read on the press rather than polled: nothing here moves
+// often enough to be worth a request every few seconds.
+$("network-check").onclick = () => {
+  loaded.delete("network");
+  loadNetwork().catch((error) => note(error.message, true));
 };
 
 boot();

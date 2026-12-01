@@ -1178,6 +1178,53 @@ body.admin .admin-chip-remove:hover {
   font-size: 12px;
   margin: 8px 0 0;
 }
+/* The Network section. An address is read character by character and copied
+   into another machine's configuration, so it is monospaced and wraps rather
+   than being cut; the interface it belongs to sits beside it in the dim tone,
+   because "which address" is the question the list answers. */
+.network-urls {
+  margin: 12px 0;
+}
+/* Only when something is wrong: an empty div with a margin would push the facts
+   down on every healthy appliance. */
+.network-problems:not(:empty) {
+  margin-bottom: 12px;
+}
+.network-url-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.network-url-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.network-url-list code,
+.admin-facts dd.mono {
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+/* A card with nothing to say draws nothing: the older-appliance path clears
+   these, and an empty block would leave its margins and its rule behind. */
+.network-urls:empty,
+.network-where:empty {
+  display: none;
+}
+/* The deployment lines are a different question from the facts above them, and
+   a rule is cheaper than a third card. */
+.network-where {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.network-where .admin-facts {
+  margin-bottom: 0;
+}
 /* A section's edit controls are small, because they serve the form rather than
    compete with it: one filled Save, a Cancel that is only a word, and Clear set
    apart at the far edge, because it undoes everything the others do not. */
