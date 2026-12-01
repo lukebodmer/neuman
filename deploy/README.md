@@ -36,8 +36,11 @@ The deb installs:
 | `/usr/share/neuman/registry` | tool manifests and packages (D3) |
 | `/usr/lib/systemd/system/neuman-server.service` | the unit, with the module's sandbox |
 | `/usr/lib/systemd/system/neuman-fetch.service` | the weights fetcher the administration page's download uses |
-| `/usr/lib/tmpfiles.d/neuman.conf` | `/run/neuman` and the backup directory |
+| `/usr/lib/systemd/system/neuman-runtime.service` | the local-model host, shipped but not enabled until `NEUMAN_LLAMA_SERVER` is set |
+| `/usr/lib/neuman/gpu-sample.py` | the sampler the runtime unit runs for the panel's GPU bar |
+| `/usr/lib/tmpfiles.d/neuman.conf` | `/run/neuman`, its GPU directory, and the backup directory |
 | `/etc/neuman/server.env` | deployment settings — a conffile |
+| `/etc/neuman/runtime.env` | where `NEUMAN_LLAMA_SERVER` is named — a conffile |
 
 `postinst` creates the `neuman` user and group, the directories, and the
 Postgres role and database; it enables and starts both the server and the
@@ -61,9 +64,11 @@ gap it is.
 
 The client is not in this package. The administration page is served by a
 client, so until one connects the server is administered with `neuman-admin`
-over the socket. The weights fetcher is packaged and enabled; local models are
-not runnable out of the box: `neuman-runtime` needs `NEUMAN_LLAMA_SERVER`,
-which a distribution has to supply.
+over the socket. The weights fetcher is packaged and enabled. The local-model
+host is packaged too, but not enabled: `neuman-runtime` executes a
+`llama-server` that Ubuntu 24.04 does not supply. Install a CUDA build, set
+`NEUMAN_LLAMA_SERVER` in `/etc/neuman/runtime.env`, then
+`systemctl enable --now neuman-runtime.service`.
 
 **The repository is the update channel** (D111). `ubuntu/repo.sh OUTDIR *.deb`
 writes a static apt tree — `pool/`, `Packages`, `Release`, and `InRelease` /

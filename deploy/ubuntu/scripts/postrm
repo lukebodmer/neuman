@@ -10,6 +10,7 @@ case "${1:-}" in
         # stay behind pointing at nothing. An upgrade keeps them.
         deb-systemd-helper disable neuman-server.service >/dev/null 2>&1 || true
         deb-systemd-helper disable neuman-fetch.service >/dev/null 2>&1 || true
+        deb-systemd-helper disable neuman-runtime.service >/dev/null 2>&1 || true
         ;;
 esac
 if [ -d /run/systemd/system ]; then

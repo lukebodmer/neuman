@@ -4913,7 +4913,8 @@ alternative on a machine with no third-party apt source is no browser at all.
   Debian revision, `0.1.1+deb1`: `0.1.1-1` is not usable because nfpm turns the
   hyphen into `~`, which sorts *below* the un-revisioned `0.1.1` it must
   replace. `deploy/README.md` and `platforms.md` say the fetcher is packaged
-  while `neuman-runtime` still needs a distribution's `NEUMAN_LLAMA_SERVER`.
+  and enabled, and that `neuman-runtime.service` is packaged too but stays
+  disabled until the operator supplies a distribution's `NEUMAN_LLAMA_SERVER`.
 - **The lesson:** a package that installs a daemon binary also installs the unit
   that runs it, and `start` is not `enable`. An Ubuntu acceptance test has to
   include the administration page's model download — the server's `/healthz`

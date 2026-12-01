@@ -50,11 +50,23 @@ contents:
   # process with egress and write access to the weights (D79).
   - src: "@STAGE@/usr/lib/systemd/system/neuman-fetch.service"
     dst: /usr/lib/systemd/system/neuman-fetch.service
+  # The local-model host is shipped but not enabled: it needs a `llama-server`
+  # Ubuntu does not package (D107). The unit is still the package's, so the
+  # sandbox and the server's expectations are one implementation.
+  - src: "@STAGE@/usr/lib/systemd/system/neuman-runtime.service"
+    dst: /usr/lib/systemd/system/neuman-runtime.service
+  - src: "@STAGE@/usr/lib/neuman/gpu-sample.py"
+    dst: /usr/lib/neuman/gpu-sample.py
   - src: "@STAGE@/usr/lib/tmpfiles.d/neuman.conf"
     dst: /usr/lib/tmpfiles.d/neuman.conf
   # A conffile: an upgrade must not overwrite what the operator set.
   - src: "@STAGE@/etc/neuman/server.env"
     dst: /etc/neuman/server.env
+    type: config
+  # Where the operator names the llama-server this package does not supply. A
+  # conffile so an upgrade cannot erase the path.
+  - src: "@STAGE@/etc/neuman/runtime.env"
+    dst: /etc/neuman/runtime.env
     type: config
   # The server is never taken by unattended-upgrades, because a migration is
   # forward-only and the undo needs an administrator account (D111). A conffile,

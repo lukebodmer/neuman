@@ -43,6 +43,12 @@ if [ -d /run/systemd/system ]; then
     deb-systemd-helper enable neuman-fetch.service >/dev/null 2>&1 || true
     deb-systemd-invoke start neuman-server.service >/dev/null || true
     deb-systemd-invoke start neuman-fetch.service >/dev/null || true
+    # The runtime stays disabled until an operator supplies a llama-server
+    # (D107), but an upgrade must not leave one that was already enabled
+    # stopped until the next boot.
+    if systemctl is-enabled --quiet neuman-runtime.service 2>/dev/null; then
+        deb-systemd-invoke start neuman-runtime.service >/dev/null || true
+    fi
 fi
 
 cat <<'NOTE'
@@ -51,6 +57,11 @@ this server. Until a client connects, administer it over the socket:
 
   sudo usermod -aG neuman "$USER"     # then log out and back in
   neuman-admin bootstrap --name you
+
+Local models additionally need a CUDA `llama-server`, which Ubuntu does not
+package. After installing one, set its path in /etc/neuman/runtime.env and run:
+
+  sudo systemctl enable --now neuman-runtime.service
 
 NOTE
 exit 0

@@ -3155,6 +3155,18 @@ Final until explicitly reversed here, with a new entry.
   package:** the client, which is the larger half, and local models, because
   `neuman-runtime` needs a `llama-server` a distribution has to supply.
 
+  **The runtime unit ships; its `llama-server` does not.** The package carries
+  `neuman-runtime.service` and the GPU sampler, because they are Neuman's and
+  their sandbox is the security model's; leaving them to the operator would
+  give an Ubuntu appliance a different, weaker runtime under the same name.
+  The unit is deliberately not enabled: Ubuntu 24.04 packages no `llama.cpp`,
+  and bundling a CUDA build would make the appliance own a driver/CUDA matrix
+  and llama.cpp's security updates — the part of "local models" this decision
+  excludes. The operator installs the binary, names it in
+  `/etc/neuman/runtime.env`, and enables the unit. **The cost:** a local model
+  is one installation step beyond the package on Ubuntu, and that step is a
+  C++ runtime built for the machine's accelerator.
+
 - **D108 — The client also installs on Ubuntu 24.04, and the browser is the
   person's.** A `neuman-client` `.deb`, per user, with no root component: the
   client wheel, the tools (standard library only, one wrapper per manifest

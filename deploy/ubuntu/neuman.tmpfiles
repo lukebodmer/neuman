@@ -5,4 +5,5 @@
 # unit's: `/run/neuman` is root-owned on purpose, and the backup directory
 # lives under the state directory but is not the server's to create.
 d /run/neuman 0755 root root -
+d /run/neuman/gpu 0755 neuman neuman -
 d /var/lib/neuman/backups 0700 neuman neuman -

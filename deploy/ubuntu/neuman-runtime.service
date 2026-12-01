@@ -1,0 +1,56 @@
+[Unit]
+Description=Neuman local-model host
+Documentation=https://privateai.solutions/docs/platforms
+After=network.target
+# Not enabled by the package: it runs a `llama-server` that Ubuntu 24.04 does
+# not supply (D107). Set NEUMAN_LLAMA_SERVER in /etc/neuman/runtime.env, then
+# `systemctl enable --now neuman-runtime.service`.
+
+[Service]
+Type=simple
+User=neuman
+Group=neuman
+EnvironmentFile=-/etc/neuman/runtime.env
+Environment=NEUMAN_MODELS_DIR=/var/lib/neuman/models
+Environment=NEUMAN_RUNTIME_CONFIG=/var/lib/neuman/state/runtime.json
+Environment=NEUMAN_RUNTIME_DIR=/run/neuman/runtime
+Environment=NEUMAN_RUNTIME_CHAT_PORT=8081
+Environment=NEUMAN_RUNTIME_MAX_LOADED=1
+Environment="NEUMAN_GPU_SAMPLE_COMMAND=/usr/bin/python3 /usr/lib/neuman/gpu-sample.py /run/neuman/gpu/state.json"
+ExecStartPre=/bin/sh -c 'test -n "$$NEUMAN_LLAMA_SERVER" || { echo "NEUMAN_LLAMA_SERVER is unset; set it in /etc/neuman/runtime.env" >&2; exit 78; }'
+ExecStart=/usr/bin/neuman-runtime
+Restart=on-failure
+RestartPreventExitStatus=78
+RestartSec=5
+# A loaded 27B does not unload instantly.
+TimeoutStopSec=60
+
+# The GPU, and only here: the server keeps PrivateDevices, so the process the
+# untrusted network talks to never holds the device (D29, D78). The loopback
+# restriction is the module's: the runtime has no network reason.
+PrivateDevices=false
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictRealtime=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressAllow=localhost
+IPAddressDeny=any
+MemoryDenyWriteExecute=false
+
+# The control socket and the router's empty HOME; the weights are read-only
+# here because only the fetcher may write them (D79), and the sampler's file
+# is the one thing this unit writes outside its own directory.
+RuntimeDirectory=neuman/runtime
+RuntimeDirectoryMode=0750
+StateDirectory=neuman
+StateDirectoryMode=0750
+ReadOnlyPaths=-/var/lib/neuman/models
+ReadWritePaths=-/run/neuman/gpu
+
+[Install]
+WantedBy=multi-user.target

@@ -72,9 +72,11 @@ file to find.
   the prompt are settings of the appliance, made in the administration page.
 - The weights fetcher is in the package and runs as its own unit
   (`neuman-fetch.service`), because the administration page downloads model
-  files through it. Local models are not runnable out of the box:
-  `neuman-runtime` needs `NEUMAN_LLAMA_SERVER`, which means a `llama-server`
-  the distribution supplies.
+  files through it. The local-model host (`neuman-runtime.service`) is also in
+  the package but is not enabled: it needs `NEUMAN_LLAMA_SERVER`, which means a
+  `llama-server` the distribution supplies. Install one, name it in
+  `/etc/neuman/runtime.env`, then `systemctl enable --now
+  neuman-runtime.service`.
 
 **Upgrading.** `apt` is the whole mechanism (D111); the two commands above
 already installed it.
