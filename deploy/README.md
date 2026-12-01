@@ -62,12 +62,12 @@ un-revisioned `0.1.1` without moving the server's `__version__`. The `+deb`
 form is deliberate: nfpm converts a hyphen to `~`, which sorts below the
 version it is meant to replace.
 
-**Not yet proven on its target.** Nothing in `nix flake check` exercises this
-path: it runs on NixOS. The package has been inspected (control fields,
-conffile, maintainer scripts, registry load, config-error exit 78) and imported
-from its own tree, but the first install on a clean Ubuntu 24.04 host is still
-the acceptance test. Until a container or VM test exists, treat that as the
-gap it is.
+**Proven on one target, not in CI.** The package has been installed on a DGX
+Station V100 running Ubuntu 24.04, including the fetcher, the local-model host
+and the GPU sampler. `ubuntu/smoke.sh` is the post-install acceptance check.
+Nothing in `nix flake check` exercises this path: it runs on NixOS. Until a
+container or VM test exists, treat a new Ubuntu release as unproven, and run
+the smoke script on the first host that installs it.
 
 The client is not in this package. The administration page is served by a
 client, so until one connects the server is administered with `neuman-admin`
