@@ -81,6 +81,29 @@ file to find.
   (`neuman-gpu-sample.timer`), so the administration page shows the cards
   before a model is loaded; the runtime host also runs the sampler when a
   model loads or unloads. A machine with no NVIDIA device skips the service.
+- **Building `llama-server`.** Ubuntu 24.04 packages no llama.cpp, so the
+  local-model host needs one built for the card. Read the compute capability
+  (`nvidia-smi --query-gpu=name,compute_cap --format=csv`) and use that number
+  in `CMake`; a V100 is compute 7.0, which CUDA 13 no longer targets, so use
+  CUDA 12.9 for it. Install the result where the `neuman` user can execute it
+  — `/usr/local/bin`, not a home directory, because the unit has
+  `ProtectHome=true`:
+
+  ```bash
+  sudo apt install -y build-essential cmake
+  git clone https://github.com/ggml-org/llama.cpp
+  cmake -B llama.cpp/build -S llama.cpp \
+    -DGGML_CUDA=ON -DBUILD_SHARED_LIBS=OFF \
+    -DCMAKE_CUDA_ARCHITECTURES=70
+  cmake --build llama.cpp/build --config Release -j"$(nproc)"
+  sudo install -m 0755 llama.cpp/build/bin/llama-server /usr/local/bin/
+  ```
+
+  Then set `NEUMAN_LLAMA_SERVER=/usr/local/bin/llama-server` in
+  `/etc/neuman/runtime.env` and enable `neuman-runtime.service`. The same
+  build with `-DBUILD_SHARED_LIBS=OFF` keeps the ggml libraries inside the
+  binary; CUDA's own libraries remain dynamic and must be on the loader path
+  (`/etc/ld.so.conf.d/cuda.conf`, then `ldconfig`).
 
 **Upgrading.** `apt` is the whole mechanism (D111), but only when this server
 was installed from the Neuman repository. A server installed from the download

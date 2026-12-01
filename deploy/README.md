@@ -75,7 +75,9 @@ over the socket. The weights fetcher is packaged and enabled. The local-model
 host is packaged too, but not enabled: `neuman-runtime` executes a
 `llama-server` that Ubuntu 24.04 does not supply. Install a CUDA build, set
 `NEUMAN_LLAMA_SERVER` in `/etc/neuman/runtime.env`, then
-`systemctl enable --now neuman-runtime.service`.
+`systemctl enable --now neuman-runtime.service`. `docs/platforms.md#ubuntu-2404`
+has the build commands and the compute-capability/CUDA-version warning (a V100
+is 7.0 and needs CUDA 12.9, because CUDA 13 dropped it).
 
 The GPU sampler is a oneshot service on a 15-second timer, and the runtime
 host also runs it when a model loads or unloads. A machine without NVIDIA
