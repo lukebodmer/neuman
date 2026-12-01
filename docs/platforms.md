@@ -82,14 +82,31 @@ file to find.
   before a model is loaded; the runtime host also runs the sampler when a
   model loads or unloads. A machine with no NVIDIA device skips the service.
 
-**Upgrading.** `apt` is the whole mechanism (D111); the two commands above
-already installed it.
+**Upgrading.** `apt` is the whole mechanism (D111), but only when this server
+was installed from the Neuman repository. A server installed from the download
+page's `.deb` has no Neuman apt source, so `apt update && apt install
+--only-upgrade neuman` has nothing newer to find. Download the new file and
+install it directly:
 
 ```bash
 neuman-admin backup /var/lib/neuman/backups/pre-<version>-$(date +%F)
-sudo apt update && sudo apt install --only-upgrade neuman
+sudo apt install ./neuman_<version>_amd64.deb
 neuman-admin status
 ```
+
+With the repository configured, the same step is `sudo apt update && sudo apt
+install --only-upgrade neuman`. The package version can carry a Debian
+revision (`0.1.1+deb2`) when only the package changed; the server's own
+release stays `0.1.1`, which is what `/versions` and the client's floor
+compare. A packaging revision upgrades the un-revisioned package of the same
+release.
+
+**From 0.1.0 with conversations or tasks.** `0004_machine_required.sql` stops
+the server once and prints the SQL that names the computer for rows written
+before machines existed. Run it as the appliance's database user, then start
+the server again; [setup.md](setup.md#upgrading) has the statements and why the
+migration will not guess. A fresh appliance has no such rows and never sees
+this.
 
 `status` prints the build and the schema pair, and `applied == expected` is the
 check. The new release applies the migrations it carries as the server starts —
@@ -199,14 +216,34 @@ in the file beside it. Nothing needs to be run: the files are replaced, the
 running client notices its build id changed and exits into the new code at its
 next idle moment — never mid-job — and the window reconnects on its own.
 
+That is true from 0.1.1 onward, when the build-id watcher arrived. A client
+older than 0.1.1 has no watcher: installing 0.1.2 over it replaces the files
+but leaves the old process serving the new page, which then calls routes the
+old process does not have (`/api/local` was the visible one). After that one
+upgrade, restart the user units:
+
+```bash
+systemctl --user daemon-reload
+systemctl --user restart neuman-client.service neuman-browser.service
+```
+
+The same restart is the recovery if `doctor` or the window reports the client
+process and the installed build id disagree.
+
 When the appliance refuses this client because it speaks a shape the appliance
 no longer does, the window says so: the two versions, which one is older, and
 `sudo apt update && sudo apt install --only-upgrade neuman-client` with a copy
 button. It is the same sentence `doctor` prints.
 
 A machine installed from a downloaded `.deb` with no repository configured does
-not update itself; the banner and `doctor` still name the command, and the
-download page is the way to a newer file.
+not update itself; install the newer file directly:
+
+```bash
+sudo apt install ./neuman-client_<version>_amd64.deb
+```
+
+From 0.1.2 onward the running client notices the changed build id and restarts
+itself; a client older than 0.1.1 needs the user-unit restart above once.
 
 ### macOS
 

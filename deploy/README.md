@@ -48,6 +48,12 @@ Postgres role and database; it enables and starts both the server and the
 fetcher, and is idempotent and repeated by `dpkg-reconfigure neuman` when
 Postgres was not running at install time.
 
+After the install has settled — the GPU timer fires 30 seconds after boot,
+then every 15 — run `ubuntu/smoke.sh` as an account in the `neuman` group. It
+checks the package version, the enabled and active units, the admin and fetch
+sockets, the models directory, the GPU sample, and `neuman-admin status`, and
+names each failure rather than leaving it to the first model download.
+
 The Debian version is the Python package version plus a Debian revision:
 `build.sh` produces `neuman_<version>+deb<revision>_amd64.deb`, defaulting to
 revision `1`. A packaging-only change — a unit, a maintainer script — bumps

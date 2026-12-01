@@ -4923,3 +4923,67 @@ alternative on a machine with no third-party apt source is no browser at all.
   network access, and an upgrade stops it; a download in flight pauses and
   resumes from its `.part` file on the next click. The fetcher is the process
   D79 already isolates for exactly that reach.
+
+### N200 — The Ubuntu package shipped neuman-runtime but no unit, and no GPU sampler
+- **What:** the weights downloaded, but the administration page said the
+  runtime host was not answering and no local model could run. `dpkg -L neuman`
+  showed `/usr/bin/neuman-runtime`, yet the only units were the server's; the
+  GPU bar said “no GPU” because there was no sampler file either. Running the
+  packaged sampler by hand then failed with `ENOENT` on
+  `/run/neuman/gpu/state.json.new`: the directory the tmpfiles rule creates was
+  absent after an install into a running system.
+- **Cause:** D107 put local models out of scope because `neuman-runtime` needs a
+  `llama-server` Ubuntu does not package. That is true of the inference engine,
+  not of the unit that runs it: the runtime host, its sandbox and the sampler
+  are Neuman's, and the package copied the binary without them. The same
+  omission existed for the fetcher (N199). The tmpfiles rule for
+  `/run/neuman/gpu` only ran at boot, and nothing in the deb's `postinst`
+  applied it or created the directory.
+- **Found:** on the first DGX Ubuntu install, by following the model tile from
+  “downloaded” to “runtime host is not answering”; `journalctl -u
+  neuman-runtime` named the missing executable once the environment path was
+  fixed, and the sampler named the missing directory.
+- **Fix:** `neuman-runtime.service` ships disabled, with
+  `/etc/neuman/runtime.env` naming `NEUMAN_LLAMA_SERVER` and an `ExecStartPre`
+  that refuses with exit 78 when it is unset. `neuman-gpu-sample.service` and a
+  15-second timer ship, the timer is enabled, and `postinst` creates
+  `/run/neuman/gpu` and runs `systemd-tmpfiles`. The package version is
+  `0.1.1+deb1` (`+deb2` for the sampler), and D107 is amended to say the unit
+  ships even though the engine does not.
+- **The lesson:** “out of scope because an external binary is missing” is a
+  reason not to bundle the binary, not a reason to omit the unit that would use
+  it. Ship the unit disabled, name the dependency in a conffile, and make the
+  refusal a sentence an operator can act on.
+- **The cost:** the operator installs a CUDA `llama-server`; on a V100 that
+  means CUDA 12.9, because CUDA 13 dropped compute 7.0, and the runtime is one
+  installation step beyond the package. The package now owns a second unit that
+  can hold the GPU, so an upgrade stops the runtime and any loaded model.
+
+### N201 — A 0.1.0 client served the 0.1.2 page from the old process
+- **What:** after installing client 0.1.2 over 0.1.0, the chat model chooser
+  listed the granted models but clicking them did nothing. The console showed
+  `GET /api/local 404` every two seconds; the settings permissions page and the
+  default-model dropdown were blank. The server was healthy and
+  `/api/models/state` said every model was registered.
+- **Cause:** the 0.1.0 client had no build-id watcher, so replacing the package
+  replaced the files but left the old Python process serving the new static
+  page. The new page calls `/api/local`, a route answered by the client process
+  and never forwarded; the old process does not have it. `localMachine` stayed
+  empty, `loadPolicy()` returned before reading a policy, `availableModel()`
+  rejected every selection, and `chooseModel` had no catch, so the failure was
+  invisible. `dpkg-query` said 0.1.2 while the process start time predated the
+  install.
+- **Found:** by opening the browser console after the model rows refused to
+  act; the repeated `/api/local` 404s and the blank permissions page were the
+  same version skew.
+- **Fix:** restart `neuman-client.service` and `neuman-browser.service` once.
+  The client package's `postinst` now does that for upgrades from a version
+  below 0.1.1, and `platforms.md` says why. From 0.1.1 onward the build-id
+  watcher handles upgrades at an idle moment. The client's model and download
+  actions gain catches so the next failure is a sentence rather than a no-op.
+- **The lesson:** a self-updating client needs one bootstrap before the watcher
+  exists. A package upgrade replaces files, never a running process, so the
+  first version that carries a watcher must also carry a way to start it.
+- **The cost:** the one-time `postinst` restart can end a job running on the old
+  client, because a client restart kills its jobs (D98). It runs only on the
+  upgrade from a pre-watcher client; later upgrades wait for idle.
