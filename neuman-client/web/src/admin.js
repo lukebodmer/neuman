@@ -3737,7 +3737,8 @@ function localTile(preset, caps) {
       ...base,
       caption: "on disk · check it",
       title: `${preset.label}: the files are here and the right size. Click to check them against the hash Neuman ships, which reads them once.`,
-      action: () => startFetch(preset, `Checking ${preset.label}'s files.`),
+      action: () => startFetch(preset, `Checking ${preset.label}'s files.`)
+        .catch((error) => note(error.message, true)),
     });
   }
 
@@ -3822,8 +3823,15 @@ async function downloadDialog(preset) {
     body,
     resume ? "Resume download" : "Download",
     async () => {
-      closeDialog();
-      await startFetch(preset, `Downloading ${preset.label}.`);
+      // Close only after the request has started. Closing first hid the
+      // failure in a dialog nobody could see: the request failed, the tile
+      // stayed on “download”, and the page read as a no-op (N199).
+      try {
+        await startFetch(preset, `Downloading ${preset.label}.`);
+        closeDialog();
+      } catch (error) {
+        $("dialog-error").textContent = error.message;
+      }
     }
   );
 }

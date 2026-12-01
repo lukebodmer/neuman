@@ -20,4 +20,40 @@ Neuman documentation recommends where the snap is not already connected.
 NOTE
 fi
 
+# The upgrade from a client older than 0.1.1 needs one restart. That client had
+# no build-id watcher, so replacing the package replaced the files under it and
+# left the old process serving the new page; the page then called `/api/local`,
+# which the old process does not have, and the model chooser stopped working
+# while the server looked healthy (N201). From 0.1.1 onward the watcher exits
+# into the new code at an idle moment instead, and this block does nothing.
+restart_pre_watcher_client() {
+    command -v runuser >/dev/null 2>&1 || return 0
+    command -v loginctl >/dev/null 2>&1 || return 0
+
+    loginctl list-users --no-legend 2>/dev/null | while read -r _uid user _rest; do
+        [ -n "$user" ] || continue
+        uid=$(id -u "$user" 2>/dev/null) || continue
+        runtime="/run/user/$uid"
+        [ -d "$runtime" ] || continue
+
+        if runuser -u "$user" -- env XDG_RUNTIME_DIR="$runtime" \
+                systemctl --user is-enabled --quiet neuman-client.service 2>/dev/null \
+           || runuser -u "$user" -- env XDG_RUNTIME_DIR="$runtime" \
+                systemctl --user is-active --quiet neuman-client.service 2>/dev/null; then
+            runuser -u "$user" -- env XDG_RUNTIME_DIR="$runtime" \
+                systemctl --user daemon-reload >/dev/null 2>&1 || true
+            runuser -u "$user" -- env XDG_RUNTIME_DIR="$runtime" \
+                systemctl --user restart neuman-client.service >/dev/null 2>&1 || true
+            runuser -u "$user" -- env XDG_RUNTIME_DIR="$runtime" \
+                systemctl --user restart neuman-browser.service >/dev/null 2>&1 || true
+            echo "Restarted the Neuman user services for $user (the old client had no build-id watcher)."
+        fi
+    done
+}
+
+if [ "$1" = "configure" ] && [ -n "${2:-}" ] \
+   && dpkg --compare-versions "$2" lt 0.1.1; then
+    restart_pre_watcher_client
+fi
+
 exit 0

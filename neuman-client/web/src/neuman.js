@@ -5413,7 +5413,10 @@ function chatRow(model) {
   pick.appendChild(popCheck());
 
   if (model.registered) {
-    pick.onclick = () => chooseModel(model);
+    // A refused PATCH used to reject into nowhere: the hidden select had
+    // already moved, the visible chip had not, and the row looked like a
+    // no-op. The status line is where the reason belongs (N201).
+    pick.onclick = () => chooseModel(model).catch((error) => note(error.message, true));
     if (current) pick.title = `${model.name} — the current model`;
   } else {
     // Granted but not in the catalog: selecting it would answer `model_error`, so
