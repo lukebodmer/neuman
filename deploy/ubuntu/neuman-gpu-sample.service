@@ -1,0 +1,22 @@
+[Unit]
+Description=Sample GPU state for Neuman
+Documentation=https://privateai.solutions/docs/platforms
+# A machine without the NVIDIA driver is an ordinary appliance; the timer is
+# harmless there, and this condition keeps the service from reporting a
+# misleading absence on every tick.
+ConditionPathExists=/dev/nvidia0
+
+[Service]
+Type=oneshot
+User=neuman
+Group=neuman
+ExecStart=/usr/bin/python3 /usr/lib/neuman/gpu-sample.py /run/neuman/gpu/state.json
+
+# Read-only device access, and nothing else. The whole interface to the server
+# is the JSON file, so the worst a compromise yields is a lie about the GPU.
+PrivateDevices=false
+PrivateNetwork=true
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/run/neuman/gpu

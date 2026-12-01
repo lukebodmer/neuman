@@ -55,6 +55,10 @@ contents:
   # sandbox and the server's expectations are one implementation.
   - src: "@STAGE@/usr/lib/systemd/system/neuman-runtime.service"
     dst: /usr/lib/systemd/system/neuman-runtime.service
+  - src: "@STAGE@/usr/lib/systemd/system/neuman-gpu-sample.service"
+    dst: /usr/lib/systemd/system/neuman-gpu-sample.service
+  - src: "@STAGE@/usr/lib/systemd/system/neuman-gpu-sample.timer"
+    dst: /usr/lib/systemd/system/neuman-gpu-sample.timer
   - src: "@STAGE@/usr/lib/neuman/gpu-sample.py"
     dst: /usr/lib/neuman/gpu-sample.py
   - src: "@STAGE@/usr/lib/tmpfiles.d/neuman.conf"

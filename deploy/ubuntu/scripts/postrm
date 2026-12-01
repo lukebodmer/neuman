@@ -11,6 +11,8 @@ case "${1:-}" in
         deb-systemd-helper disable neuman-server.service >/dev/null 2>&1 || true
         deb-systemd-helper disable neuman-fetch.service >/dev/null 2>&1 || true
         deb-systemd-helper disable neuman-runtime.service >/dev/null 2>&1 || true
+        deb-systemd-helper disable neuman-gpu-sample.timer >/dev/null 2>&1 || true
+        deb-systemd-helper disable neuman-gpu-sample.service >/dev/null 2>&1 || true
         ;;
 esac
 if [ -d /run/systemd/system ]; then

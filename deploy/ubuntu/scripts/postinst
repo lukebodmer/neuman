@@ -17,6 +17,12 @@ install -d -m 0750 -o neuman -g neuman /var/lib/neuman
 install -d -m 0700 -o neuman -g neuman /var/lib/neuman/backups
 install -d -m 0750 -o neuman -g neuman /var/log/neuman
 install -d -m 0750 -o neuman -g neuman /run/neuman/admin
+# The sampler's directory. The tmpfiles rule creates it at boot, but an
+# upgrade or a package install in a running system has to create it now; the
+# runtime's ReadWritePaths is optional, so a missing directory otherwise only
+# fails the sample with ENOENT.
+install -d -m 0755 -o neuman -g neuman /run/neuman/gpu
+systemd-tmpfiles --create /usr/lib/tmpfiles.d/neuman.conf >/dev/null 2>&1 || true
 
 # Database provisioning, best effort. A container, or a host where Postgres is
 # installed but not yet up, must still install; running `dpkg-reconfigure
@@ -41,8 +47,10 @@ if [ -d /run/systemd/system ]; then
     # request fails and the page has no progress to show.
     deb-systemd-helper enable neuman-server.service >/dev/null 2>&1 || true
     deb-systemd-helper enable neuman-fetch.service >/dev/null 2>&1 || true
+    deb-systemd-helper enable neuman-gpu-sample.timer >/dev/null 2>&1 || true
     deb-systemd-invoke start neuman-server.service >/dev/null || true
     deb-systemd-invoke start neuman-fetch.service >/dev/null || true
+    deb-systemd-invoke start neuman-gpu-sample.timer >/dev/null || true
     # The runtime stays disabled until an operator supplies a llama-server
     # (D107), but an upgrade must not leave one that was already enabled
     # stopped until the next boot.

@@ -77,6 +77,10 @@ file to find.
   `llama-server` the distribution supplies. Install one, name it in
   `/etc/neuman/runtime.env`, then `systemctl enable --now
   neuman-runtime.service`.
+- GPU telemetry is a oneshot sampler on a 15-second timer
+  (`neuman-gpu-sample.timer`), so the administration page shows the cards
+  before a model is loaded; the runtime host also runs the sampler when a
+  model loads or unloads. A machine with no NVIDIA device skips the service.
 
 **Upgrading.** `apt` is the whole mechanism (D111); the two commands above
 already installed it.

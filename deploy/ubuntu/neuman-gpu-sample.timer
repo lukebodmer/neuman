@@ -1,0 +1,14 @@
+[Unit]
+Description=Sample GPU state for Neuman
+Documentation=https://privateai.solutions/docs/platforms
+
+[Timer]
+# The runtime host samples on its own loads and unloads; this timer is for
+# changes outside Neuman — another process taking VRAM, or the driver coming
+# up after boot. One `nvidia-smi` costs about 26 ms.
+OnBootSec=30s
+OnUnitActiveSec=15s
+Unit=neuman-gpu-sample.service
+
+[Install]
+WantedBy=timers.target

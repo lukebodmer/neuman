@@ -37,7 +37,8 @@ The deb installs:
 | `/usr/lib/systemd/system/neuman-server.service` | the unit, with the module's sandbox |
 | `/usr/lib/systemd/system/neuman-fetch.service` | the weights fetcher the administration page's download uses |
 | `/usr/lib/systemd/system/neuman-runtime.service` | the local-model host, shipped but not enabled until `NEUMAN_LLAMA_SERVER` is set |
-| `/usr/lib/neuman/gpu-sample.py` | the sampler the runtime unit runs for the panel's GPU bar |
+| `/usr/lib/systemd/system/neuman-gpu-sample.{service,timer}` | the GPU sampler, every 15 seconds and on the runtime's own changes |
+| `/usr/lib/neuman/gpu-sample.py` | the sampler script |
 | `/usr/lib/tmpfiles.d/neuman.conf` | `/run/neuman`, its GPU directory, and the backup directory |
 | `/etc/neuman/server.env` | deployment settings — a conffile |
 | `/etc/neuman/runtime.env` | where `NEUMAN_LLAMA_SERVER` is named — a conffile |
@@ -69,6 +70,10 @@ host is packaged too, but not enabled: `neuman-runtime` executes a
 `llama-server` that Ubuntu 24.04 does not supply. Install a CUDA build, set
 `NEUMAN_LLAMA_SERVER` in `/etc/neuman/runtime.env`, then
 `systemctl enable --now neuman-runtime.service`.
+
+The GPU sampler is a oneshot service on a 15-second timer, and the runtime
+host also runs it when a model loads or unloads. A machine without NVIDIA
+devices skips the service; the timer remains harmless.
 
 **The repository is the update channel** (D111). `ubuntu/repo.sh OUTDIR *.deb`
 writes a static apt tree — `pool/`, `Packages`, `Release`, and `InRelease` /
