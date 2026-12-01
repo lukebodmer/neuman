@@ -1,0 +1,43 @@
+[Unit]
+Description=Neuman weights fetcher
+Documentation=https://privateai.solutions/docs/platforms
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=neuman
+Group=neuman
+Environment=NEUMAN_MODELS_DIR=/var/lib/neuman/models
+Environment=NEUMAN_FETCH_DIR=/run/neuman/fetch
+ExecStart=/usr/bin/neuman-fetch
+Restart=on-failure
+RestartSec=5
+
+# The same sandbox as the NixOS module's fetcher (D79): this is the one unit
+# with network egress and write access to the weights, and the server reaches
+# it over a Unix socket rather than downloading anything itself.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictRealtime=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryDenyWriteExecute=true
+
+# systemd creates these on every start, owned by `neuman`; the server's unit
+# makes /run/neuman itself root-owned, so a directory it could replace is not
+# the boundary (N73). The models directory is writable here and read-only to
+# the server (ReadOnlyPaths in neuman-server.service).
+StateDirectory=neuman/models
+StateDirectoryMode=0770
+RuntimeDirectory=neuman/fetch
+RuntimeDirectoryMode=0750
+ReadWritePaths=-/var/lib/neuman/models
+
+[Install]
+WantedBy=multi-user.target

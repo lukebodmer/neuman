@@ -26,6 +26,9 @@ depends:
   # pg_dump and pg_restore, which the backup and restore routes invoke.
   - postgresql-client
   - adduser
+  # `deb-systemd-helper` and `deb-systemd-invoke`, which postinst/prerm use to
+  # enable and start both units.
+  - init-system-helpers (>= 1.51)
 contents:
   - src: "@STAGE@/opt/neuman"
     dst: /opt/neuman
@@ -41,6 +44,12 @@ contents:
     dst: /usr/share/neuman
   - src: "@STAGE@/usr/lib/systemd/system/neuman-server.service"
     dst: /usr/lib/systemd/system/neuman-server.service
+  # The fetcher is what the administration page's model download talks to;
+  # without it the server answers `no_fetcher`/`unreachable` and the button
+  # appears to do nothing. It is a separate unit because it is the only
+  # process with egress and write access to the weights (D79).
+  - src: "@STAGE@/usr/lib/systemd/system/neuman-fetch.service"
+    dst: /usr/lib/systemd/system/neuman-fetch.service
   - src: "@STAGE@/usr/lib/tmpfiles.d/neuman.conf"
     dst: /usr/lib/tmpfiles.d/neuman.conf
   # A conffile: an upgrade must not overwrite what the operator set.

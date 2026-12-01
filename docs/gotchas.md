@@ -4888,3 +4888,37 @@ alternative on a machine with no third-party apt source is no browser at all.
   legible as text. It cannot defer the structure that makes the text legible.
 - **The check:** `test_a_streaming_thought_draws_a_fence_as_a_code_block` holds
   the line machine to the settled renderer's fence rules.
+
+### N199 — The Ubuntu package shipped the fetcher but no unit to run it
+- **What:** the first Ubuntu 24.04 install opened the administration page, and
+  clicking Download on a local model did nothing — no progress bar, no error.
+  `dpkg -L neuman` showed `/usr/bin/neuman-fetch`, but the only unit was
+  `neuman-server.service`; `/run/neuman/fetch/control.sock` did not exist. The
+  server's fetch client therefore answered `503 unreachable`, and the admin
+  page's download dialog had already closed before the request was awaited, so
+  the error went into a hidden dialog.
+- **Cause:** the deb's `contents` listed only the server unit. The NixOS module
+  runs `neuman-fetch` as its own service because it is the one process with
+  egress and write access to the weights (D79); the package copied the binary
+  and its wrapper but not the service, and its `postinst` started only the
+  server. The same `postinst` used `deb-systemd-invoke start` without
+  `deb-systemd-helper enable`, so even the server would not return after a
+  reboot.
+- **Found:** by installing the built `.deb` on a DGX and watching a model
+  download produce no request state. The binary was present in the package;
+  the socket was the missing fact.
+- **Fix:** `deploy/ubuntu/neuman-fetch.service` ships the same sandbox as the
+  module's unit; `nfpm.yaml` installs it; `postinst` enables and starts both
+  services and `prerm`/`postrm` stop and disable them. The package version is a
+  Debian revision, `0.1.1+deb1`: `0.1.1-1` is not usable because nfpm turns the
+  hyphen into `~`, which sorts *below* the un-revisioned `0.1.1` it must
+  replace. `deploy/README.md` and `platforms.md` say the fetcher is packaged
+  while `neuman-runtime` still needs a distribution's `NEUMAN_LLAMA_SERVER`.
+- **The lesson:** a package that installs a daemon binary also installs the unit
+  that runs it, and `start` is not `enable`. An Ubuntu acceptance test has to
+  include the administration page's model download — the server's `/healthz`
+  said nothing about the fetcher.
+- **The cost:** the server package now runs a second service with outbound
+  network access, and an upgrade stops it; a download in flight pauses and
+  resumes from its `.part` file on the next click. The fetcher is the process
+  D79 already isolates for exactly that reach.

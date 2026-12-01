@@ -34,7 +34,15 @@ fi
 
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload >/dev/null 2>&1 || true
+    # `start` is not `enable`: the first install ran the unit for that boot and
+    # left it stopped after the next one. The package owns both services, so it
+    # enables them as well as starting them. The fetcher is what the
+    # administration page's model download talks to; without it the server's
+    # request fails and the page has no progress to show.
+    deb-systemd-helper enable neuman-server.service >/dev/null 2>&1 || true
+    deb-systemd-helper enable neuman-fetch.service >/dev/null 2>&1 || true
     deb-systemd-invoke start neuman-server.service >/dev/null || true
+    deb-systemd-invoke start neuman-fetch.service >/dev/null || true
 fi
 
 cat <<'NOTE'

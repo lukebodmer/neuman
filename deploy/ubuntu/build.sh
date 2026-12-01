@@ -18,6 +18,14 @@ WHEELS=$WORK/wheels
 OUT=${OUT:-$HERE}
 
 VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('$ROOT/neuman-server/pyproject.toml','rb'))['project']['version'])")
+# The Python package version and the Debian package version are not the same
+# number. A package-only change (a unit, a maintainer script) is a Debian
+# revision: `0.1.1+deb1` upgrades the un-revisioned `0.1.1` without moving the
+# server's `__version__` or the client's floor. The `+deb` form rather than
+# `0.1.1-1`: nfpm reads a hyphen as a prerelease and writes `0.1.1~1`, which
+# sorts *below* the version it is meant to replace. The wheels below stay
+# pinned to `$VERSION`; only the package and its build id carry the revision.
+PACKAGE_VERSION="$VERSION+deb${DEB_REVISION:-1}"
 
 # 1. The packages this repository builds, as wheels. `pip wheel` rather than
 #    `python -m build`: one tool builds them and installs them below. The
@@ -67,15 +75,16 @@ install -d "$STAGE/usr/bin" "$STAGE/usr/lib/systemd/system" "$STAGE/usr/lib/tmpf
 install -d "$STAGE/usr/share/neuman" "$STAGE/etc/neuman" "$STAGE/etc/apt/apt.conf.d"
 install -m 0755 "$HERE"/bin/neuman-server "$HERE"/bin/neuman-admin \
     "$HERE"/bin/neuman-runtime "$HERE"/bin/neuman-fetch "$STAGE/usr/bin/"
-install -m 0644 "$HERE/neuman-server.service" "$STAGE/usr/lib/systemd/system/"
+install -m 0644 "$HERE/neuman-server.service" "$HERE/neuman-fetch.service" \
+    "$STAGE/usr/lib/systemd/system/"
 install -m 0644 "$HERE/neuman.tmpfiles" "$STAGE/usr/lib/tmpfiles.d/neuman.conf"
 install -m 0644 "$HERE/server.env" "$STAGE/etc/neuman/server.env"
 install -m 0644 "$HERE/apt-server.conf" "$STAGE/etc/apt/apt.conf.d/51neuman-server"
-printf 'deb %s\n' "$VERSION" > "$STAGE/usr/share/neuman/build-id"
+printf 'deb %s\n' "$PACKAGE_VERSION" > "$STAGE/usr/share/neuman/build-id"
 
 # 6. Package it.
-sed -e "s|@VERSION@|$VERSION|g" -e "s|@STAGE@|$STAGE|g" -e "s|@HERE@|$HERE|g" \
+sed -e "s|@VERSION@|$PACKAGE_VERSION|g" -e "s|@STAGE@|$STAGE|g" -e "s|@HERE@|$HERE|g" \
     "$HERE/nfpm.yaml" > "$WORK/nfpm.yaml"
 nfpm package --config "$WORK/nfpm.yaml" --packager deb \
-    --target "$OUT/neuman_${VERSION}_amd64.deb"
-echo "$OUT/neuman_${VERSION}_amd64.deb"
+    --target "$OUT/neuman_${PACKAGE_VERSION}_amd64.deb"
+echo "$OUT/neuman_${PACKAGE_VERSION}_amd64.deb"

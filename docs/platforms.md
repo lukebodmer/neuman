@@ -70,8 +70,11 @@ file to find.
 - Deployment settings — bind, port, TLS, paths — are in
   `/etc/neuman/server.env`, a conffile. Accounts, roles, providers, models and
   the prompt are settings of the appliance, made in the administration page.
-- Local models are not in the package: `neuman-runtime` needs
-  `NEUMAN_LLAMA_SERVER`, which means a `llama-server` the distribution supplies.
+- The weights fetcher is in the package and runs as its own unit
+  (`neuman-fetch.service`), because the administration page downloads model
+  files through it. Local models are not runnable out of the box:
+  `neuman-runtime` needs `NEUMAN_LLAMA_SERVER`, which means a `llama-server`
+  the distribution supplies.
 
 **Upgrading.** `apt` is the whole mechanism (D111); the two commands above
 already installed it.

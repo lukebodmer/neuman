@@ -4,6 +4,14 @@
 # and an uninstall is not the place to decide it is disposable. Starting over
 # is a deliberate act, documented in the setup guide.
 set -e
+case "${1:-}" in
+    remove|purge)
+        # The unit files go with the package; their enable symlinks must not
+        # stay behind pointing at nothing. An upgrade keeps them.
+        deb-systemd-helper disable neuman-server.service >/dev/null 2>&1 || true
+        deb-systemd-helper disable neuman-fetch.service >/dev/null 2>&1 || true
+        ;;
+esac
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload >/dev/null 2>&1 || true
 fi

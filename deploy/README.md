@@ -35,12 +35,22 @@ The deb installs:
 | `/usr/bin/neuman-{server,admin,runtime,fetch}` | wrappers that set `PYTHONPATH` and the build id |
 | `/usr/share/neuman/registry` | tool manifests and packages (D3) |
 | `/usr/lib/systemd/system/neuman-server.service` | the unit, with the module's sandbox |
+| `/usr/lib/systemd/system/neuman-fetch.service` | the weights fetcher the administration page's download uses |
 | `/usr/lib/tmpfiles.d/neuman.conf` | `/run/neuman` and the backup directory |
 | `/etc/neuman/server.env` | deployment settings — a conffile |
 
 `postinst` creates the `neuman` user and group, the directories, and the
-Postgres role and database; it is idempotent and is repeated by
-`dpkg-reconfigure neuman` when Postgres was not running at install time.
+Postgres role and database; it enables and starts both the server and the
+fetcher, and is idempotent and repeated by `dpkg-reconfigure neuman` when
+Postgres was not running at install time.
+
+The Debian version is the Python package version plus a Debian revision:
+`build.sh` produces `neuman_<version>+deb<revision>_amd64.deb`, defaulting to
+revision `1`. A packaging-only change — a unit, a maintainer script — bumps
+`DEB_REVISION` rather than the product version, so `0.1.1+deb1` upgrades an
+un-revisioned `0.1.1` without moving the server's `__version__`. The `+deb`
+form is deliberate: nfpm converts a hyphen to `~`, which sorts below the
+version it is meant to replace.
 
 **Not yet proven on its target.** Nothing in `nix flake check` exercises this
 path: it runs on NixOS. The package has been inspected (control fields,
@@ -51,8 +61,9 @@ gap it is.
 
 The client is not in this package. The administration page is served by a
 client, so until one connects the server is administered with `neuman-admin`
-over the socket. Local models are not packaged either: `neuman-runtime` needs
-`NEUMAN_LLAMA_SERVER`, which a distribution has to supply.
+over the socket. The weights fetcher is packaged and enabled; local models are
+not runnable out of the box: `neuman-runtime` needs `NEUMAN_LLAMA_SERVER`,
+which a distribution has to supply.
 
 **The repository is the update channel** (D111). `ubuntu/repo.sh OUTDIR *.deb`
 writes a static apt tree — `pool/`, `Packages`, `Release`, and `InRelease` /

@@ -4,5 +4,6 @@
 set -e
 if [ -d /run/systemd/system ]; then
     deb-systemd-invoke stop neuman-server.service >/dev/null || true
+    deb-systemd-invoke stop neuman-fetch.service >/dev/null || true
 fi
 exit 0
