@@ -207,19 +207,31 @@ Every computer any account's client has connected from, what it runs, and
 whether it is online now (D112). A machine is a named place dispatches execute;
 it is scoped to an account, because what each person can read there differs, so
 one physical box appears once per person and the label is what groups them.
-**Check again** re-reads the list; a stamp says when it was read.
 
-- **A row is the handshake.** Connected, it says how long and the release and
-  RPC shape it is speaking; away, it says when it was last seen and how long ago.
-  Below that is where `$HOME` expands on that machine and how many Neuman tools
-  it advertised. The list states the shape floor this appliance accepts; a row
-  below it says **below the floor**, and is the machine to update before it is
-  needed (D111).
-- **Notes** is the only field you write, and it is the one the appliance cannot
-  learn: what is installed there. "FreeSurfer 7.4, ANTs 2.5, CUDA 12, atlas at
-  /data/atlases/MNI152" stops the model discovering a missing toolkit one
-  refused turn at a time, on every conversation. It is told to the model and
-  grants nothing — a note about a GPU does not put a GPU in the tool's reach.
+A list, not a form: each row shows the machine, its account, its state, the
+client it last spoke to, and the first line of what an operator has written
+about it — or **Not described yet**. **Check again** re-reads the list; a stamp
+says when it was read. There is no **New machine** button: a machine is enrolled
+by signing in from it, not added by hand.
+
+Clicking a row opens the machine: its handshake facts and **What is installed
+here**, the one field an operator writes. The dialog says what belongs there —
+toolchains, versions, data paths and environment quirks — and that the model
+reads it on every turn that runs on that computer. It is not policy, so a note
+about a GPU does not put a GPU in the tool's reach. It also says not to put
+passwords, tokens or keys there, because the note is stored and sent to the
+model. The list's shape floor says which RPC shape this appliance accepts; a row
+below it says **below the floor**, and is the machine to update before it is
+needed (D111).
+
+- **The dialog's facts are the handshake.** Connected, it says how long and the
+  release and RPC shape it is speaking; away, when it was last seen and how long
+  ago. It also shows where `$HOME` expands and how many Neuman tools the machine
+  advertised.
+- **What is installed here** is the one thing the appliance cannot learn, and it
+  stops the model discovering a missing toolkit one refused turn at a time, on
+  every conversation. The field is per account: a shared computer appears once
+  per person, and each person's note is what their model reads there.
 - Those handshake facts survive the connection, which is why a `$HOME` grant
   expands the same way whether the computer is awake or asleep.
 - **A machine exists once somebody has connected from it.** A session names the

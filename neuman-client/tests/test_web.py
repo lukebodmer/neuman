@@ -7146,7 +7146,10 @@ def test_the_arrows_appear_only_when_there_is_a_second_page():
     script = (WEB / "admin.js").read_text()
     body = re.search(r"function renderAccountPager\(.*?\n\}", script, re.S).group(0)
 
-    pager = re.search(r'<div class="admin-pager">(.*?)</div>', page, re.S).group(1)
+    # The Accounts section's pager, not the first pager on the page: Machines has
+    # a count of its own now, and an unscoped match reads that one.
+    accounts = re.search(r'<section id="tab-accounts".*?</section>', page, re.S).group(0)
+    pager = re.search(r'<div class="admin-pager">(.*?)</div>', accounts, re.S).group(1)
     order = [pager.index(f'id="accounts-{part}"') for part in ("page", "prev", "next")]
     assert order == sorted(order), "the arrows do not follow the range"
     assert 'classList.toggle("hidden", !paged)' in body, "the arrows always show"
@@ -7280,6 +7283,29 @@ def test_the_machines_page_shows_the_handshake_and_the_shape_floor():
         "account_name",
     ):
         assert part in script, part
+
+
+def test_the_machines_page_scans_as_a_list_and_opens_one_editor():
+    """The list is not a form: a row opens the note, like a role or a group.
+
+    The old page put an input and a Save in every row, so every machine looked
+    like a form to complete and the only cue to the field was a placeholder.
+    The note's purpose is stated where it is edited (D112).
+    """
+
+    page = (WEB / "admin.html").read_text()
+    script = (WEB / "admin.js").read_text()
+
+    assert 'id="machine-search"' in page
+    assert 'id="machines"' in page
+    assert 'id="machines-count"' in page
+    assert 'id="machines-list"' not in page, "the old per-row form is back"
+    assert "row.onclick = () => machineDialog(machine)" in script
+    assert 'document.createElement("textarea")' in script
+    assert 'dialogField("What is installed here", notes)' in script
+    assert "machine-note-count" in script
+    assert "No passwords, tokens or keys" in script
+    assert "Not described yet" in script
 
 
 def test_a_group_is_authored_on_the_groups_tab():

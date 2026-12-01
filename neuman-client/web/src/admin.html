@@ -207,19 +207,44 @@
 
           <section id="tab-machines" class="admin-section hidden">
             <div class="admin-page-body">
-              <!-- One row per (account, computer): what each machine runs, and
-                   the one fact the appliance cannot learn — what is installed
-                   there. Told to the model, because the handshake advertises
-                   Neuman's own tools and says nothing about PATH (D112). -->
-              <div id="machines-card" class="admin-card">
-                <div class="admin-card-head">
-                  <h2>Machines</h2>
-                  <button id="machines-check" type="button" class="admin-edit">Check again</button>
-                </div>
-                <div id="machines-list"></div>
-                <p id="machines-floor" class="dim admin-hint hidden"></p>
-                <p id="machines-stamp" class="dim admin-stamp"></p>
+              <!-- A list, not a form: one row per (account, computer), and the
+                   row opens the one field an operator writes. The note is per
+                   account because reach is, so a shared computer appears once
+                   per person (D112). -->
+              <div class="admin-toolbar">
+                <input
+                  id="machine-search"
+                  type="search"
+                  placeholder="Search machines or accounts…"
+                  aria-label="Search machines or accounts"
+                  autocomplete="off"
+                />
+                <button id="machines-check" type="button">Check again</button>
               </div>
+              <p class="dim machines-intro">
+                One row per account and computer; a machine appears here when its client
+                signs in. The note is what is installed there — the model reads it on every
+                turn that runs on that computer.
+              </p>
+              <div class="admin-card admin-list-card">
+                <table class="admin-table admin-expanding admin-machines">
+                  <thead>
+                    <tr>
+                      <th>Machine</th>
+                      <th>Account</th>
+                      <th>State</th>
+                      <th class="opt">Client</th>
+                      <th>What's installed</th>
+                    </tr>
+                  </thead>
+                  <tbody id="machines"></tbody>
+                </table>
+              </div>
+              <div class="admin-pager">
+                <span id="machines-count" class="dim"></span>
+              </div>
+              <p id="machines-floor" class="dim admin-hint hidden"></p>
+              <p id="machines-stamp" class="dim admin-stamp"></p>
             </div>
           </section>
 

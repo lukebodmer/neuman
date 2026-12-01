@@ -663,37 +663,36 @@ function dollars(usd) {
 }
 
 // The computers any account's client has connected from (D112), and the one
-// field on that row an operator writes. Its own page and its own read: the
-// machine list and the session surface come from two routes, and a list that
-// failed must not take the surface with it.
-//
-// Read when the page opens and on **Check again** — a machine comes and goes.
-// A repaint never takes a box the cursor is in: replacing the input underneath
-// it is how a settings page loses an edit.
+// field an operator writes. The list is read-only and a row opens the editor:
+// a page of permanent inputs read as a form to fill in, and the list is what an
+// operator scans for "who is on the dgx" and "has anyone described it".
 let machinesBusy = false;
+const machinesUI = { machines: [], floor: null, query: "" };
 
 async function loadMachines() {
   await paintMachines();
 }
 
 async function paintMachines() {
-  const list = $("machines-list");
-  if (!list || machinesBusy) return;
-  const active = document.activeElement;
-  if (active && list.contains(active) && active.matches("input, textarea, select")) return;
+  if (machinesBusy) return;
   machinesBusy = true;
   try {
     const body = await api("GET", "/api/admin/machines");
-    renderMachines(list, body.machines || [], body.minimum_client || null);
+    machinesUI.machines = body.machines || [];
+    machinesUI.floor = body.minimum_client || null;
     $("machines-stamp").textContent = body.read_at
       ? `read ${reportWhen(body.read_at)}${body.hostname ? ` on ${body.hostname}` : ""}`
       : "read just now";
+    renderMachines();
   } catch (error) {
-    // This page is one list, so it says so rather than leaving what the last
-    // read found on screen as if it were current.
-    list.replaceChildren(
-      element("p", "dim", `The machine list could not be read: ${error.message}`)
-    );
+    // The list is the page, so it says so rather than leaving the last read on
+    // screen as if it were current.
+    machinesUI.machines = [];
+    machinesUI.floor = null;
+    const list = $("machines");
+    list.replaceChildren();
+    emptyRow(list, 5, `The machine list could not be read: ${error.message}`);
+    $("machines-count").textContent = "";
     $("machines-floor").classList.add("hidden");
     $("machines-stamp").textContent = "";
   } finally {
@@ -720,123 +719,180 @@ function whenAgo(iso) {
   return `${stamp} · ${duration(seconds)} ago`;
 }
 
+function machineState(machine) {
+  if (machine.connected) {
+    return machine.connected_s != null
+      ? `connected for ${duration(machine.connected_s)}`
+      : "connected";
+  }
+  if (machine.last_seen_at) return `last seen ${whenAgo(machine.last_seen_at)}`;
+  return "never connected";
+}
+
+function machineClient(machine) {
+  const release = machine.release || "release unknown";
+  const rpc = Number.isInteger(machine.rpc) ? `rpc ${machine.rpc}` : "rpc unknown";
+  return `${release} · ${rpc}`;
+}
+
 // The shape gate, not the release string: the handshake accepts a set of RPC
 // shapes, and a row below it has not connected since the floor moved (D111).
 function belowFloor(machine, floor) {
   return Boolean(floor && Number.isInteger(machine.rpc) && machine.rpc < floor.rpc);
 }
 
-function renderMachines(container, machines, floor) {
-  container.replaceChildren();
-  const note = $("machines-floor");
-  if (note) {
-    if (floor && floor.release) {
-      const below = machines.filter((machine) => belowFloor(machine, floor));
-      note.textContent =
-        `This appliance accepts rpc ${floor.rpc}; ${floor.release} is the oldest ` +
-        "release that speaks it." +
-        (below.length ? " A row marked below the floor has not connected since it moved." : "");
-      note.classList.remove("hidden");
-    } else {
-      note.textContent = "";
-      note.classList.add("hidden");
-    }
+// The list's answer to "what did anyone write here": the first line, because
+// the column is a scan and the whole note is on the title and in the editor.
+// Empty is the state worth seeing, so it says what to do.
+function noteSummary(notes) {
+  const text = (notes || "").trim();
+  if (!text) return "Not described yet";
+  const first = text.split(/\r?\n/).map((line) => line.trim()).find(Boolean) || "";
+  return first.length > 88 ? `${first.slice(0, 85)}…` : first;
+}
+
+function renderMachines() {
+  const floor = machinesUI.floor;
+  const floorNote = $("machines-floor");
+  if (floor && floor.release) {
+    const below = machinesUI.machines.filter((machine) => belowFloor(machine, floor));
+    floorNote.textContent =
+      `This appliance accepts rpc ${floor.rpc}; ${floor.release} is the oldest ` +
+      "release that speaks it." +
+      (below.length ? " A row marked below the floor has not connected since it moved." : "");
+    floorNote.classList.remove("hidden");
+  } else {
+    floorNote.textContent = "";
+    floorNote.classList.add("hidden");
   }
-  if (!machines.length) {
-    container.append(
-      element(
-        "p",
-        "dim",
-        "No computer has connected yet. A client introduces its machine the first time it signs in."
-      )
+
+  const visible = machinesUI.machines.filter((machine) =>
+    fuzzyMatch(machinesUI.query, [
+      machine.label,
+      machine.account_name || machine.account,
+      machine.notes || "",
+      machine.release || "",
+    ])
+  );
+  $("machines-count").textContent = counted(visible.length, "machine");
+  const list = $("machines");
+  list.replaceChildren();
+  if (!visible.length) {
+    emptyRow(
+      list,
+      5,
+      machinesUI.machines.length
+        ? "No machine matches that search."
+        : "No computer has connected yet. A client introduces its machine the first time it signs in."
     );
     return;
   }
-  const list = element("div", "machine-list");
-  for (const machine of machines) {
-    const row = element("div", "machine-row");
-    const head = element("div", "machine-head");
-    head.append(element("strong", null, machine.label));
-    // The route's `account` is the row key the notes PATCH names; the name is
-    // what a person reads. Older servers send only the key, which used to be
-    // the account id and is still a stable label for the row.
-    head.append(element("span", "dim", machine.account_name || machine.account));
 
-    // A connected row is live, so its duration says whether it has been up for
-    // minutes or days; a disconnected one is the last hello, and the date plus
-    // the relative figure is the same fact two ways.
-    const status = [];
-    if (machine.connected) {
-      status.push(
-        machine.connected_s != null
-          ? `connected for ${duration(machine.connected_s)}`
-          : "connected"
-      );
-    } else if (machine.last_seen_at) {
-      status.push(`last seen ${whenAgo(machine.last_seen_at)}`);
-    } else {
-      status.push("never connected");
-    }
-    if (machine.release) status.push(machine.release);
-    status.push(Number.isInteger(machine.rpc) ? `rpc ${machine.rpc}` : "rpc unknown");
-    head.append(
-      element("span", machine.connected ? "machine-on" : "dim", status.join(" · "))
+  for (const machine of visible) {
+    const row = document.createElement("tr");
+    row.onclick = () => machineDialog(machine);
+    row.append(rowName(machine.label));
+    row.append(element("td", "dim", machine.account_name || machine.account));
+    const state = element(
+      "td",
+      machine.connected ? "machine-on" : "dim",
+      machineState(machine)
     );
-    if (belowFloor(machine, floor)) {
-      head.append(element("span", "admin-chip warn", "below the floor"));
-    }
-    row.append(head);
-
-    // The handshake's other facts: where `$HOME` expands and how many tools
-    // the machine advertised. The names are the title, because a row is a
-    // place to scan rather than a manifest to read.
-    const meta = [];
-    if (machine.home) meta.push(`home ${machine.home}`);
-    if (Array.isArray(machine.tools)) {
-      const tools = machine.tools.length;
-      meta.push(`${tools} tool${tools === 1 ? "" : "s"}`);
-    }
-    if (meta.length) {
-      const details = element("div", "machine-meta", meta.join(" · "));
-      if (Array.isArray(machine.tools) && machine.tools.length) {
-        details.title = machine.tools.join(", ");
-      }
-      row.append(details);
-    }
-
-    // What is installed there, told to the model: `hello` advertises Neuman's
-    // tools and says nothing about PATH, so without this a missing toolkit is
-    // discovered one refused turn at a time, on every conversation.
-    const notes = element("input", "machine-notes");
-    notes.type = "text";
-    notes.value = machine.notes || "";
-    notes.placeholder = "what is installed here — toolchains, versions, data paths";
-    notes.maxLength = 2000;
-    const save = element("button", "admin-button", "Save");
-    save.type = "button";
-    save.onclick = async () => {
-      save.disabled = true;
-      try {
-        await api(
-          "PATCH",
-          `/api/admin/machines/${encodeURIComponent(machine.account)}/${encodeURIComponent(machine.label)}`,
-          { notes: notes.value }
-        );
-        save.textContent = "Saved";
-      } catch (error) {
-        save.textContent = "Refused";
-        notes.title = error.message;
-      } finally {
-        save.disabled = false;
-        setTimeout(() => { save.textContent = "Save"; }, 1500);
-      }
-    };
-    const line = element("div", "machine-notes-row");
-    line.append(notes, save);
-    row.append(line);
+    // The mark stays in a column that survives the narrow layout: the Client
+    // column is the one dropped below 900px, and a floor warning that vanishes
+    // with it is the row the reader needed to see.
+    if (belowFloor(machine, floor)) state.append(" ", chip("below the floor", "warn"));
+    row.append(state);
+    const client = element("td", "opt");
+    client.append(element("span", null, machineClient(machine)));
+    row.append(client);
+    const installed = element(
+      "td",
+      machine.notes && machine.notes.trim() ? null : "dim",
+      noteSummary(machine.notes)
+    );
+    installed.title = machine.notes || "";
+    row.append(installed);
     list.append(row);
   }
-  container.append(list);
+}
+
+// One machine in a dialog, like a role or a group: the facts the handshake
+// reported, then the only field an operator writes. The note's purpose is
+// stated here rather than only in a placeholder, because the list used to have
+// a bare input in every row and nothing said what belonged in it.
+function machineDialog(machine) {
+  const facts = element("dl", "admin-facts");
+  const fact = (label, value, className) => {
+    facts.append(element("dt", null, label), element("dd", className || null, value));
+  };
+  fact("Account", machine.account_name || machine.account);
+  const state = element("dd");
+  state.append(
+    element("span", machine.connected ? "machine-on" : "dim", machineState(machine))
+  );
+  facts.append(element("dt", null, "State"), state);
+  const client = element("dd");
+  client.append(element("span", null, machineClient(machine)));
+  if (belowFloor(machine, machinesUI.floor)) {
+    client.append(" ", chip("below the floor", "warn"));
+  }
+  facts.append(element("dt", null, "Client"), client);
+  fact("Home", machine.home || "not reported", "mono");
+  if (Array.isArray(machine.tools)) {
+    const tools = element("dd", null, counted(machine.tools.length, "tool"));
+    if (machine.tools.length) tools.title = machine.tools.join(", ");
+    facts.append(element("dt", null, "Tools"), tools);
+  } else {
+    fact("Tools", "not reported");
+  }
+
+  const notes = document.createElement("textarea");
+  notes.rows = 7;
+  notes.maxLength = 2000;
+  notes.value = machine.notes || "";
+  notes.placeholder =
+    "FreeSurfer 7.4, ANTs 2.5, CUDA 12.4\n" +
+    "Python: /home/lj/miniconda3/envs/research\n" +
+    "Atlas: /data/atlases/MNI152\n" +
+    "Batch jobs: srun";
+  const count = element("p", "dim machine-note-count", `${notes.value.length} / 2000`);
+  notes.addEventListener("input", () => {
+    count.textContent = `${notes.value.length} / 2000`;
+  });
+
+  const sharing = machinesUI.machines.filter((row) => row.label === machine.label).length;
+  const body = [facts, dialogField("What is installed here", notes), count];
+  body.push(
+    dialogHint(
+      "Toolchains, versions, where data lives, and the environment quirks a new " +
+        "colleague would need. The model reads this on every turn that runs on this " +
+        "computer; it is not policy and grants nothing."
+    ),
+    dialogHint("No passwords, tokens or keys — this is stored and sent to the model.")
+  );
+  if (sharing > 1) {
+    body.push(
+      dialogHint(
+        `${sharing} accounts have a machine called ${machine.label}; each has its own note.`
+      )
+    );
+  }
+
+  openDialog(
+    `${machine.label} · ${machine.account_name || machine.account}`,
+    body,
+    "Save",
+    async () => {
+      await api(
+        "PATCH",
+        `/api/admin/machines/${encodeURIComponent(machine.account)}/${encodeURIComponent(machine.label)}`,
+        { notes: notes.value }
+      );
+      closeDialog();
+      await paintMachines();
+    }
+  );
 }
 
 // -- connections ------------------------------------------------------------
@@ -2436,7 +2492,7 @@ function openDialog(title, body, actionLabel, action) {
   $("dialog-cancel").textContent = "Cancel";
   $("dialog-delete").classList.add("hidden");
   $("dialog").classList.remove("hidden");
-  const first = $("dialog-body").querySelector("input, select");
+  const first = $("dialog-body").querySelector("input, select, textarea");
   if (first) first.focus();
 }
 
@@ -5526,5 +5582,9 @@ $("machines-check").onclick = () => {
   loaded.delete("machines");
   paintMachines().catch((error) => note(error.message, true));
 };
+$("machine-search").addEventListener("input", (event) => {
+  machinesUI.query = event.target.value;
+  renderMachines();
+});
 
 boot();
