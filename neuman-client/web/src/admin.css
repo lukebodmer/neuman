@@ -1209,6 +1209,12 @@ body.admin .admin-chip-remove:hover {
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+/* A value embedded in a sentence — an address, a route, a fingerprint — keeps
+   the face of a whole-value `dd.mono`. */
+.mono {
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
 /* A card with nothing to say draws nothing: the older-appliance path clears
    these, and an empty block would leave its margins and its rule behind. */
 .connections-urls:empty,
@@ -1884,6 +1890,7 @@ body.admin button.admin-attention-go {
 .machine-on { color: var(--accent); font-size: 12px; }
 .machine-notes-row { display: flex; gap: 8px; align-items: center; }
 .machine-notes { flex: 1 1 auto; min-width: 0; font-size: 12px; }
+.machine-meta { color: var(--dim); font-size: 12px; }
 
 /* A report's detail: the words, the picture, the snapshot and the acts. The
    text keeps its newlines without becoming markup — it is the person's own

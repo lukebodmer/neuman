@@ -145,23 +145,47 @@ card names its own question.
 
 #### Connections
 
-The session surface: whether it is on loopback or on the network, the address
-and port, whether TLS is configured, and the URLs a client would point at — one
-per interface when it listens on every address. It warns in place about the one
-configuration that cannot work: listening beyond loopback with no TLS, where a
-Neuman client refuses to send a password and anything else that speaks HTTP will
-send one in clear.
+The session surface: whether it is on loopback or on the network, which family
+and address it is, the port, whether TLS is configured, and the URLs a client
+would point at — one per address when it listens on every address. `0.0.0.0` is
+every IPv4 address and `::` every IPv6 one; the page says which, and warns when
+IPv6 addresses exist that an IPv4-only bind cannot serve. It warns in place
+about the configuration that cannot work at all: listening beyond loopback with
+no TLS, where a Neuman client refuses to send a password and anything else that
+speaks HTTP will send one in clear.
 
-Two things it deliberately cannot do, and says so: test that a name resolves or
-that the firewall lets the port through, and name *the* URL when a proxy or NAT
-sits in front. `curl <address>/versions` from another machine answers the first
-two, and that route needs no credential on purpose.
+An address is not the whole answer: a client also verifies the certificate
+against the name it dials. **Certificate** shows what this process serves —
+subject, issuer and whether it is self-signed, the names it covers, its validity
+with the days left, and the SHA-256 fingerprint. Each URL in the list is marked
+*in the certificate* or *not in the certificate*, and the names from the
+certificate are offered as candidates of their own; the page cannot resolve
+them, and says so. It warns when the certificate is inside 30 days of expiry
+and treats an expired one as an error. A renewed self-signed certificate is also
+a client-facing event: every client that pinned the old one has to trust the new
+one.
 
-**Check again** re-reads the card; opening the page re-reads it too. The second
-card is the client serving the page — the computer it runs on and the address it
-dials — which is how a reverse proxy in front of a loopback core becomes
-visible: the client's address is a name, the core's bind is `127.0.0.1`, and the
-card says which is which.
+**This host** reads what the machine can say without a probe: each non-loopback
+interface and its link state, the IPv4 and IPv6 default routes, the resolver the
+host would ask, and whether systemd-timesyncd says the clock is synchronized. A
+link that is down or a host with no default route is visible here. The page
+still cannot test that a name resolves or that the firewall passes the port —
+which is why the deployment block names the firewall line when the surface is
+not loopback: `networking.firewall.allowedTCPPorts` on NixOS, and opening the
+port in the host's own firewall for the package.
+
+Web tools run on the computer that holds them, over that computer's network. The
+appliance's only outbound path is the model gateway, so a blocked `web_fetch` is
+a firewall on the machine, not here.
+
+**Check again** re-reads the cards; opening the page re-reads them too. The last
+card is the client serving the page — the computer it runs on, the address it
+dials, its link state in the link's own words, both releases and RPC shapes, and
+the minimum client this appliance accepts. It is how a reverse proxy in front of
+a loopback core becomes visible: the client's address is a name, the core's bind
+is `127.0.0.1`, and the card says which is which. When the link is down, the
+card says *Can't reach the appliance*, or the version sentence, instead of the
+page blaming an older appliance for every failure.
 
 The page is read-only, and that is the design rather than a missing form
 (D129). These are the settings a *restart* changes, so they live in the
@@ -172,9 +196,10 @@ deployment and the page names it:
 | NixOS | `services.neuman.bind`, `.port`, `.tls.certificate` and `.tls.key` |
 | Ubuntu package | `NEUMAN_BIND`, `NEUMAN_PORT`, `NEUMAN_TLS_CERT`, `NEUMAN_TLS_KEY` in `/etc/neuman/server.env` |
 
-Then `systemctl restart neuman-server`. The database holds none of it and
-neither does this page; `neuman-admin status` prints the same three facts for a
-script.
+Then `systemctl restart neuman-server`. The address, the port and TLS are what
+the restart changes; the certificate and host facts are re-read on request. The
+database holds none of it and neither does this page; `neuman-admin status`
+prints the same three facts for a script.
 
 #### Machines
 
@@ -182,17 +207,21 @@ Every computer any account's client has connected from, what it runs, and
 whether it is online now (D112). A machine is a named place dispatches execute;
 it is scoped to an account, because what each person can read there differs, so
 one physical box appears once per person and the label is what groups them.
-**Check again** re-reads the list.
+**Check again** re-reads the list; a stamp says when it was read.
 
+- **A row is the handshake.** Connected, it says how long and the release and
+  RPC shape it is speaking; away, it says when it was last seen and how long ago.
+  Below that is where `$HOME` expands on that machine and how many Neuman tools
+  it advertised. The list states the shape floor this appliance accepts; a row
+  below it says **below the floor**, and is the machine to update before it is
+  needed (D111).
 - **Notes** is the only field you write, and it is the one the appliance cannot
   learn: what is installed there. "FreeSurfer 7.4, ANTs 2.5, CUDA 12, atlas at
   /data/atlases/MNI152" stops the model discovering a missing toolkit one
   refused turn at a time, on every conversation. It is told to the model and
   grants nothing — a note about a GPU does not put a GPU in the tool's reach.
-- Everything else on the row is reported by that machine's client at its
-  handshake: the home directory `$HOME` expands into, the tools it can run, its
-  release. It survives the connection, which is why a `$HOME` grant expands the
-  same way whether the computer is awake or asleep.
+- Those handshake facts survive the connection, which is why a `$HOME` grant
+  expands the same way whether the computer is awake or asleep.
 - **A machine exists once somebody has connected from it.** A session names the
   machine it runs on, and the server refuses a label the account has never
   connected from (`unknown_machine`) — a conversation on a computer that does

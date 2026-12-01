@@ -5009,3 +5009,51 @@ alternative on a machine with no third-party apt source is no browser at all.
   including in CI, where a checkout normally brings the index and this is already
   true. The failure mode is a green build, which is the direction that does not
   announce itself.
+
+### N203 — The Network page's address list was empty on every appliance
+- **What:** the Connections page drew "this process could not read the machine's
+  own addresses" on every NixOS and package install bound to `0.0.0.0` — not on
+  the machine the page was written on, where it ran outside the unit. The
+  candidate URL list was therefore empty, and the client card's proxy note had
+  nothing to compare against.
+- **Cause:** `_host_addresses()` began with `socket.if_nameindex()`. glibc
+  implements that on an `AF_NETLINK` socket, and the server unit's
+  `RestrictAddressFamilies` is `AF_UNIX AF_INET AF_INET6`; the socket call fails
+  `EAFNOSUPPORT`, the read returns None, and the page correctly drew a failed
+  read as a failed read (N73's shape). The `SIOCGIFADDR` and
+  `/proc/net/if_inet6` fallbacks were already there but unreachable: they sit
+  inside the loop over names that never arrived. The module docstring even said
+  netlink was not available; the name call depended on it indirectly.
+- **Fix:** names come from `/sys/class/net`, a directory listing; the ioctl and
+  `/proc` reads then do the addresses. The same pass added the address family to
+  the reach sentence — `0.0.0.0` had been called "every address", and the
+  candidate list offered IPv6 URLs under an IPv4-only socket.
+- **The lesson:** a sandbox's allowed call set is part of the call's contract.
+  "Python exposes `if_nameindex`" and "this process may call it" are different
+  statements, and only the second decides whether the page has addresses. A test
+  that mocks the permission failure proves the drawing, not the call.
+- **The cost:** the page now depends on `/sys` being mounted, which every
+  supported Linux has. A host without it gets the same honest "could not read"
+  line, and the operator's `ip -brief address` still answers the question.
+
+### N204 — Every machine looked offline, because the route joined a name to an id
+- **What:** `GET /admin/machines` joined its live sockets to stored rows with
+  `(row.account_id, row.label)`, while the hub keys a connection by the
+  account's *name* (`principal.name`). An account id is a uuid; the two never
+  matched, so `connected`, the live release and the live RPC shape always fell
+  back to the stored row — a machine connected right now drew as "last seen"
+  with its old release. The same route sent `row.account_id` as `account`, so
+  the page showed a uuid where the account name belongs.
+- **Cause:** two identifiers for one account, and the route used whichever was
+  in hand: `MachineStore` rows are keyed by `accounts.id`, and the socket hub
+  carries `accounts.name` because that is what a principal prints. The fake
+  surface used `acct-alice` as both, so no test could see it.
+- **Fix:** the route maps ids to names once with `AccountStore.names_for`, uses
+  the name for the live join, and sends it as `account_name`; `account` stays
+  the row key the notes PATCH names. The page displays the name and PATCHes the
+  key.
+- **The lesson:** a join key is part of a route's shape, and a fake that makes
+  two identifiers equal hides the bug the real store would show. The test now
+  builds rows with `acct-…` ids and asserts the name.
+- **The cost:** one extra query per machines read; the list is small, and the
+  mapping is what makes the row readable.

@@ -7205,6 +7205,83 @@ def test_the_network_is_two_pages_with_their_actions_on_the_cards():
     assert "paintMachines().catch" in script
 
 
+def test_the_connections_page_draws_the_certificate_and_the_host():
+    """What clients will trust, and the path a connection would take.
+
+    The certificate is read from the file the server loaded, not fetched back
+    over TLS: the login card's display is the one unverified connection (D115).
+    The host card answers the half of "is it on the network" that an address
+    list cannot: link state, default routes and the resolver.
+    """
+
+    page = (WEB / "admin.html").read_text()
+    script = (WEB / "admin.js").read_text()
+
+    assert 'id="connections-certificate"' in page
+    assert 'id="connections-host"' in page
+    for part in (
+        "paintCertificate",
+        "paintHost",
+        "cert.days_left",
+        "cert.names",
+        "host.default_route",
+        "host.resolver",
+        "row.state",
+    ):
+        assert part in script, part
+    # A bound address the certificate does not name is one a verifying client
+    # refuses; the badge is the difference between the two questions.
+    assert "not in the certificate" in script
+    assert "certificate name" in script
+
+
+def test_the_client_card_shows_the_links_own_state_and_versions():
+    """The client stays up when the core is away, so its link is the source.
+
+    Calling every failed request an older appliance blamed the wrong half in
+    the one case the page exists to diagnose (D111). The link object already
+    carries the state, both releases and the sentence; the card now reads them.
+    """
+
+    script = (WEB / "admin.js").read_text()
+    for part in (
+        "local.state",
+        "local.client_release",
+        "local.appliance_release",
+        "local.title",
+        "body.minimum_client",
+        "Core certificate",
+    ):
+        assert part in script, part
+    assert "error.status === 404" in script, "every failure is an old appliance again"
+    assert "did not answer this page's network request" in script
+
+
+def test_the_machines_page_shows_the_handshake_and_the_shape_floor():
+    """A row is a place dispatches run, not just a notes field.
+
+    The live hello carries the duration and the shape; the stored row carries
+    `$HOME` and the tools; the floor says which shape the handshake still
+    accepts (D111, N145).
+    """
+
+    page = (WEB / "admin.html").read_text()
+    script = (WEB / "admin.js").read_text()
+
+    assert 'id="machines-floor"' in page
+    assert 'id="machines-stamp"' in page
+    for part in (
+        "machine.connected_s",
+        "machine.home",
+        "machine.tools",
+        "machine.rpc",
+        "belowFloor",
+        "machines-floor",
+        "account_name",
+    ):
+        assert part in script, part
+
+
 def test_a_group_is_authored_on_the_groups_tab():
     """D85: roles and members are one dialog, and the Roles tab only defines roles."""
 

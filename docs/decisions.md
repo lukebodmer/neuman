@@ -4173,13 +4173,15 @@ Final until explicitly reversed here, with a new entry.
   Its **Network** pages answer what a new deployment asks first: **Connections**
   whether the session surface is on loopback or on the network and at what
   address a client would reach it, **Machines** which computers are attached.
-  The address, the port, TLS and the machines are read at request time — from
-  `Settings`, from the host and from the machine store — and none of them is a
-  value these pages write. The one field an operator writes is the notes on a
-  machine (D112), told to the model and not a network setting. The first three
-  stay where D68 and D104 put them, the module or `/etc/neuman/server.env`,
-  applied by a restart; the pages name both spellings and the restart command,
-  and `neuman-admin status` carries the same three facts for a script.
+  The address, the port, TLS, the certificate the process loaded, the host's
+  interfaces and routes, and the machines are read at request time — from
+  `Settings`, from the certificate file, from the host and from the machine
+  store — and none of them is a value these pages write. The one field an
+  operator writes is the notes on a machine (D112), told to the model and not a
+  network setting. The first three stay where D68 and D104 put them, the module
+  or `/etc/neuman/server.env`, applied by a restart; the pages name both
+  spellings and the restart command, and `neuman-admin status` carries the same
+  three facts for a script.
 
   **Why not let it write them, which is what an operator asks for.** Four
   reasons, each sufficient. The server cannot apply a listen-address change:

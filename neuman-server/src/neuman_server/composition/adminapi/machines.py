@@ -22,9 +22,12 @@ turn at a time.
 
 from __future__ import annotations
 
+import socket
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from ...adapters.persistence import AuditStore, MachineStore
+from ...adapters.clients import MIN_CLIENT_RELEASE, MIN_CLIENT_RPC_VERSION
+from ...adapters.persistence import AccountStore, AuditStore, MachineStore
 from ...adapters.persistence.machines import MACHINE_LABEL
 from ...decision.audit import chain
 from ...decision.identity.authz import Denied, require_admin
@@ -65,6 +68,11 @@ async def _list_machines(request: Request) -> Response:
             return JSONResponse({"error": "forbidden", "detail": str(exc)}, status_code=403)
 
         rows = await MachineStore(conn).list_all()
+        # The store keys a machine by the account id; a person reads a name, and
+        # the hub keys its live sockets by the name the principal carries. One
+        # mapping serves both the display and the join, so the page cannot draw
+        # a row that is connected as asleep because it compared a name to a uuid.
+        names = await AccountStore(conn).names_for([row.account_id for row in rows])
 
     # The live set, read once, so "connected" and the release come from the same
     # moment. The stored row is the last hello and may be days old; a page that
@@ -74,26 +82,53 @@ async def _list_machines(request: Request) -> Response:
         (entry["account"], entry["machine"]): entry
         for entry in services.execution.connected_clients()
     }
+    machines = []
+    for row in rows:
+        name = names.get(row.account_id, row.account_id)
+        current = live.get((name, row.label)) or {}
+        machines.append(
+            {
+                # `account` is the row's key, which the notes PATCH names;
+                # `account_name` is what the operator reads.
+                "account": row.account_id,
+                "account_name": name,
+                "label": row.label,
+                "kind": row.kind,
+                "notes": row.notes,
+                "last_seen_at": (
+                    row.last_seen_at.isoformat() if row.last_seen_at is not None else None
+                ),
+                # Live values win where the machine is connected now. The
+                # duration is live only: a stored row has no socket to have
+                # been connected for.
+                "release": current.get("release", row.release),
+                "rpc": current.get("rpc", row.rpc),
+                "connected": (name, row.label) in live,
+                "connected_s": current.get("connected_s"),
+                # Where `$HOME` expands on that machine and what it can run:
+                # reported at the handshake, stored with the row, and the facts
+                # a policy is composed against (N145). The row is the last
+                # hello, which is why it survives the connection.
+                "home": row.home,
+                "tools": list(row.tools),
+            }
+        )
+
     return JSONResponse(
         {
-            "machines": [
-                {
-                    "account": row.account_id,
-                    "label": row.label,
-                    "kind": row.kind,
-                    "notes": row.notes,
-                    "last_seen_at": (
-                        row.last_seen_at.isoformat() if row.last_seen_at is not None else None
-                    ),
-                    # Live values win where the machine is connected now.
-                    "release": (live.get((row.account_id, row.label)) or {}).get(
-                        "release", row.release
-                    ),
-                    "rpc": (live.get((row.account_id, row.label)) or {}).get("rpc", row.rpc),
-                    "connected": (row.account_id, row.label) in live,
-                }
-                for row in rows
-            ]
+            # D69: the list is a snapshot of a live thing. The stamp is read
+            # now, so a tab left open says how old "connected" is.
+            "read_at": datetime.now(UTC).isoformat(),
+            "hostname": socket.gethostname(),
+            # The shape gate the hello applies. The page compares each row's
+            # `rpc` with it: a machine below the floor has not connected since
+            # the floor moved, and is the one to update before it is needed
+            # (D111). The release floor travels beside it for the sentence.
+            "minimum_client": {
+                "release": MIN_CLIENT_RELEASE,
+                "rpc": MIN_CLIENT_RPC_VERSION,
+            },
+            "machines": machines,
         }
     )
 

@@ -186,8 +186,20 @@
                   <code>curl &lt;address&gt;/versions</code> answers the first two — that route needs no
                   credential on purpose.
                 </p>
+                <p class="dim admin-hint">
+                  Web tools run on the computer that holds the tool, over that computer's network.
+                  This appliance's only outbound path is the model gateway — a blocked
+                  <code>web_fetch</code> is a firewall on the machine, not here.
+                </p>
                 <div id="connections-where" class="connections-where"></div>
               </div>
+              <!-- The certificate this process serves, and what the host itself
+                   can say about the path to it. Both are read at request time and
+                   are drawn only when they have something to say: no TLS hides the
+                   certificate card, and a host with no facts still shows the
+                   interfaces read. -->
+              <div id="connections-certificate" class="admin-card"></div>
+              <div id="connections-host" class="admin-card"></div>
               <div id="connections-client" class="admin-card"></div>
               <p id="connections-stamp" class="dim admin-stamp"></p>
             </div>
@@ -205,6 +217,8 @@
                   <button id="machines-check" type="button" class="admin-edit">Check again</button>
                 </div>
                 <div id="machines-list"></div>
+                <p id="machines-floor" class="dim admin-hint hidden"></p>
+                <p id="machines-stamp" class="dim admin-stamp"></p>
               </div>
             </div>
           </section>

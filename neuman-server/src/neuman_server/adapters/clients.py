@@ -514,6 +514,11 @@ class ClientHub:
                 "machine": connection.machine,
                 "release": connection.release,
                 "rpc": connection.rpc_version,
+                # How long this socket has been up, for the Machines page. A
+                # machine that reconnects every few minutes is a different
+                # finding from one that has been asleep for a week if the
+                # "last seen" row says the same date for both.
+                "connected_s": max(0, int(monotonic() - connection.connected_at)),
             }
             for connection in sorted(self._live(), key=lambda c: (c.account, c.machine))
         ]

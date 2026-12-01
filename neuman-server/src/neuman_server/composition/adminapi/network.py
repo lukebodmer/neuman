@@ -25,21 +25,36 @@ D55). No firewall check: the firewall is the host's and `services.neuman` does
 not own it, so a port that is bound and blocked is indistinguishable from one
 that is not bound, from in here.
 
-**The cost.** An operator who opened this section meaning to change the address
-has to leave the page, edit a file and restart the unit. The section's job is
-to make that a two-minute edit with the right file named, not to pretend it is
-a setting.
+**What it reads beside the settings.** The host's interfaces and their state,
+the default routes, the resolver the host would use, the certificate this
+process loaded, and whether systemd says the clock is synchronized. All of them
+are read at request time and none is stored: a page that cached them would be
+the stale copy this route exists to avoid. The certificate is the public one the
+process serves, read from its file rather than fetched back over TLS — the one
+unverified connection in this system is the login card's display (D115), and a
+second one here would need that decision amended, not merely a call.
+
+**The cost.** An operator who opened this page meaning to change the address has
+to leave it, edit a file and restart the unit. The page's job is to make that a
+two-minute edit with the right file named, not to pretend it is a setting.
 """
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
+import os
 import socket
+import ssl
 import struct
+import tempfile
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ... import __version__
+from ...adapters.clients import MIN_CLIENT_RELEASE, MIN_CLIENT_RPC_VERSION
 from .deps import services_of
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -59,6 +74,10 @@ def admin_network_routes() -> list[Any]:
 # constant for it, and the alternative — shelling out to `ip` — is a binary the
 # unit's sandbox does not put on PATH.
 _SIOCGIFADDR = 0x8915
+
+# `RTF_GATEWAY` from <linux/route.h>: the route goes through the gateway field
+# rather than being an interface route.
+_RTF_GATEWAY = 0x2
 
 
 def _reach(bind: str) -> str:
@@ -80,6 +99,21 @@ def _reach(bind: str) -> str:
     if address.is_loopback:
         return "loopback"
     return "one-address"
+
+
+def _family(bind: str) -> str | None:
+    """`ipv4`, `ipv6`, or None when the bind is a name.
+
+    `0.0.0.0` is every IPv4 address and `::` is every IPv6 one; they are not
+    the same reach, and a candidate list that mixed them offered URLs the
+    socket does not answer on (N203).
+    """
+
+    try:
+        address = ipaddress.ip_address(bind.strip("[]"))
+    except ValueError:
+        return None
+    return "ipv6" if address.version == 6 else "ipv4"
 
 
 def _url(host: str, port: int, tls: bool) -> str:
@@ -121,27 +155,59 @@ def _ipv6_by_interface() -> dict[str, list[str]]:
     return found
 
 
-def _host_addresses() -> list[dict[str, Any]] | None:
-    """This machine's own non-loopback addresses, by interface, or None.
+def _interface_names() -> list[str] | None:
+    """This host's non-loopback interface names, from sysfs, or None.
 
-    None rather than an empty list: "this machine has no addresses" and "the
-    sandbox refused the call" would otherwise draw the same empty list, and the
+    `socket.if_nameindex()` is the obvious call and is not usable here: glibc
+    builds it on an `AF_NETLINK` socket, and the server unit's
+    `RestrictAddressFamilies` excludes that family, so on every appliance it
+    raised `EAFNOSUPPORT` — and the page drew that as "no addresses" (N203).
+    Names are a directory listing; the addresses below are ioctls and a file.
+    """
+
+    try:
+        names = sorted(os.listdir("/sys/class/net"))
+    except OSError:
+        return None
+    return [name for name in names if name != "lo"]
+
+
+def _operstate(name: str) -> str:
+    """The interface's link state as sysfs reports it, or `unknown`.
+
+    `up` does not prove a Wi-Fi interface is associated and `down` does not
+    prove it has no address; it is one fact beside the addresses, not a verdict
+    on reachability.
+    """
+
+    try:
+        state = Path(f"/sys/class/net/{name}/operstate").read_text(encoding="ascii").strip()
+    except OSError:
+        return "unknown"
+    return state or "unknown"
+
+
+def _host_addresses() -> list[dict[str, Any]] | None:
+    """This machine's non-loopback interfaces, or None when the read fails.
+
+    None rather than an empty list: "this machine has no interfaces" and "the
+    sandbox refused the read" would otherwise draw the same empty list, and the
     page would report the second as the first — the shape of N73, where a
     permission failure read as a fact about the GPU.
+
+    A row is returned even when it has no address, because a link that is down
+    is the answer to half of "is this appliance on the network at all".
     """
 
     import fcntl
 
-    try:
-        names = sorted({name for _index, name in socket.if_nameindex()})
-    except OSError:
+    names = _interface_names()
+    if names is None:
         return None
 
     ipv6 = _ipv6_by_interface()
     rows: list[dict[str, Any]] = []
     for name in names:
-        if name == "lo":
-            continue
         addresses = list(ipv6.get(name, []))
         probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
@@ -163,9 +229,247 @@ def _host_addresses() -> list[dict[str, Any]] | None:
             pass
         finally:
             probe.close()
-        if addresses:
-            rows.append({"name": name, "addresses": sorted(addresses)})
+        rows.append({"name": name, "state": _operstate(name), "addresses": sorted(addresses)})
     return rows
+
+
+def _parse_default_route(text: str) -> str | None:
+    """The IPv4 default route in `/proc/net/route`, as one line, or None."""
+
+    best: tuple[int, str] | None = None
+    for line in text.splitlines()[1:]:
+        fields = line.split()
+        if len(fields) < 8:
+            continue
+        iface, destination, gateway, flags, _ref, _use, metric = fields[:7]
+        try:
+            if destination != "00000000" or not (int(flags, 16) & _RTF_GATEWAY):
+                continue
+            route = f"{socket.inet_ntoa(struct.pack('<I', int(gateway, 16)))} via {iface}"
+            score = int(metric)
+        except (OSError, ValueError):
+            continue
+        if best is None or score < best[0]:
+            best = (score, route)
+    return best[1] if best else None
+
+
+def _default_route() -> str | None:
+    try:
+        text = Path("/proc/net/route").read_text(encoding="ascii")
+    except OSError:
+        return None
+    return _parse_default_route(text)
+
+
+def _parse_default_route_v6(text: str) -> str | None:
+    """The IPv6 default route in `/proc/net/ipv6_route`, as one line, or None.
+
+    A link-local next hop is shown with its interface because it is not an
+    address without one. This is a fact to compare, not a URL to copy.
+    """
+
+    best: tuple[int, str] | None = None
+    for line in text.splitlines():
+        fields = line.split()
+        if len(fields) < 10:
+            continue
+        destination, prefix, next_hop, metric, iface = (
+            fields[0],
+            fields[1],
+            fields[4],
+            fields[5],
+            fields[9],
+        )
+        if destination != "0" * 32 or prefix != "00" or iface == "lo":
+            continue
+        try:
+            packed = bytes.fromhex(next_hop)
+            gateway = socket.inet_ntop(socket.AF_INET6, packed) if len(packed) == 16 else "::"
+            score = int(metric, 16)
+        except (OSError, ValueError):
+            continue
+        route = f"{gateway} via {iface}" if gateway != "::" else f"on-link via {iface}"
+        if best is None or score < best[0]:
+            best = (score, route)
+    return best[1] if best else None
+
+
+def _default_route_v6() -> str | None:
+    try:
+        text = Path("/proc/net/ipv6_route").read_text(encoding="ascii")
+    except OSError:
+        return None
+    return _parse_default_route_v6(text)
+
+
+def _parse_resolvers(text: str) -> list[str]:
+    """The nameservers in a `resolv.conf`, in the order the host would ask them."""
+
+    found: list[str] = []
+    for line in text.splitlines():
+        fields = line.split()
+        if len(fields) >= 2 and fields[0] == "nameserver" and fields[1] not in found:
+            found.append(fields[1])
+    return found
+
+
+def _resolvers() -> list[str] | None:
+    try:
+        text = Path("/etc/resolv.conf").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    return _parse_resolvers(text)
+
+
+def _clock() -> str | None:
+    """Whether systemd-timesyncd says the clock is synchronized, when it can say.
+
+    A missing `/run/systemd/timesync` means another time service, or none, so
+    the answer is unknown rather than "not synchronized". The cost: only
+    timesyncd deployments get the line, and a clock can be wrong while the file
+    says otherwise.
+    """
+
+    directory = Path("/run/systemd/timesync")
+    if not directory.is_dir():
+        return None
+    return "synchronized" if (directory / "synchronized").exists() else "not synchronized"
+
+
+def _host_facts() -> dict[str, Any]:
+    """What the host itself can say about the path to it, without a probe."""
+
+    return {
+        "default_route": _default_route(),
+        "default_route_v6": _default_route_v6(),
+        "resolver": _resolvers(),
+        "clock": _clock(),
+    }
+
+
+def _cert_name(parts: object) -> str:
+    """A certificate name, flattened the way `openssl x509 -subject` prints it.
+
+    The same flattening `trust.py` uses on the client, kept here rather than
+    shared because the two halves install separately (D111) and a one-function
+    import would be a package dependency for a display string.
+    """
+
+    if not isinstance(parts, (tuple, list)):
+        return ""
+    pairs: list[str] = []
+    for rdn in parts:
+        if not isinstance(rdn, (tuple, list)):
+            continue
+        for item in rdn:
+            if isinstance(item, (tuple, list)) and len(item) == 2:
+                key, value = item
+                pairs.append(f"{key}={value}")
+    return ", ".join(pairs)
+
+
+def _cert_names(data: dict[str, Any]) -> list[str]:
+    """SANs in one spelling: `DNS:name` and `IP:address`.
+
+    `ssl` reports the latter as `IP Address`, which is also what the client's
+    trust display prints; the short form is what `_covered` compares against.
+    """
+
+    value = data.get("subjectAltName")
+    if not isinstance(value, (tuple, list)):
+        return []
+    names: list[str] = []
+    for item in value:
+        if not (isinstance(item, (tuple, list)) and len(item) == 2):
+            continue
+        kind, name = item
+        if not isinstance(kind, str):
+            continue
+        names.append(f"{'IP' if kind == 'IP Address' else kind}:{name}")
+    return names
+
+
+def _decode_cert(pem: str) -> dict[str, Any]:
+    """The human fields of a PEM certificate, using the stdlib's own decoder.
+
+    `ssl._ssl._test_decode_cert` is the function CPython's own tests use; the
+    client's trust display already relies on it. A build without it still gets
+    the fingerprint, which is the decision that matters; the rest is context.
+    """
+
+    decode = getattr(getattr(ssl, "_ssl", None), "_test_decode_cert", None)
+    if decode is None:
+        return {}
+    try:
+        with tempfile.NamedTemporaryFile("w", suffix=".pem", delete=True) as handle:
+            handle.write(pem)
+            handle.flush()
+            data = decode(handle.name)
+    except (OSError, ValueError, ssl.SSLError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _days_left(not_after: str) -> int | None:
+    if not not_after:
+        return None
+    try:
+        expires = ssl.cert_time_to_seconds(not_after)
+    except ValueError:
+        return None
+    return int((expires - time.time()) // 86400)
+
+
+def _certificate(path: Path | None) -> dict[str, Any] | None:
+    """The public facts of the certificate this process serves, or None.
+
+    Read from the configured file rather than fetched over the loopback: the
+    file is what this process loaded, and a second unverified connection would
+    need D115's "the login card is the only one" amended. A certificate a proxy
+    terminates is not this file; that is why the client card says what this
+    client dials.
+    """
+
+    if path is None:
+        return None
+    try:
+        pem = path.read_text(encoding="ascii")
+        der = ssl.PEM_cert_to_DER_cert(pem)
+    except (OSError, ValueError):
+        return {"error": "unreadable"}
+
+    data = _decode_cert(pem)
+    subject = _cert_name(data.get("subject"))
+    issuer = _cert_name(data.get("issuer"))
+    not_after = str(data.get("notAfter") or "")
+    digest = hashlib.sha256(der).digest()
+    return {
+        "subject": subject,
+        "issuer": issuer,
+        "self_signed": bool(subject) and subject == issuer,
+        "names": _cert_names(data),
+        "not_before": str(data.get("notBefore") or ""),
+        "not_after": not_after,
+        "days_left": _days_left(not_after),
+        "fingerprint": ":".join(f"{byte:02X}" for byte in digest),
+    }
+
+
+def _covered(host: str, names: list[str]) -> bool:
+    """Whether a certificate names this host, as a DNS name or an IP address."""
+
+    for item in names:
+        kind, _, value = item.partition(":")
+        if kind == "DNS" and host.rstrip(".").lower() == value.rstrip(".").lower():
+            return True
+        if kind == "IP":
+            try:
+                if ipaddress.ip_address(host) == ipaddress.ip_address(value):
+                    return True
+            except ValueError:
+                continue
+    return False
 
 
 def _candidate_urls(
@@ -174,25 +478,68 @@ def _candidate_urls(
     tls: bool,
     reach: str,
     addresses: list[dict[str, Any]] | None,
+    certificate_names: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Where a client could point for this appliance, as far as this host knows.
 
     Candidates, not *the* URL: whether one of them resolves, is routable from the
     client's network, or survives a proxy or NAT is not a fact this process can
     have. The page says so beside the list.
+
+    `certificate_names` turns the list into a check as well: an address the
+    certificate does not name is one a verifying client refuses, however open
+    the port. A DNS name from the certificate is added as a candidate because it
+    is how a client usually reaches an appliance, and this process cannot
+    resolve it to say which address it lands on.
     """
 
-    if reach != "every-address":
-        return [{"url": _url(bind, port, tls), "interface": None}]
-    return [
-        {"url": _url(address, port, tls), "interface": row["name"]}
-        for row in addresses or []
-        for address in row["addresses"]
-    ]
+    family = _family(bind)
+
+    def entry(host: str, interface: str | None, *, name: bool = False) -> dict[str, Any]:
+        row: dict[str, Any] = {"url": _url(host, port, tls), "interface": interface}
+        if name:
+            row["name"] = True
+        if certificate_names is not None:
+            row["certificate"] = _covered(host, certificate_names)
+        return row
+
+    if reach == "every-address" and addresses is None:
+        # The read failed; the page says so. Naming the certificate's names here
+        # would make "the list below is empty because the read failed" false.
+        return []
+
+    rows: list[dict[str, Any]] = []
+    if reach == "every-address":
+        for interface in addresses or []:
+            for address in interface["addresses"]:
+                if family == "ipv4" and ":" in address:
+                    continue
+                if family == "ipv6" and ":" not in address:
+                    continue
+                rows.append(entry(address, interface["name"]))
+    else:
+        rows.append(entry(bind.strip("[]"), None))
+
+    seen = {row["url"] for row in rows}
+    for item in certificate_names or []:
+        kind, _, value = item.partition(":")
+        if kind != "DNS" or "*" in value:
+            continue
+        url = _url(value, port, tls)
+        if url in seen:
+            continue
+        seen.add(url)
+        rows.append(entry(value, None, name=True))
+    return rows
 
 
 def _problems(
-    tls: bool, reach: str, addresses: list[dict[str, Any]] | None
+    tls: bool,
+    reach: str,
+    addresses: list[dict[str, Any]] | None,
+    *,
+    family: str | None = None,
+    certificate: dict[str, Any] | None = None,
 ) -> list[dict[str, str]]:
     """What is wrong now, in the operator's words, and nothing speculative."""
 
@@ -223,6 +570,70 @@ def _problems(
                 ),
             }
         )
+    if (
+        reach == "every-address"
+        and family == "ipv4"
+        and addresses
+        and any(":" in address for row in addresses for address in row["addresses"])
+    ):
+        problems.append(
+            {
+                "level": "warn",
+                "text": (
+                    "This appliance listens on every IPv4 address, so the IPv6 "
+                    "addresses on this host cannot be reached. Bind `::` to serve "
+                    "IPv6, and IPv4 too if the kernel's dual-stack setting allows it."
+                ),
+            }
+        )
+    if tls and certificate:
+        if certificate.get("error"):
+            problems.append(
+                {
+                    "level": "warn",
+                    "text": (
+                        "TLS is configured, but this process could not read the "
+                        "certificate at the configured path, so it cannot say what "
+                        "clients will be asked to trust."
+                    ),
+                }
+            )
+        else:
+            days = certificate.get("days_left")
+            not_after = certificate.get("not_after") or "the configured date"
+            if days is not None and days < 0:
+                amount = abs(days)
+                unit = "day" if amount == 1 else "days"
+                problems.append(
+                    {
+                        "level": "error",
+                        "text": (
+                            f"The TLS certificate expired {amount} {unit} ago "
+                            f"({not_after}). A client that verifies it will refuse the "
+                            "connection."
+                        ),
+                    }
+                )
+            elif days == 0:
+                problems.append(
+                    {
+                        "level": "warn",
+                        "text": (
+                            f"The TLS certificate expires today ({not_after}). Renew or "
+                            "replace it before a client refuses the connection."
+                        ),
+                    }
+                )
+            elif days is not None and days <= 30:
+                problems.append(
+                    {
+                        "level": "warn",
+                        "text": (
+                            f"The TLS certificate expires in {days} days ({not_after}). "
+                            "Renew or replace it before then."
+                        ),
+                    }
+                )
     return problems
 
 
@@ -241,7 +652,14 @@ async def _network(request: Request) -> Response:
     settings = services.settings
     tls = settings.tls_enabled
     reach = _reach(settings.bind)
+    family = _family(settings.bind)
     addresses = _host_addresses()
+    certificate = _certificate(settings.tls_cert) if tls else None
+    names = (
+        certificate.get("names")
+        if certificate is not None and not certificate.get("error")
+        else None
+    )
 
     return JSONResponse(
         {
@@ -249,6 +667,11 @@ async def _network(request: Request) -> Response:
             # and the page draws the stamp so a tab left open says how old it is.
             "read_at": datetime.now(UTC).isoformat(),
             "hostname": socket.gethostname(),
+            "release": __version__,
+            "minimum_client": {
+                "release": MIN_CLIENT_RELEASE,
+                "rpc": MIN_CLIENT_RPC_VERSION,
+            },
             "surface": {
                 "bind": settings.bind,
                 "port": settings.port,
@@ -256,10 +679,17 @@ async def _network(request: Request) -> Response:
                 # "loopback", "every-address" or "one-address": the page turns
                 # this into the sentence `bind` alone cannot be.
                 "reach": reach,
+                # Which family that reach is in. `0.0.0.0` and `::` both mean
+                # "every address" and neither means the other's family (N203).
+                "family": family,
             },
-            "urls": _candidate_urls(settings.bind, settings.port, tls, reach, addresses),
+            "urls": _candidate_urls(settings.bind, settings.port, tls, reach, addresses, names),
             "interfaces": addresses,
-            "problems": _problems(tls, reach, addresses),
+            "certificate": certificate,
+            "host": _host_facts(),
+            "problems": _problems(
+                tls, reach, addresses, family=family, certificate=certificate
+            ),
             # Where these values come from, so the section can name the file
             # instead of implying it can change them. Two spellings because the
             # server must not know which installation it is on (D104), and the
@@ -271,6 +701,10 @@ async def _network(request: Request) -> Response:
                     "NEUMAN_BIND / NEUMAN_PORT / NEUMAN_TLS_CERT / NEUMAN_TLS_KEY "
                     "in /etc/neuman/server.env"
                 ),
+                "firewall": {
+                    "nixos": (f"networking.firewall.allowedTCPPorts = [ {settings.port} ]"),
+                    "package": f"open TCP {settings.port} in this host's firewall",
+                },
             },
         }
     )

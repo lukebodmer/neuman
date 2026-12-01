@@ -12,13 +12,35 @@ failure that matters is the one that draws as a healthy empty list (N73).
 
 from __future__ import annotations
 
-import socket
-
 import pytest
 from surface import build_surface
 from test_http_surface import as_peer
 
 from neuman_server.composition.adminapi import network
+
+# A self-signed test certificate, valid until 2036, with one DNS name and one
+# IP address. Public test data: the key was discarded when it was generated.
+TEST_CERT = """-----BEGIN CERTIFICATE-----
+MIIDLjCCAhagAwIBAgIUNdNfU9swcF94WUOoVgFu6UrlxocwDQYJKoZIhvcNAQEL
+BQAwFzEVMBMGA1UEAwwMdGVzdC5leGFtcGxlMB4XDTI2MTIwMTIxNTQ0NVoXDTM2
+MTEyODIxNTQ0NVowFzEVMBMGA1UEAwwMdGVzdC5leGFtcGxlMIIBIjANBgkqhkiG
+9w0BAQEFAAOCAQ8AMIIBCgKCAQEAm0m8WrUiS2ref/vWmROHWvnkDU90QAM02itE
+ZrsD4S6Or5JAKPQdr/7gIz2rivMOkBWJoHERgQScKsOeQbfEMDy+rRZu7P5SAaVz
+wYPInLU3RL9kXnuBRs9SOSDVPlIJss6MyUcsnT5VrPu5p7giU0ZopPB6YIDXi6+U
+jtVMKRq1oQ+Kc9IdGcxpvLwk4VxttqeArbsOWbAY/gNWwjT3V+y/REKqxbROfOn2
+5lj1Bo+DOFk1iVb9iO3oKcOiMs0fIPo1p8V3oMCSkdq6OFyThcjTTG/8g52jTKAy
+pE/ggv7XZ+TqPiW/Wmz7apIEUfPMysP8sFw7m1No+XQAfbqqcwIDAQABo3IwcDAd
+BgNVHQ4EFgQUSO07UD/ZTdb3bn9WOhUzQamZrrswHwYDVR0jBBgwFoAUSO07UD/Z
+Tdb3bn9WOhUzQamZrrswDwYDVR0TAQH/BAUwAwEB/zAdBgNVHREEFjAUggx0ZXN0
+LmV4YW1wbGWHBAoAAAUwDQYJKoZIhvcNAQELBQADggEBAFTm5ncivX14ZhhvhOEF
+Cq8AHYE3zvwLzYnz4jEKzbmMZTQh3KqvOefe/37KCzhJZ9fi/Pwl/Kkn+Zw3MA7+
+5IXVJDK148TXrvwqqIq5iGdNAFrIw7Z8P2q1a5etthwaYmxBhIK/4drwwKjV6aBa
+tSvdJj8XoLqYpoG7kyMXvRd7TCNmRvx4G0cMDXhcS3U9AXMIOcZjFLJ4EP//tPky
+toJzG1oOh1avOMwAPeu+WvEQwe8qD7o5hDWEc4V9fjKKkxLIDw0XYacj28tSOFry
+/nsCGp8njZgBJHcWXdGu+DyJ8ZEUH+BrdONyUgHhwlv++IdrwyHXGOvBuierKGrp
+FOI=
+-----END CERTIFICATE-----
+"""
 
 
 @pytest.fixture
@@ -66,6 +88,25 @@ def test_reach(bind, reach):
     assert network._reach(bind) == reach
 
 
+@pytest.mark.parametrize(
+    ("bind", "family"),
+    [
+        ("127.0.0.1", "ipv4"),
+        ("::1", "ipv6"),
+        ("0.0.0.0", "ipv4"),
+        ("::", "ipv6"),
+        ("10.0.0.5", "ipv4"),
+        ("fd00::5", "ipv6"),
+        # A name has no family until it resolves, and this process does not
+        # resolve it.
+        ("localhost", None),
+        ("neuman.internal", None),
+    ],
+)
+def test_family(bind, family):
+    assert network._family(bind) == family
+
+
 def test_a_url_brackets_an_ipv6_address_and_only_that():
     assert network._url("10.0.0.5", 8443, False) == "http://10.0.0.5:8443"
     assert network._url("::1", 8443, True) == "https://[::1]:8443"
@@ -80,9 +121,34 @@ def test_candidates_are_the_address_itself_unless_it_is_every_address():
     assert network._candidate_urls("10.0.0.5", 8443, True, "one-address", interfaces) == [
         {"url": "https://10.0.0.5:8443", "interface": None}
     ]
+    # `0.0.0.0` is IPv4 only: the IPv6 address is not a candidate, because the
+    # socket would not answer on it.
     assert network._candidate_urls("0.0.0.0", 8443, False, "every-address", interfaces) == [
-        {"url": "http://10.0.0.5:8443", "interface": "eth0"},
-        {"url": "http://[fd00::5]:8443", "interface": "eth0"},
+        {"url": "http://10.0.0.5:8443", "interface": "eth0"}
+    ]
+    assert network._candidate_urls("::", 8443, False, "every-address", interfaces) == [
+        {"url": "http://[fd00::5]:8443", "interface": "eth0"}
+    ]
+
+
+def test_a_certificate_names_the_addresses_it_covers_and_adds_its_names():
+    interfaces = [{"name": "eth0", "addresses": ["10.0.0.5", "192.168.1.20"]}]
+    names = ["DNS:nemo.lan", "IP:10.0.0.5"]
+    assert network._candidate_urls(
+        "0.0.0.0", 8443, True, "every-address", interfaces, names
+    ) == [
+        {"url": "https://10.0.0.5:8443", "interface": "eth0", "certificate": True},
+        {
+            "url": "https://192.168.1.20:8443",
+            "interface": "eth0",
+            "certificate": False,
+        },
+        {
+            "url": "https://nemo.lan:8443",
+            "interface": None,
+            "name": True,
+            "certificate": True,
+        },
     ]
 
 
@@ -122,11 +188,103 @@ def test_an_unreadable_interface_list_says_the_read_failed_rather_than_nothing_i
 
 
 def test_a_sandbox_that_refuses_the_interface_read_is_none_not_empty(monkeypatch):
-    def refuse():
-        raise OSError("AF_NETLINK")
+    def refuse(path):
+        raise OSError("no sysfs")
 
-    monkeypatch.setattr(socket, "if_nameindex", refuse)
+    monkeypatch.setattr(network.os, "listdir", refuse)
     assert network._host_addresses() is None
+
+
+def test_an_ipv4_every_address_listener_names_the_ipv6_it_cannot_reach():
+    interfaces = [{"name": "eth0", "addresses": ["10.0.0.5", "fd00::5"]}]
+    items = network._problems(True, "every-address", interfaces, family="ipv4")
+    assert any("IPv6" in item["text"] for item in items), items
+    # A host with no IPv6 address has nothing to warn about, and `::` is the
+    # other family: its IPv4 caveat belongs in the reach sentence, not here.
+    assert (
+        network._problems(
+            True, "every-address", [{"name": "eth0", "addresses": ["10.0.0.5"]}], family="ipv4"
+        )
+        == []
+    )
+    assert network._problems(True, "every-address", interfaces, family="ipv6") == []
+
+
+def test_a_certificate_near_expiry_is_a_warning():
+    cert = {"days_left": 12, "not_after": "Dec 13 00:00:00 2026 GMT"}
+    items = network._problems(True, "loopback", [], certificate=cert)
+    assert len(items) == 1 and items[0]["level"] == "warn"
+    assert "12 days" in items[0]["text"]
+    assert "Dec 13" in items[0]["text"]
+    assert network._problems(True, "loopback", [], certificate={"days_left": 90}) == []
+
+
+def test_an_expired_certificate_is_an_error():
+    items = network._problems(
+        True, "loopback", [], certificate={"days_left": -3, "not_after": "x"}
+    )
+    assert len(items) == 1 and items[0]["level"] == "error"
+    assert "expired 3 days ago" in items[0]["text"]
+
+
+def test_an_unreadable_certificate_is_reported_as_such():
+    items = network._problems(True, "loopback", [], certificate={"error": "unreadable"})
+    assert len(items) == 1 and "could not read" in items[0]["text"]
+
+
+# -- what the host says about the path -------------------------------------------------
+
+
+def test_the_certificate_is_read_with_its_names_and_expiry(tmp_path):
+    path = tmp_path / "test.pem"
+    path.write_text(TEST_CERT, encoding="ascii")
+    cert = network._certificate(path)
+    assert cert["subject"] == "commonName=test.example"
+    assert cert["issuer"] == "commonName=test.example"
+    assert cert["self_signed"] is True
+    assert "DNS:test.example" in cert["names"]
+    assert "IP:10.0.0.5" in cert["names"]
+    assert cert["days_left"] > 0
+    assert len(cert["fingerprint"].split(":")) == 32
+
+
+def test_an_unreadable_certificate_says_so(tmp_path):
+    assert network._certificate(None) is None
+    assert network._certificate(tmp_path / "missing.pem") == {"error": "unreadable"}
+    bad = tmp_path / "bad.pem"
+    bad.write_text("not a certificate", encoding="ascii")
+    assert network._certificate(bad) == {"error": "unreadable"}
+
+
+def test_the_default_route_is_the_lowest_metric_gateway():
+    text = (
+        "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n"
+        "eth0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\n"
+        "eth1\t00000000\t0102A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n"
+        "eth0\t0001A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0\n"
+    )
+    assert network._parse_default_route(text) == "192.168.2.1 via eth1"
+    assert network._parse_default_route("Iface\n") is None
+
+
+def test_the_ipv6_default_route_names_a_link_local_gateway():
+    text = (
+        "00000000000000000000000000000000 00 00000000000000000000000000000000 00 "
+        "fe800000000000009683c4fffeee730b 00000258 00000019 00000000 00000003 wlp4s0\n"
+    )
+    assert network._parse_default_route_v6(text) == ("fe80::9683:c4ff:feee:730b via wlp4s0")
+    assert network._parse_default_route_v6("") is None
+
+
+def test_the_resolver_is_the_nameservers_in_order():
+    text = (
+        "# Generated by resolvconf\n"
+        "search lan\n"
+        "nameserver 192.168.1.1\n"
+        "nameserver fd3f:1486:350c::1\n"
+        "nameserver 192.168.1.1\n"
+    )
+    assert network._parse_resolvers(text) == ["192.168.1.1", "fd3f:1486:350c::1"]
 
 
 # -- the route -----------------------------------------------------------------------
@@ -143,10 +301,15 @@ def test_the_section_reports_the_running_settings(monkeypatch, make):
         "port": 8443,
         "tls": False,
         "reach": "loopback",
+        "family": "ipv4",
     }
     assert body["urls"] == [{"url": "http://127.0.0.1:8443", "interface": None}]
     assert body["read_at"]
     assert body["hostname"]
+    assert body["release"]
+    assert body["minimum_client"] == {"release": "0.1.1", "rpc": 2}
+    assert body["certificate"] is None
+    assert "host" in body
     assert body["problems"] == []
 
 
@@ -181,3 +344,28 @@ def test_the_route_is_an_administrators_not_an_accounts(monkeypatch, make):
 def test_the_route_refuses_a_request_with_no_peer_at_all(monkeypatch, make):
     with make().client() as client:
         assert client.get("/admin/network").status_code == 401
+
+
+def test_the_machines_route_reports_what_the_page_draws(monkeypatch, make):
+    """The row carries the facts the Machine page now shows, not only the notes."""
+
+    surface = make()
+    surface.services.execution.connected_names = ["alice"]
+    with surface.client() as client:
+        as_peer(monkeypatch, client, 1001, "alice")
+        response = client.get("/admin/machines")
+        assert response.status_code == 200, response.text
+        body = response.json()
+
+    assert body["read_at"] and body["hostname"]
+    assert body["minimum_client"] == {"release": "0.1.1", "rpc": 2}
+    row = body["machines"][0]
+    assert row["label"] == "ernest"
+    assert row["account_name"] == "alice"
+    assert row["home"] == "/home/alice"
+    assert row["tools"] == []
+    assert row["connected"] is True
+    # The live hello wins over the stored row: the fake says 0.1.0 / rpc 1.
+    assert row["release"] == "0.1.0"
+    assert row["rpc"] == 1
+    assert row["connected_s"] is None

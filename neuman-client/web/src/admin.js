@@ -173,7 +173,15 @@ async function api(method, path, body) {
   }
   if (!response.ok) {
     const detail = data && data.detail ? `: ${data.detail}` : "";
-    throw new Error(`${(data && data.error) || `HTTP ${response.status}`}${detail}`);
+    // The status travels with the message: a 404 from a route this page knows
+    // is an older appliance (D111), and every other status is the link. A page
+    // that called both "older appliance" blamed the wrong half in the one case
+    // it exists to diagnose.
+    const failure = new Error(
+      `${(data && data.error) || `HTTP ${response.status}`}${detail}`
+    );
+    failure.status = response.status;
+    throw failure;
   }
   return data;
 }
@@ -675,20 +683,65 @@ async function paintMachines() {
   if (active && list.contains(active) && active.matches("input, textarea, select")) return;
   machinesBusy = true;
   try {
-    renderMachines(list, (await api("GET", "/api/admin/machines")).machines || []);
+    const body = await api("GET", "/api/admin/machines");
+    renderMachines(list, body.machines || [], body.minimum_client || null);
+    $("machines-stamp").textContent = body.read_at
+      ? `read ${reportWhen(body.read_at)}${body.hostname ? ` on ${body.hostname}` : ""}`
+      : "read just now";
   } catch (error) {
     // This page is one list, so it says so rather than leaving what the last
     // read found on screen as if it were current.
     list.replaceChildren(
       element("p", "dim", `The machine list could not be read: ${error.message}`)
     );
+    $("machines-floor").classList.add("hidden");
+    $("machines-stamp").textContent = "";
   } finally {
     machinesBusy = false;
   }
 }
 
-function renderMachines(container, machines) {
+// A last hello and a connected duration answer different questions: one says
+// whether the row is current, the other whether the link flaps. The date stays
+// beside the relative figure because "3 days ago" is read against a clock that
+// may not be the server's.
+function whenAgo(iso) {
+  if (!iso) return "";
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return String(iso).slice(0, 16).replace("T", " ");
+  const stamp = at.toLocaleString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const seconds = Math.max(0, Math.round((Date.now() - at.getTime()) / 1000));
+  return `${stamp} · ${duration(seconds)} ago`;
+}
+
+// The shape gate, not the release string: the handshake accepts a set of RPC
+// shapes, and a row below it has not connected since the floor moved (D111).
+function belowFloor(machine, floor) {
+  return Boolean(floor && Number.isInteger(machine.rpc) && machine.rpc < floor.rpc);
+}
+
+function renderMachines(container, machines, floor) {
   container.replaceChildren();
+  const note = $("machines-floor");
+  if (note) {
+    if (floor && floor.release) {
+      const below = machines.filter((machine) => belowFloor(machine, floor));
+      note.textContent =
+        `This appliance accepts rpc ${floor.rpc}; ${floor.release} is the oldest ` +
+        "release that speaks it." +
+        (below.length ? " A row marked below the floor has not connected since it moved." : "");
+      note.classList.remove("hidden");
+    } else {
+      note.textContent = "";
+      note.classList.add("hidden");
+    }
+  }
   if (!machines.length) {
     container.append(
       element(
@@ -704,19 +757,52 @@ function renderMachines(container, machines) {
     const row = element("div", "machine-row");
     const head = element("div", "machine-head");
     head.append(element("strong", null, machine.label));
-    head.append(element("span", "dim", machine.account));
+    // The route's `account` is the row key the notes PATCH names; the name is
+    // what a person reads. Older servers send only the key, which used to be
+    // the account id and is still a stable label for the row.
+    head.append(element("span", "dim", machine.account_name || machine.account));
+
+    // A connected row is live, so its duration says whether it has been up for
+    // minutes or days; a disconnected one is the last hello, and the date plus
+    // the relative figure is the same fact two ways.
+    const status = [];
+    if (machine.connected) {
+      status.push(
+        machine.connected_s != null
+          ? `connected for ${duration(machine.connected_s)}`
+          : "connected"
+      );
+    } else if (machine.last_seen_at) {
+      status.push(`last seen ${whenAgo(machine.last_seen_at)}`);
+    } else {
+      status.push("never connected");
+    }
+    if (machine.release) status.push(machine.release);
+    status.push(Number.isInteger(machine.rpc) ? `rpc ${machine.rpc}` : "rpc unknown");
     head.append(
-      element(
-        "span",
-        machine.connected ? "machine-on" : "dim",
-        machine.connected
-          ? `connected${machine.release ? ` · ${machine.release}` : ""}`
-          : machine.last_seen_at
-            ? `last seen ${machine.last_seen_at.slice(0, 10)}`
-            : "never connected"
-      )
+      element("span", machine.connected ? "machine-on" : "dim", status.join(" · "))
     );
+    if (belowFloor(machine, floor)) {
+      head.append(element("span", "admin-chip warn", "below the floor"));
+    }
     row.append(head);
+
+    // The handshake's other facts: where `$HOME` expands and how many tools
+    // the machine advertised. The names are the title, because a row is a
+    // place to scan rather than a manifest to read.
+    const meta = [];
+    if (machine.home) meta.push(`home ${machine.home}`);
+    if (Array.isArray(machine.tools)) {
+      const tools = machine.tools.length;
+      meta.push(`${tools} tool${tools === 1 ? "" : "s"}`);
+    }
+    if (meta.length) {
+      const details = element("div", "machine-meta", meta.join(" · "));
+      if (Array.isArray(machine.tools) && machine.tools.length) {
+        details.title = machine.tools.join(", ");
+      }
+      row.append(details);
+    }
 
     // What is installed there, told to the model: `hello` advertises Neuman's
     // tools and says nothing about PATH, so without this a missing toolkit is
@@ -767,20 +853,34 @@ async function loadConnections() {
   try {
     body = await api("GET", "/api/admin/network");
   } catch (error) {
-    // A page newer than the appliance is the supported direction (D111): this
-    // page ships with the client, and the server updates on its own, slower
-    // schedule — so against an older server the route is simply not there. Said
-    // here rather than as the page's error banner, because nothing is broken.
-    const message =
-      `This appliance is older than this page and does not report its network ` +
-      `settings (${error.message}). \`neuman-admin status\` on the appliance still ` +
-      `prints the address, the port and whether TLS is on.`;
-    $("connections-problems").replaceChildren(element("p", "dim", message));
-    for (const id of ["connections-surface", "connections-urls", "connections-where"]) {
+    // A 404 is the supported direction (D111): this page ships with the client,
+    // and the server updates on its own, slower schedule, so the route is simply
+    // not there. Every other status is the link, and the client card is the half
+    // that can name it — calling a dead link an old appliance was a wrong
+    // diagnosis in the one place the page exists to make it.
+    const older = error.status === 404;
+    const message = older
+      ? `This appliance is older than this page and does not report its network ` +
+        `settings (${error.message}). \`neuman-admin status\` on the appliance still ` +
+        `prints the address, the port and whether TLS is on.`
+      : `The appliance did not answer this page's network request (${error.message}). ` +
+        `The client card below says whether this computer can reach it.`;
+    $("connections-problems").replaceChildren(
+      element("p", older ? "dim" : "bad", message)
+    );
+    for (const id of [
+      "connections-surface",
+      "connections-urls",
+      "connections-where",
+      "connections-certificate",
+      "connections-host",
+    ]) {
       $(id).replaceChildren();
     }
+    $("connections-certificate").classList.add("hidden");
+    $("connections-host").classList.add("hidden");
     $("connections-stamp").textContent = "";
-    paintWindowClient({});
+    await paintWindowClient({});
     return;
   }
   paintConnections(body);
@@ -795,7 +895,19 @@ function reachSentence(surface) {
   if (surface.reach === "loopback") {
     return "this computer only — nothing on your network can reach it";
   }
-  if (surface.reach === "every-address") return "every address on this machine";
+  if (surface.reach === "every-address") {
+    // `0.0.0.0` is every IPv4 address and `::` is every IPv6 one. Saying
+    // "every address" over an IPv4-only socket promised IPv6 clients a
+    // listener that was not there (N203).
+    if (surface.family === "ipv4") return "every IPv4 address on this machine";
+    if (surface.family === "ipv6") {
+      return (
+        "every IPv6 address on this machine — IPv4 only if this kernel's " +
+        "dual-stack setting allows it"
+      );
+    }
+    return "every address on this machine";
+  }
   if (surface.reach === "one-address") return `this machine, at ${surface.bind}`;
   return String(surface.bind || "unknown");
 }
@@ -827,6 +939,7 @@ function paintConnections(body) {
     surface.tls ? "configured on this port" : "not configured here",
     !surface.tls && surface.reach !== "loopback"
   );
+  if (body.release) fact("Release", body.release);
 
   // Candidates, not *the* URL: whether one resolves, is routable from the
   // client's network, or survives a proxy is the paragraph below the card.
@@ -839,6 +952,19 @@ function paintConnections(body) {
       const item = element("li");
       item.append(element("code", null, row.url));
       if (row.interface) item.append(element("span", "dim", `on ${row.interface}`));
+      // A certificate is a second reachability fact: an address it does not
+      // name fails verification however open the port is, and a name it does
+      // name is a candidate this process cannot resolve (D115).
+      if (row.name) {
+        item.append(
+          element("span", "admin-chip ok", "certificate name"),
+          element("span", "dim", "this page cannot resolve it")
+        );
+      } else if (row.certificate === true) {
+        item.append(element("span", "admin-chip ok", "in the certificate"));
+      } else if (row.certificate === false) {
+        item.append(element("span", "admin-chip warn", "not in the certificate"));
+      }
       list.append(item);
     }
     urls.append(list);
@@ -854,6 +980,18 @@ function paintConnections(body) {
   };
   line("NixOS", deployment.nixos || "");
   line("Ubuntu package", deployment.package || "");
+  // The page cannot test the firewall, but when the surface is reachable it can
+  // name the half the deployment block used to leave out. NixOS is exact; the
+  // package installs on hosts whose firewall this appliance does not own, so
+  // its half is the act rather than a rule.
+  if (deployment.firewall && surface.reach !== "loopback") {
+    const value = element("dd");
+    value.append(
+      element("code", null, deployment.firewall.nixos || ""),
+      element("span", "dim", ` on NixOS · ${deployment.firewall.package || ""}`)
+    );
+    lines.append(element("dt", null, "Firewall"), value);
+  }
   line("Then", deployment.restart || "");
   where.append(lines);
   where.append(
@@ -863,6 +1001,163 @@ function paintConnections(body) {
       "Neither this page nor the database holds these: the server reads them from the " +
         "deployment when it starts, so a change takes effect on the next restart and " +
         "nowhere else (D104)."
+    )
+  );
+
+  paintCertificate(body);
+  paintHost(body);
+}
+
+// The certificate this process serves, and what it covers. Read from the file
+// the server loaded, not fetched back over loopback: the login card's display is
+// the one unverified connection (D115), and a second one would be a decision to
+// argue, not a helper to add.
+function paintCertificate(body) {
+  const card = $("connections-certificate");
+  const cert = body.certificate;
+  if (!cert) {
+    card.classList.add("hidden");
+    card.replaceChildren();
+    return;
+  }
+  card.classList.remove("hidden");
+  card.replaceChildren(element("h2", null, "Certificate"));
+  if (cert.error) {
+    card.append(
+      element(
+        "p",
+        "dim",
+        "TLS is configured, but this process could not read the certificate at " +
+          "the configured path, so it cannot say what clients will be asked to trust."
+      )
+    );
+    return;
+  }
+
+  const facts = element("dl", "admin-facts");
+  const fact = (label, value, className) => {
+    facts.append(element("dt", null, label), element("dd", className || null, value));
+  };
+  fact("Subject", cert.subject || "—");
+  fact(
+    "Issuer",
+    cert.self_signed ? `${cert.issuer || "—"} (self-signed)` : cert.issuer || "—"
+  );
+  fact("Names", (cert.names || []).join(" · ") || "none", "mono");
+
+  const valid = element("dd");
+  valid.append(
+    element("span", "mono", `${cert.not_before || "?"} → ${cert.not_after || "?"}`)
+  );
+  if (typeof cert.days_left === "number") {
+    const days = cert.days_left;
+    const amount = Math.abs(days);
+    const text =
+      days < 0
+        ? `expired ${amount} day${amount === 1 ? "" : "s"} ago`
+        : days === 0
+          ? "expires today"
+          : `${days} days left`;
+    valid.append(
+      " ",
+      days <= 30 ? element("span", "admin-chip warn", text) : element("span", "dim", text)
+    );
+  }
+  facts.append(element("dt", null, "Valid"), valid);
+  fact("Fingerprint", cert.fingerprint || "—", "mono");
+  card.append(facts);
+  card.append(
+    element(
+      "p",
+      "dim admin-hint",
+      "A client verifies the name it dials against Names. An address that is not " +
+        "there fails even when the port is open. Renewing a self-signed certificate " +
+        "also means every client that pinned the old one has to trust the new one."
+    )
+  );
+}
+
+// What the host itself can say about the path to it — interface state, the
+// routes a packet would take, the resolver a name would ask, and whether the
+// clock is synchronized. Facts, not probes: the page still cannot say whether a
+// name resolves or a firewall passes the port.
+function paintHost(body) {
+  const card = $("connections-host");
+  if (body.host === undefined && body.interfaces === undefined) {
+    card.classList.add("hidden");
+    card.replaceChildren();
+    return;
+  }
+  card.classList.remove("hidden");
+  card.replaceChildren(element("h2", null, "This host"));
+
+  const facts = element("dl", "admin-facts");
+  const fact = (label, value, className) => {
+    facts.append(element("dt", null, label), element("dd", className || null, value));
+  };
+  fact("Hostname", body.hostname || "unknown");
+
+  const interfaces = body.interfaces;
+  if (interfaces === null || interfaces === undefined) {
+    fact("Interfaces", "could not read", "warn");
+  } else if (!interfaces.length) {
+    fact("Interfaces", "none besides loopback");
+  } else {
+    for (const row of interfaces) {
+      const value = element("dd");
+      const state = String(row.state || "unknown");
+      value.append(
+        element(
+          "span",
+          state === "up" ? "machine-on" : state === "down" ? "bad" : "dim",
+          state
+        )
+      );
+      const addresses = row.addresses || [];
+      const ipv4 = addresses.filter((address) => !address.includes(":"));
+      const ipv6 = addresses.filter((address) => address.includes(":"));
+      if (ipv4.length) {
+        value.append(
+          element("span", "dim", " · "),
+          element("span", "mono", ipv4.join(", "))
+        );
+        if (ipv6.length) {
+          // A dual-stack host holds several privacy addresses per interface;
+          // the row is a scan, so the count stands in for the list and the
+          // full set is on the title.
+          const more = element("span", "dim", ` · ${ipv6.length} IPv6`);
+          more.title = ipv6.join(", ");
+          value.append(more);
+        }
+      } else if (ipv6.length) {
+        value.append(
+          element("span", "dim", " · "),
+          element("span", "mono", ipv6.join(", "))
+        );
+      } else {
+        value.append(element("span", "dim", " · no address"));
+      }
+      facts.append(element("dt", null, row.name), value);
+    }
+  }
+
+  const host = body.host || {};
+  if (host.default_route) fact("Default route", host.default_route, "mono");
+  if (host.default_route_v6) fact("IPv6 route", host.default_route_v6, "mono");
+  if (Array.isArray(host.resolver)) {
+    fact("Resolver", host.resolver.length ? host.resolver.join(", ") : "none", "mono");
+  }
+  if (host.clock) {
+    fact("Clock", host.clock, host.clock === "synchronized" ? null : "warn");
+  }
+  card.append(facts);
+  card.append(
+    element(
+      "p",
+      "dim admin-hint",
+      "A link that is down, or a host with no default route, is visible without " +
+        "leaving the page. It still cannot say whether a name resolves or whether " +
+        "the firewall lets the port through."
     )
   );
 }
@@ -895,7 +1190,7 @@ async function paintWindowClient(body) {
         "This client is not answering, so it cannot say which address it uses."
       )
     );
-    return;
+    return null;
   }
 
   const facts = element("dl", "admin-facts");
@@ -907,10 +1202,67 @@ async function paintWindowClient(body) {
     "Appliance address",
     local.server || "not set — this client is showing its sign-in card"
   );
+
+  // The link's own state, not an inference from whether this page loaded: the
+  // client stays up when the core is away, which is exactly when the page has
+  // no other way to tell a dead link from an old server (D111).
+  const state = local.state || "unknown";
+  const label =
+    {
+      connected: "connected",
+      connecting: "connecting…",
+      refused: "refused — version mismatch",
+      unreachable: "unreachable",
+      no_session: "not signed in",
+      updating: "updating",
+      ui_only: "no client daemon beside this page",
+    }[state] || state;
+  const colour =
+    state === "connected"
+      ? "machine-on"
+      : state === "refused" || state === "unreachable"
+        ? "bad"
+        : "dim";
+  const link = element("dd");
+  link.append(element("span", colour, label));
+  facts.append(element("dt", null, "Link"), link);
+
+  if (local.client_release || local.client_rpc) {
+    fact("Client", `${local.client_release || "unknown"} · rpc ${local.client_rpc ?? "?"}`);
+  }
+  const appliance = local.appliance_release || body.release;
+  if (appliance || local.appliance_rpc) {
+    fact("Appliance", `${appliance || "unknown"} · rpc ${local.appliance_rpc ?? "?"}`);
+  }
+  const floor = body.minimum_client;
+  if (floor && floor.release) {
+    fact("Client floor", `${floor.release} or newer · rpc ${floor.rpc}`);
+  } else if (Array.isArray(local.accepted) && local.accepted.length) {
+    fact("Accepted shapes", `rpc ${local.accepted.join(", ")}`);
+  }
+  const cert = body.certificate;
+  if (cert && !cert.error) {
+    const names = (cert.names || [])
+      .filter((name) => name.startsWith("DNS:"))
+      .map((name) => name.slice(4));
+    const what = names.length ? names.join(", ") : cert.subject || "configured";
+    fact("Core certificate", `${what} · ${cert.self_signed ? "self-signed" : "issued"}`);
+  }
   card.append(facts);
+
+  // The link's own words when there is something to say. This is the sentence
+  // the login card and the chat banner already draw; the admin page had the
+  // data and threw it away.
+  if (local.title) {
+    const bad = state === "refused" || state === "unreachable";
+    card.append(
+      element("p", bad ? "bad" : "dim admin-hint", [local.title, local.body].filter(Boolean).join(" — "))
+    );
+  }
 
   const note = addressNote(local.server, body.surface || {}, body.interfaces || []);
   if (note) card.append(element("p", "dim admin-hint", note));
+  return local;
 }
 
 // The host names this core itself answers on: its bind when that is one
