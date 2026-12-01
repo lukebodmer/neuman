@@ -4987,3 +4987,25 @@ alternative on a machine with no third-party apt source is no browser at all.
 - **The cost:** the one-time `postinst` restart can end a job running on the old
   client, because a client restart kills its jobs (D98). It runs only on the
   upgrade from a pre-watcher client; later upgrades wait for idle.
+
+### N202 — `nix build .#checks…` passed with a new file linted as if it were not there
+- **What:** while adding `composition/adminapi/network.py`, an unused import was
+  put in it deliberately to prove `python-lint` could fail on the new file. The
+  check passed, exit 0. Nothing in the output said which files it had read.
+- **Cause:** a flake's source is a git tree, and Nix fetches the tree at HEAD plus
+  the working-tree changes of **tracked** files. A file that is new and untracked
+  is not in that tree at all, so `ruff` was linting a checkout in which the new
+  module did not exist. `pytest` did see it, because `nix develop` runs in the
+  working directory — so the two checks disagreed about what the tree was, and
+  only one of them said so.
+- **Fix:** `git add -N` the new files (intent-to-add is enough) before running the
+  checks; they then enter the fetched tree and a defect in them fails the build.
+- **The lesson:** a check that reports success has to be shown failing on the
+  thing it is supposed to inspect. This is the same shape as the `vm-testscripts`
+  comment in `flake.nix` — a check that inspected nothing is not a check that
+  passed — and it is quieter, because the exit status is 0 and the output is a
+  store path.
+- **The cost:** a new file must be staged before the Nix checks mean anything,
+  including in CI, where a checkout normally brings the index and this is already
+  true. The failure mode is a green build, which is the direction that does not
+  announce itself.
