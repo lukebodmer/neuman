@@ -340,7 +340,8 @@ async function signIn() {
 
 const loaders = {
   overview: loadOverview,
-  network: loadNetwork,
+  connections: loadConnections,
+  machines: loadMachines,
   accounts: loadAccounts,
   groups: loadGroups,
   roles: loadRoles,
@@ -377,10 +378,10 @@ function showTab(name, remember = true) {
   // visit re-reads it: a remembered total would be from the first visit and
   // would look current (D69: a number with no timestamp is a rumour).
   if (name === "usage") loaded.delete("usage");
-  // The Network section is a snapshot of a live thing: a restart rebinds, a
+  // The Network pages are snapshots of a live thing: a restart rebinds, a
   // laptop closes, a proxy comes up. Every visit re-reads rather than showing
   // what the last visit saw (D69: a value with no time on it is a rumour).
-  if (name === "network") loaded.delete("network");
+  if (name === "connections" || name === "machines") loaded.delete(name);
   // Reports are the one list that arrives from outside the page's own actions:
   // a new one lands while the operator is on another tab, so a cached list
   // would be a claim about the inbox rather than the inbox.
@@ -654,38 +655,42 @@ function dollars(usd) {
 }
 
 // The computers any account's client has connected from (D112), and the one
-// field on that row an operator writes.
+// field on that row an operator writes. Its own page and its own read: the
+// machine list and the session surface come from two routes, and a list that
+// failed must not take the surface with it.
 //
-// Its own read rather than part of the Network response: the surface facts and
-// the machine list come from two routes and a card that failed to load must not
-// take the other with it. Read when the section opens and on **Check again**
-// — a machine comes and goes — but never while somebody is typing in a notes
-// box, because replacing the input underneath a cursor is how a settings page
-// loses an edit.
+// Read when the page opens and on **Check again** — a machine comes and goes.
+// A repaint never takes a box the cursor is in: replacing the input underneath
+// it is how a settings page loses an edit.
 let machinesBusy = false;
 
+async function loadMachines() {
+  await paintMachines();
+}
+
 async function paintMachines() {
-  const card = $("network-machines");
-  if (!card || machinesBusy) return;
-  if (card.contains(document.activeElement)) return;
+  const list = $("machines-list");
+  if (!list || machinesBusy) return;
+  const active = document.activeElement;
+  if (active && list.contains(active) && active.matches("input, textarea, select")) return;
   machinesBusy = true;
   try {
-    renderMachines(card, (await api("GET", "/api/admin/machines")).machines || []);
+    renderMachines(list, (await api("GET", "/api/admin/machines")).machines || []);
   } catch (error) {
-    // It has its own card here, so it says so: on the overview this was one
-    // list among many and silence was better than a line about a failure the
-    // rest of the page already implied.
-    card.replaceChildren(element("h2", null, "Machines"));
-    card.append(element("p", "dim", `The machine list could not be read: ${error.message}`));
+    // This page is one list, so it says so rather than leaving what the last
+    // read found on screen as if it were current.
+    list.replaceChildren(
+      element("p", "dim", `The machine list could not be read: ${error.message}`)
+    );
   } finally {
     machinesBusy = false;
   }
 }
 
-function renderMachines(card, machines) {
-  card.replaceChildren(element("h2", null, "Machines"));
+function renderMachines(container, machines) {
+  container.replaceChildren();
   if (!machines.length) {
-    card.append(
+    container.append(
       element(
         "p",
         "dim",
@@ -745,47 +750,43 @@ function renderMachines(card, machines) {
     row.append(line);
     list.append(row);
   }
-  card.append(list);
+  container.append(list);
 }
 
-// -- network ----------------------------------------------------------------
+// -- connections ------------------------------------------------------------
 
-// What this appliance answers on, and the computers attached to it. Read-only
-// by design: the address, the port and TLS are deployment settings the server
-// read once at startup, and a page that wrote them would be a second copy of a
-// value that only takes effect after a restart it cannot perform — taking the
-// admin socket with it, which is the one surface that could undo the mistake
-// (D68, D104). So the section reports what is in force and names the file that
-// changes it.
+// What this appliance answers on. Read-only by design: the address, the port
+// and TLS are deployment settings the server read once at startup, and a page
+// that wrote them would be a second copy of a value that only takes effect
+// after a restart it cannot perform — taking the admin socket with it, which is
+// the one surface that could undo the mistake (D68, D104). So the page reports
+// what is in force and names the file that changes it.
 
-async function loadNetwork() {
-  // The machine list is its own read with its own card, so the two are asked
-  // for together rather than one waiting on the other: a failure in either must
-  // leave the other drawn.
+async function loadConnections() {
   let body;
   try {
-    [body] = await Promise.all([api("GET", "/api/admin/network"), paintMachines()]);
+    body = await api("GET", "/api/admin/network");
   } catch (error) {
     // A page newer than the appliance is the supported direction (D111): this
-    // section ships with the client, and the server updates on its own, slower
+    // page ships with the client, and the server updates on its own, slower
     // schedule — so against an older server the route is simply not there. Said
     // here rather than as the page's error banner, because nothing is broken.
     const message =
       `This appliance is older than this page and does not report its network ` +
       `settings (${error.message}). \`neuman-admin status\` on the appliance still ` +
       `prints the address, the port and whether TLS is on.`;
-    $("network-problems").replaceChildren(element("p", "dim", message));
-    for (const id of ["network-surface", "network-urls", "network-where"]) {
+    $("connections-problems").replaceChildren(element("p", "dim", message));
+    for (const id of ["connections-surface", "connections-urls", "connections-where"]) {
       $(id).replaceChildren();
     }
-    $("network-stamp").textContent = "";
+    $("connections-stamp").textContent = "";
     paintWindowClient({});
     return;
   }
-  paintNetwork(body);
+  paintConnections(body);
   paintWindowClient(body);
   const when = body.read_at ? `read ${reportWhen(body.read_at)}` : "read just now";
-  $("network-stamp").textContent = body.hostname ? `${when} on ${body.hostname}` : when;
+  $("connections-stamp").textContent = body.hostname ? `${when} on ${body.hostname}` : when;
 }
 
 // What `bind` means, in the words the operator was looking for. `0.0.0.0:8443`
@@ -799,10 +800,10 @@ function reachSentence(surface) {
   return String(surface.bind || "unknown");
 }
 
-function paintNetwork(body) {
+function paintConnections(body) {
   const surface = body.surface || {};
 
-  const problems = $("network-problems");
+  const problems = $("connections-problems");
   problems.replaceChildren();
   if ((body.problems || []).length) {
     const list = element("ul", "admin-attention");
@@ -814,7 +815,7 @@ function paintNetwork(body) {
     problems.append(list);
   }
 
-  const facts = $("network-surface");
+  const facts = $("connections-surface");
   facts.replaceChildren();
   const fact = (label, value, warn = false) => {
     facts.append(element("dt", null, label), element("dd", warn ? "warn" : null, value));
@@ -829,11 +830,11 @@ function paintNetwork(body) {
 
   // Candidates, not *the* URL: whether one resolves, is routable from the
   // client's network, or survives a proxy is the paragraph below the card.
-  const urls = $("network-urls");
+  const urls = $("connections-urls");
   urls.replaceChildren();
   if ((body.urls || []).length) {
     urls.append(element("p", "dim", "A client would point at:"));
-    const list = element("ul", "network-url-list");
+    const list = element("ul", "connections-url-list");
     for (const row of body.urls) {
       const item = element("li");
       item.append(element("code", null, row.url));
@@ -843,7 +844,7 @@ function paintNetwork(body) {
     urls.append(list);
   }
 
-  const where = $("network-where");
+  const where = $("connections-where");
   where.replaceChildren();
   const deployment = body.deployment || {};
   where.append(element("h2", null, "Where this is set"));
@@ -872,7 +873,7 @@ function paintNetwork(body) {
 // loopback core is exactly the deployment where the two differ and nothing else
 // says so (D111, D114).
 async function paintWindowClient(body) {
-  const card = $("network-client");
+  const card = $("connections-client");
   card.replaceChildren(element("h2", null, "The client serving this page"));
 
   let local = null;
@@ -5163,11 +5164,15 @@ $("load-events").onclick = () => {
   loadEvents().catch((error) => note(error.message, true));
 };
 // The surface can change under an open tab — a restart rebinds, a laptop closes —
-// so the section is re-read on the press rather than polled: nothing here moves
+// so each page is re-read on the press rather than polled: nothing here moves
 // often enough to be worth a request every few seconds.
-$("network-check").onclick = () => {
-  loaded.delete("network");
-  loadNetwork().catch((error) => note(error.message, true));
+$("connections-check").onclick = () => {
+  loaded.delete("connections");
+  loadConnections().catch((error) => note(error.message, true));
+};
+$("machines-check").onclick = () => {
+  loaded.delete("machines");
+  paintMachines().catch((error) => note(error.message, true));
 };
 
 boot();

@@ -45,15 +45,6 @@
             <span class="admin-nav-label">Overview</span>
           </button>
 
-          <!-- The appliance itself: what it answers on and what has connected.
-               Beside Overview because it is the second thing an operator setting
-               one up needs, and before Access for the same reason. -->
-          <p class="admin-nav-group">Appliance</p>
-          <button type="button" data-tab="network" aria-current="false" title="Network">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M3 12h18" /><path d="M12 3c2.4 2.6 3.7 5.6 3.7 9s-1.3 6.4-3.7 9c-2.4-2.6-3.7-5.6-3.7-9S9.6 5.6 12 3z" /></svg>
-            <span class="admin-nav-label">Network</span>
-          </button>
-
           <p class="admin-nav-group">Access</p>
           <button type="button" data-tab="accounts" aria-current="false" title="Accounts">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5" /><path d="M5 20c0-3.3 3.1-5.6 7-5.6s7 2.3 7 5.6" /></svg>
@@ -88,6 +79,20 @@
           <button type="button" data-tab="prompt" aria-current="false" title="Prompt">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16" /><path d="M4 12h13" /><path d="M4 17h8" /></svg>
             <span class="admin-nav-label">Prompt</span>
+          </button>
+
+          <!-- The appliance's own surface, and the computers attached to it.
+               After Agent because an operator configures the agent before
+               asking where it answers; before Activity because this is still
+               configuration, not a record of what happened. -->
+          <p class="admin-nav-group">Network</p>
+          <button type="button" data-tab="connections" aria-current="false" title="Connections">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M3 12h18" /><path d="M12 3c2.4 2.6 3.7 5.6 3.7 9s-1.3 6.4-3.7 9c-2.4-2.6-3.7-5.6-3.7-9S9.6 5.6 12 3z" /></svg>
+            <span class="admin-nav-label">Connections</span>
+          </button>
+          <button type="button" data-tab="machines" aria-current="false" title="Machines">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="1.8" /><path d="M9 20h6" /><path d="M12 16v4" /></svg>
+            <span class="admin-nav-label">Machines</span>
           </button>
 
           <p class="admin-nav-group">Activity</p>
@@ -144,7 +149,9 @@
 
                Overview has no head. Its name is the rail's current item, it has no
                action of its own, and the line under the name was a sentence about
-               the section rather than anything the operator could use. -->
+               the section rather than anything the operator could use. Connections
+               and Machines are the same case: each action belongs to the card it
+               re-reads, and a head would only repeat that card's own title. -->
           <section id="tab-overview" class="admin-section">
             <div class="admin-page-body">
               <div id="overview-attention" class="admin-card"></div>
@@ -157,28 +164,21 @@
             </div>
           </section>
 
-          <section id="tab-network" class="admin-section hidden">
-            <!-- Read-only, and the head says so: every value here is written by
-                 the deployment (the NixOS module or /etc/neuman/server.env) and
-                 read by the server once at startup, because a listen address is
-                 a thing a restart changes rather than a thing policy changes
-                 (D68, D104). The section's job is to say what is in force and
-                 name the file that changes it. -->
-            <header class="admin-page-head">
-              <div class="admin-page-head-text">
-                <h1>Network</h1>
-                <p>What this appliance answers on, and the computers that have connected to it. Read-only: the address, the port and TLS are deployment settings, named at the foot of the first card.</p>
-              </div>
-              <div class="admin-page-actions">
-                <button id="network-check" type="button">Check again</button>
-              </div>
-            </header>
+          <!-- Two pages, because they answer different questions: what this
+               process itself answers on, and which other computers have reached
+               it. Neither opens with a sticky head — the rail names the page,
+               each card names its own question, and the one action sits in the
+               card it re-reads (D80). -->
+          <section id="tab-connections" class="admin-section hidden">
             <div class="admin-page-body">
               <div class="admin-card">
-                <h2>The session surface <span class="admin-tip" data-tip="The one port that faces anything: every client and every API request arrives here. It is loopback unless the deployment moves it."></span></h2>
-                <div id="network-problems" class="network-problems"></div>
-                <dl id="network-surface" class="admin-facts"></dl>
-                <div id="network-urls" class="network-urls"></div>
+                <div class="admin-card-head">
+                  <h2>The session surface <span class="admin-tip" data-tip="The one port that faces anything: every client and every API request arrives here. It is loopback unless the deployment moves it."></span></h2>
+                  <button id="connections-check" type="button" class="admin-edit">Check again</button>
+                </div>
+                <div id="connections-problems" class="connections-problems"></div>
+                <dl id="connections-surface" class="admin-facts"></dl>
+                <div id="connections-urls" class="connections-urls"></div>
                 <p class="dim admin-hint">
                   This page cannot test reachability. Whether a name resolves here, whether the
                   firewall lets the port through, and whether a proxy sits in front are facts about
@@ -186,16 +186,26 @@
                   <code>curl &lt;address&gt;/versions</code> answers the first two — that route needs no
                   credential on purpose.
                 </p>
-                <div id="network-where" class="network-where"></div>
+                <div id="connections-where" class="connections-where"></div>
               </div>
-              <div id="network-client" class="admin-card"></div>
-              <!-- The computers any account's client has connected from: what
-                   each one runs, and the one fact the appliance cannot learn —
-                   what is installed there. Told to the model, because the
-                   handshake advertises Neuman's own tools and says nothing about
-                   PATH (D112). -->
-              <div id="network-machines" class="admin-card"></div>
-              <p id="network-stamp" class="dim admin-stamp"></p>
+              <div id="connections-client" class="admin-card"></div>
+              <p id="connections-stamp" class="dim admin-stamp"></p>
+            </div>
+          </section>
+
+          <section id="tab-machines" class="admin-section hidden">
+            <div class="admin-page-body">
+              <!-- One row per (account, computer): what each machine runs, and
+                   the one fact the appliance cannot learn — what is installed
+                   there. Told to the model, because the handshake advertises
+                   Neuman's own tools and says nothing about PATH (D112). -->
+              <div id="machines-card" class="admin-card">
+                <div class="admin-card-head">
+                  <h2>Machines</h2>
+                  <button id="machines-check" type="button" class="admin-edit">Check again</button>
+                </div>
+                <div id="machines-list"></div>
+              </div>
             </div>
           </section>
 

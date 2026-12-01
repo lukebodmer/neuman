@@ -71,11 +71,12 @@ the module makes for them.
 - **TLS** is set with `services.neuman.tls.certificate`/`key`. Without it the
   server still starts and warns. A reverse proxy may terminate TLS instead.
 - **What is in force is readable, and only readable.** The administration page's
-  Network section reports the bind, the port, whether TLS is on, this host's own
-  addresses and the machines connected — read from `Settings` and the host at
-  request time, nothing stored. It writes none of it: a listen address is a
-  thing a restart changes, so it stays in the deployment (D129), and a section
-  that could change it would be a third home for a value that already has two.
+  **Network → Connections** page reports the bind, the port, whether TLS is on
+  and this host's own addresses, and **Machines** lists the computers connected
+  — read from `Settings` and the host at request time, nothing stored. Neither
+  writes any of it: a listen address is a thing a restart changes, so it stays
+  in the deployment (D129), and a page that could change it would be a third
+  home for a value that already has two.
   `GET /admin/network` rides both admin transports like every other `/admin`
   route — the socket, and `/api/admin/network` for the panel — so there is no
   new link on the map above.

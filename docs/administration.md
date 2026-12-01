@@ -58,67 +58,6 @@ connected and the release each one runs — the line to read before installing a
 release whose client floor moved (D111). One row per **(account, computer)**, so
 on a shared box it answers "who is on the dgx" rather than "somebody is".
 
-### Network
-
-What the appliance answers on, and the computers attached to it. The first
-card is the session surface: whether it is on loopback or on the network, the
-address and port, whether TLS is configured, and the URLs a client would point
-at — one per interface when it listens on every address. It warns in place
-about the one configuration that cannot work: listening beyond loopback with no
-TLS, where a Neuman client refuses to send a password and anything else that
-speaks HTTP will send one in clear.
-
-Two things it deliberately cannot do, and says so: test that a name resolves or
-that the firewall lets the port through, and name *the* URL when a proxy or NAT
-sits in front. `curl <address>/versions` from another machine answers the first
-two, and that route needs no credential on purpose.
-
-**Check again** re-reads. The second card is the client serving the page — the
-computer it runs on and the address it dials — which is how a reverse proxy in
-front of a loopback core becomes visible: the client's address is a name, the
-core's bind is `127.0.0.1`, and the card says which is which.
-
-The section is read-only, and that is the design rather than a missing form
-(D129). These are the settings a *restart* changes, so they live in the
-deployment and the page names it:
-
-| Installation | What to edit |
-|---|---|
-| NixOS | `services.neuman.bind`, `.port`, `.tls.certificate` and `.tls.key` |
-| Ubuntu package | `NEUMAN_BIND`, `NEUMAN_PORT`, `NEUMAN_TLS_CERT`, `NEUMAN_TLS_KEY` in `/etc/neuman/server.env` |
-
-Then `systemctl restart neuman-server`. The database holds none of it and
-neither does this page; `neuman-admin status` prints the same three facts for a
-script.
-
-### Machines
-
-Every computer any account's client has connected from, what it runs, and
-whether it is online now (D112) — listed on the **Network** tab. A machine is a
-named place dispatches execute; it is scoped to an account, because what each
-person can read there differs, so one physical box appears once per person and
-the label is what groups them.
-
-- **Notes** is the only field you write, and it is the one the appliance cannot
-  learn: what is installed there. "FreeSurfer 7.4, ANTs 2.5, CUDA 12, atlas at
-  /data/atlases/MNI152" stops the model discovering a missing toolkit one
-  refused turn at a time, on every conversation. It is told to the model and
-  grants nothing — a note about a GPU does not put a GPU in the tool's reach.
-- Everything else on the row is reported by that machine's client at its
-  handshake: the home directory `$HOME` expands into, the tools it can run, its
-  release. It survives the connection, which is why a `$HOME` grant expands the
-  same way whether the computer is awake or asleep.
-- **A machine exists once somebody has connected from it.** A session names the
-  machine it runs on, and the server refuses a label the account has never
-  connected from (`unknown_machine`) — a conversation on a computer that does
-  not exist would have nowhere to run and a prompt naming a fiction. So a new
-  computer is enrolled by signing in on it, not by an administrator adding a row.
-- **A role may name machines**, which narrows where an account's work runs: a
-  laptop-only role, or one that spans a laptop and a lab server. Naming none
-  narrows nothing — a machine is a place the account's own client logged in from,
-  so enrolment is already the grant (see `docs/decisions.md` D112 for why the
-  asymmetry with tools is deliberate).
-
 ### Accounts
 
 Everyone who can sign in. **New account** asks for a name, a password (which the
@@ -194,6 +133,76 @@ where shared files live, house style. It guides the agent and grants nothing:
 an instruction to open a folder a role does not grant is simply refused. Below
 it, **Composed prompt** shows the whole of what the model is told for any
 account, section by section, with where each part comes from.
+
+### Network
+
+Two pages. **Connections** is what this appliance itself answers on; **Machines**
+is the computers that have connected to it. They were one section because
+neither is a deployment setting; they are two because they answer different
+questions — one is a fact about this process, the other a list of other
+computers. Neither opens with a sticky head: the rail names the page, and each
+card names its own question.
+
+#### Connections
+
+The session surface: whether it is on loopback or on the network, the address
+and port, whether TLS is configured, and the URLs a client would point at — one
+per interface when it listens on every address. It warns in place about the one
+configuration that cannot work: listening beyond loopback with no TLS, where a
+Neuman client refuses to send a password and anything else that speaks HTTP will
+send one in clear.
+
+Two things it deliberately cannot do, and says so: test that a name resolves or
+that the firewall lets the port through, and name *the* URL when a proxy or NAT
+sits in front. `curl <address>/versions` from another machine answers the first
+two, and that route needs no credential on purpose.
+
+**Check again** re-reads the card; opening the page re-reads it too. The second
+card is the client serving the page — the computer it runs on and the address it
+dials — which is how a reverse proxy in front of a loopback core becomes
+visible: the client's address is a name, the core's bind is `127.0.0.1`, and the
+card says which is which.
+
+The page is read-only, and that is the design rather than a missing form
+(D129). These are the settings a *restart* changes, so they live in the
+deployment and the page names it:
+
+| Installation | What to edit |
+|---|---|
+| NixOS | `services.neuman.bind`, `.port`, `.tls.certificate` and `.tls.key` |
+| Ubuntu package | `NEUMAN_BIND`, `NEUMAN_PORT`, `NEUMAN_TLS_CERT`, `NEUMAN_TLS_KEY` in `/etc/neuman/server.env` |
+
+Then `systemctl restart neuman-server`. The database holds none of it and
+neither does this page; `neuman-admin status` prints the same three facts for a
+script.
+
+#### Machines
+
+Every computer any account's client has connected from, what it runs, and
+whether it is online now (D112). A machine is a named place dispatches execute;
+it is scoped to an account, because what each person can read there differs, so
+one physical box appears once per person and the label is what groups them.
+**Check again** re-reads the list.
+
+- **Notes** is the only field you write, and it is the one the appliance cannot
+  learn: what is installed there. "FreeSurfer 7.4, ANTs 2.5, CUDA 12, atlas at
+  /data/atlases/MNI152" stops the model discovering a missing toolkit one
+  refused turn at a time, on every conversation. It is told to the model and
+  grants nothing — a note about a GPU does not put a GPU in the tool's reach.
+- Everything else on the row is reported by that machine's client at its
+  handshake: the home directory `$HOME` expands into, the tools it can run, its
+  release. It survives the connection, which is why a `$HOME` grant expands the
+  same way whether the computer is awake or asleep.
+- **A machine exists once somebody has connected from it.** A session names the
+  machine it runs on, and the server refuses a label the account has never
+  connected from (`unknown_machine`) — a conversation on a computer that does
+  not exist would have nowhere to run and a prompt naming a fiction. So a new
+  computer is enrolled by signing in on it, not by an administrator adding a row.
+- **A role may name machines**, which narrows where an account's work runs: a
+  laptop-only role, or one that spans a laptop and a lab server. Naming none
+  narrows nothing — a machine is a place the account's own client logged in from,
+  so enrolment is already the grant (see `docs/decisions.md` D112 for why the
+  asymmetry with tools is deliberate).
 
 ### Sessions
 

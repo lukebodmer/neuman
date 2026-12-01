@@ -2168,6 +2168,13 @@ Final until explicitly reversed here, with a new entry.
   section without a head: the rail already says its name, it has no action of
   its own, and the line under the name could only describe the section — a
   sticky band on every scroll saying that this is the page you clicked.
+  *Amended by the Network split:* **Connections** and **Machines**, the two
+  pages under Network, are the second and third without one, for the same
+  reason — the rail names each, its one action belongs in the card it re-reads,
+  and a line under the name would repeat what the card's own title says. The cost is the one the head was introduced for: a long machine list no
+  longer keeps the page's name on screen while it scrolls. Every row carries
+  the account and machine it belongs to, and the rail is one click away, so the
+  page is still identifiable from what it shows.
 
   An account's own sections are a segmented control rather than a second
   underline bar. They are choices inside a page the rail already owns, and a
@@ -4163,14 +4170,16 @@ Final until explicitly reversed here, with a new entry.
   person to reproduce it.
 
 - **D129 — The administration page reports the network and does not set it.**
-  Its **Network** section answers what a new deployment asks first: whether the
-  session surface is on loopback or on the network, at what address a client
-  would reach it, and which computers are attached. The address, the port, TLS
-  and the machines are read at request time — from `Settings` and from the
-  host — and nothing is stored. The first three stay where D68 and D104 put
-  them, the module or `/etc/neuman/server.env`, applied by a restart; the
-  section names both spellings and the restart command, and
-  `neuman-admin status` carries the same three facts for a script.
+  Its **Network** pages answer what a new deployment asks first: **Connections**
+  whether the session surface is on loopback or on the network and at what
+  address a client would reach it, **Machines** which computers are attached.
+  The address, the port, TLS and the machines are read at request time — from
+  `Settings`, from the host and from the machine store — and none of them is a
+  value these pages write. The one field an operator writes is the notes on a
+  machine (D112), told to the model and not a network setting. The first three
+  stay where D68 and D104 put them, the module or `/etc/neuman/server.env`,
+  applied by a restart; the pages name both spellings and the restart command,
+  and `neuman-admin status` carries the same three facts for a script.
 
   **Why not let it write them, which is what an operator asks for.** Four
   reasons, each sufficient. The server cannot apply a listen-address change:
@@ -4189,9 +4198,9 @@ Final until explicitly reversed here, with a new entry.
 
   **What it costs.** An operator who came to change the address leaves with a
   file to edit and a unit to restart: a longer path than a form, and on NixOS a
-  rebuild rather than a restart. The section cannot warn about a firewall it
-  does not own, so its "what this page cannot know" paragraph is the whole of
-  that guidance.
+  rebuild rather than a restart. The pages cannot warn about a firewall they do
+  not own, so Connections' "what this page cannot know" paragraph is the whole
+  of that guidance.
 
   **Rejected: a privileged helper that owns the listener** — a small root unit
   taking a request over a socket. It would make the page able to apply the

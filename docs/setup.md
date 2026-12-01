@@ -66,12 +66,13 @@ Or keep the default loopback bind and put a reverse proxy in front. The default
 is loopback because exposing the session surface is a decision, not something to
 inherit (D1); the client refuses `http://` to anything but loopback (below).
 
-Whichever you chose, the administration page's **Network** section reports what
-is actually in force — loopback or network, the port, whether TLS is on, the
-addresses a client could use, and the computers that have connected — once you
-have a client to open it with. It is read-only on purpose: these are the
-settings a restart changes, so it names the block above rather than editing it
-(D129, [administration](administration.md#network)).
+Whichever you chose, the administration page's **Network → Connections** page
+reports what is actually in force — loopback or network, the port, whether TLS
+is on, and the addresses a client could use — once you have a client to open it
+with; **Machines** lists the computers that have connected. Both are read-only
+on purpose: these are the settings a restart changes, so the page names the
+block above rather than editing it (D129,
+[administration](administration.md#network)).
 
 ### The client, on the machine the human uses
 

@@ -7172,6 +7172,39 @@ def test_the_rail_reads_accounts_roles_groups():
     assert rail == sorted(rail), "the rail is out of order"
 
 
+def test_the_network_is_two_pages_with_their_actions_on_the_cards():
+    """Connections and Machines answer different questions, so neither has a head.
+
+    They were one section whose sticky head had to describe a fact about this
+    process and a list of other computers at once. Split, the rail names each
+    page and each page's one action — re-read — sits in the card it re-reads,
+    which is the exception D80 now records. A page head would only repeat the
+    card's title and leave the action in a second place.
+    """
+
+    page = (WEB / "admin.html").read_text()
+    script = (WEB / "admin.js").read_text()
+
+    for tab in ("connections", "machines"):
+        section = re.search(rf'<section id="tab-{tab}".*?</section>', page, re.S)
+        assert section, f"the {tab} section is gone"
+        markup = section.group(0)
+        assert "admin-page-head" not in markup, f"{tab} has its page head back"
+        assert f'id="{tab}-check"' in markup, f"{tab} has no control on the page"
+
+    # The group is called Network, and it follows the Agent pages it configures.
+    group = page.index('<p class="admin-nav-group">Network</p>')
+    assert page.index('data-tab="prompt"') < group
+    assert group < page.index('<p class="admin-nav-group">Activity</p>')
+
+    # Each control re-reads its own page; a shared loader would put the surface
+    # and the machine list back on one code path and one failure.
+    assert '$("connections-check").onclick' in script
+    assert "loadConnections().catch" in script
+    assert '$("machines-check").onclick' in script
+    assert "paintMachines().catch" in script
+
+
 def test_a_group_is_authored_on_the_groups_tab():
     """D85: roles and members are one dialog, and the Roles tab only defines roles."""
 
