@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import sys
 
-from blender_link import arguments, run
+from host_link import arguments, run
 
 ACTIONS = ("exec", "new", "open", "save", "export", "render")
 

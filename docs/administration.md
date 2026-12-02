@@ -127,7 +127,7 @@ details.
 
 ### Tools
 
-Built-in tools, and **packages**: optional sets of tools, such as Blender, that
+Built-in tools, and **packages**: optional sets of tools, such as Blender or 3D Slicer, that
 you turn on for the whole appliance. Each package says what it does and what a
 person needs installed to use it. Enabling a package grants its tools to nobody;
 add them to a role. [Tools](tools.md) describes every tool.

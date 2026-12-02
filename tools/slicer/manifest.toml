@@ -1,0 +1,126 @@
+# Change the scene in the user's 3D Slicer.
+#
+# Slicer is the user's, like Blender and the browser (D31, D100): the package's
+# host starts it on their machine in a window they work in, and answers on a
+# `0600` socket in their runtime directory (D101). Not MCP, for D100's reasons
+# and for Slicer's own: the integrations that exist drive Slicer through its
+# WebServer module, and Slicer's manual calls enabling that endpoint "effectively
+# the same as giving the user of the API the password to whatever account is
+# running Slicer".
+#
+# `mutating = true` because `exec` runs model-written Python inside Slicer as the
+# user — `python`'s blast radius, plus the open scene — and `open`, `save`,
+# `import_dicom` and `new` change the scene, the DICOM database or files.
+# Looking is `slicer_scene` and `slicer_view`, which do not ask under `safe`: an
+# agent reading an image looks after every change, and a prompt per look would
+# make the loop unusable (D59). `critical = false` for `python`'s reason.
+#
+# `paths = ["path"]`, checked against the account's *write* surfaces because the
+# tool is mutating. That covers `import_dicom` too, which costs something: a
+# DICOM folder on a read-only share cannot be imported here and has to be copied
+# somewhere writable first.
+#
+# Never a background job (D98), unlike `python`. Stopping a job kills the tool
+# process, and here that would not stop Slicer, which finishes the code it was
+# given — its main thread cannot be interrupted from outside — so `job_kill`
+# would be a control that lies. The call waits instead, up to ten minutes, and a
+# timeout says the work may still be running in Slicer.
+
+[tool]
+name = "slicer"
+kind = "client"
+# `neuman-slicer-tool`, not `slicer`, for `python`'s and `blender`'s reason: a
+# file called `slicer` would shadow `Slicer` on a case-insensitive filesystem,
+# which is what macOS has.
+exec = "neuman-slicer-tool"
+summary = "Change the scene in the user's live 3D Slicer"
+description = """
+Change the scene in the user's own 3D Slicer, which is open in a window they can \
+see and work in while you do. Every change you make appears there immediately.
+
+Actions:
+- `exec`: run Python `code` inside Slicer. `slicer`, `qt`, `vtk`, `ctk` and `numpy` \
+are already imported. Whatever the code prints is returned; an exception returns \
+its traceback and fails the call (changes made before it stay). Each call starts \
+with a fresh namespace, so define helpers in the same call that uses them. The \
+code runs on Slicer's main thread, so a long computation freezes the window \
+until it finishes.
+- `open`: load a file into the scene. A `.mrb` or `.mrml` replaces the scene; \
+anything else is loaded as data and the extension picks the reader — `.nrrd`, \
+`.nii`/`.nii.gz`, `.mha`/`.mhd`, `.stl`, `.obj`, `.ply`, `.vtk`/`.vtp`, \
+`.seg.nrrd`, `.fcsv` and other markups, `.tfm` transforms. Not for a folder or a \
+`.dcm`: use `import_dicom`.
+- `save`: write the scene to `path` when it ends `.mrb` (a bundle, with the data) \
+or `.mrml` (the scene alone), or write one `node` to `path` in the format the \
+extension names. The extension has to be one Slicer can write for that kind of \
+node.
+- `import_dicom`: index the DICOM files in the directory at `path` into Slicer's \
+own DICOM database, and list the series it found. Set `series` to a number from \
+that list or to a series UID to load one. The database is the user's, so the \
+import stays indexed after the call; the pixels stay where they are unless you \
+copy them.
+- `new`: clear the scene. Unsaved work is lost — check `slicer_scene` for \
+"(modified)" and ask before discarding something the user made.
+
+Coordinates are RAS in millimetres, which is what Slicer reports and what \
+`slicer.util.arrayFromVolume(node)` gives you — a numpy array indexed \
+`[slice, row, column]`. `slicer.util.getNode(name)` finds a node by name or ID. \
+Segmentations, markups, transforms, tables and models are ordinary MRML nodes; \
+`slicer_scene` names the ones in the scene and their classes.
+
+Each `exec` call records one step on Slicer's undo stack, so the user can take \
+it back with Ctrl-Z. The step is a copy of the scene's nodes, which on a scene \
+holding a large volume is expensive per call: pass `undo: false` for a run of \
+small edits you do not need to undo one by one. Opening a scene resets the undo \
+history, as it does in the application.
+
+Working with images: load with `open` or `import_dicom`, look with \
+`slicer_scene` and `slicer_view`, and change with `exec`. Look after every \
+change you make — check what the picture shows against what was asked for, and \
+fix what is wrong rather than describing it.
+
+Paths must be inside your writable paths. If Slicer is not open, the first call \
+opens it and waits, which can take a minute. If it is not installed on the \
+user's machine, the call is refused with where to get it: tell the user, and do \
+not try to work around it.
+"""
+
+wait_ms = 600000
+lifetime_ms = 600000
+max_output_bytes = 1048576
+
+mutating = true
+critical = false
+
+needs = ["read", "write"]
+paths = ["path"]
+
+[tool.parameters]
+type = "object"
+additionalProperties = false
+required = ["action"]
+
+[tool.parameters.properties.action]
+type = "string"
+enum = ["exec", "open", "save", "import_dicom", "new"]
+description = "What to do."
+
+[tool.parameters.properties.code]
+type = "string"
+description = "For `exec`: Python to run inside Slicer."
+
+[tool.parameters.properties.path]
+type = "string"
+description = "For `open`, `save` and `import_dicom`: an absolute file path, or a directory for `import_dicom`."
+
+[tool.parameters.properties.node]
+type = "string"
+description = "For `save`: the name or ID of the one node to write."
+
+[tool.parameters.properties.series]
+type = "string"
+description = "For `import_dicom`: a number from the listing it returns, or a series UID, to load that series."
+
+[tool.parameters.properties.undo]
+type = "boolean"
+description = "For `exec`: record one undo step before running the code (default true)."

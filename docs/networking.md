@@ -284,7 +284,7 @@ The profile is the client's choice (`own` by default, `copy` to seed the user's
 real cookies), and the browser's outbound traffic is the user's own network, not
 the appliance's.
 
-## Tool package hosts, and the Blender link
+## Tool package hosts: Blender and 3D Slicer
 
 A tool package may have a host: a program in a window the person works in, which
 the package's tools reach over `$XDG_RUNTIME_DIR/neuman-<package>.sock` (D101).
@@ -293,21 +293,31 @@ answers there, and names the same path to the host and to the tools in
 `NEUMAN_HOST_SOCKET`. Both ends are on the user's machine; the appliance is not
 involved.
 
-Blender's is the first. The same shape as the browse link, with one hop fewer:
+Blender's was the first. The same shape as the browse link, with one hop fewer:
 the host starts the user's Blender with Neuman's add-on as its startup script,
 and the add-on itself binds `neuman-blender.sock`, so there is no TCP port
 anywhere and nothing to bridge. The protocol is one line of JSON each way per
 connection (D100).
 
-**Whoever reaches the socket runs Python as the user.** `exec` is exactly that,
-so the socket's mode is the whole access control: `0600` inside the user's
-`0700` runtime directory, applied by the umask at `bind` so it never exists any
-wider. The published Blender integrations listen on loopback TCP with no
-authentication, which every process on the machine can reach; this is the
-change from them that matters.
+3D Slicer's is the second, and identical in shape: `neuman-slicer-host` starts
+the user's Slicer with `--python-script`, and that script binds
+`neuman-slicer.sock` (D134). Slicer ships a WebServer module with a TCP port and
+an `/exec` endpoint, and its manual calls enabling that equivalent to handing
+over the account's password — which is why the socket is not merely an
+improvement here but the difference between a service that assumes every local
+account is trusted and one that does not. `--no-main-window` is never passed: it
+would run the script and exit.
 
-Blender's own outbound traffic — an add-on of the user's that checks for
-updates, an asset library — is the user's network, as the browser's is.
+**Whoever reaches a socket runs Python as the user.** `exec` is exactly that, so
+the socket's mode is the whole access control: `0600` inside the user's `0700`
+runtime directory, applied by the umask at `bind` so it never exists any wider.
+The published integrations for both applications listen on loopback TCP with no
+authentication, which every process on the machine can reach; this is the change
+from them that matters.
+
+Each application's own outbound traffic — a Blender add-on of the user's that
+checks for updates, Slicer's extension manager — is the user's network, as the
+browser's is.
 
 ## The local models and the decoration around them
 

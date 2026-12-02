@@ -1567,6 +1567,14 @@ def test_describe_survives_an_interpreter_that_cannot_be_asked(tmp_path):
 
 BLENDER_TOOLS = ("blender", "blender_scene", "blender_view")
 
+# -- slicer -------------------------------------------------------------------
+
+SLICER_TOOLS = ("slicer", "slicer_scene", "slicer_view")
+
+# Every shipped tool that lives in a package. A tool in no package is built in
+# and always present; this is the closed set an operator chooses among (D101).
+PACKAGED_TOOLS = BLENDER_TOOLS + SLICER_TOOLS
+
 
 def test_the_blender_tools_are_a_package_that_needs_blender(registry):
     """Not built in: an appliance has them only once an operator enables them (D101).
@@ -1586,11 +1594,11 @@ def test_the_blender_tools_are_a_package_that_needs_blender(registry):
         assert manifest.exec != package.host["exec"], "no dispatch may name the host"
 
 
-def test_only_the_blender_tools_are_in_a_package(registry):
+def test_only_the_named_tools_are_in_a_package(registry):
     """Everything else ships built in; a package is a choice an operator makes."""
 
     packaged = {name for name in registry.names() if registry.package_of(name)}
-    assert packaged == set(BLENDER_TOOLS)
+    assert packaged == set(PACKAGED_TOOLS)
 
 
 def test_only_the_blender_tool_that_changes_the_scene_asks(registry):
@@ -1611,19 +1619,19 @@ def test_only_the_blender_tool_that_changes_the_scene_asks(registry):
 
 
 def test_the_viewport_picture_is_lifted_as_an_image(registry):
-    """`blender_view` declares the image shape, so the harness lifts it (D28).
+    """A tool that returns a picture declares it, so the harness lifts it (D28).
 
     The harness once recognised `fs_image` by name; a second picture-producing
     tool without the flag would hand a model megabytes of base64 as text.
     """
 
-    view = registry.get("blender_view")
-    assert view.returns_image
-    assert registry.get("fs_image").returns_image
+    viewing = {"fs_image", "blender_view", "slicer_view"}
+    for name in viewing:
+        assert registry.get(name).returns_image, name
     others = [
         name
         for name in registry.names()
-        if registry.get(name).returns_image and name not in ("fs_image", "blender_view")
+        if registry.get(name).returns_image and name not in viewing
     ]
     assert not others, f"tools claiming to return an image: {others}"
 
@@ -1635,13 +1643,13 @@ def test_no_blender_tool_execs_a_file_called_blender(registry):
         assert registry.get(name).exec != "blender", name
 
 
-def test_the_blender_link_needs_no_third_party_package():
+def test_every_host_link_needs_no_third_party_package():
     """The tools run on a bare interpreter (N47); the socket client stays stdlib."""
 
     import ast
     import sys
 
-    source = (TOOLS_DIR / "lib" / "blender_link.py").read_text()
+    source = (TOOLS_DIR / "lib" / "host_link.py").read_text()
     imported = set()
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
@@ -1804,6 +1812,239 @@ def test_the_blender_tools_build_look_at_and_undo_a_model(tmp_path):
         )
         assert code == 0, err
         assert (tmp_path / "model.glb").read_bytes()[:4] == b"glTF"
+    finally:
+        stop()
+
+
+# -- slicer -------------------------------------------------------------------
+
+
+def test_the_slicer_tools_are_a_package_that_needs_slicer(registry):
+    """Not built in: an appliance has them only once an operator enables them (D101).
+
+    And Neuman never installs Slicer — the package names it and where to get
+    it, and the client refuses a call on a machine without it.
+    """
+
+    package = registry.package("slicer")
+    assert package is not None
+    assert set(package.tools) == set(SLICER_TOOLS)
+    assert all(registry.package_of(name) == "slicer" for name in SLICER_TOOLS)
+    assert package.requires["program"] == "Slicer"
+    assert package.requires["url"].startswith("https://")
+    assert package.host == {"exec": "neuman-slicer-host"}
+    for manifest in (registry.get(name) for name in SLICER_TOOLS):
+        assert manifest.exec != package.host["exec"], "no dispatch may name the host"
+
+
+def test_only_the_slicer_tool_that_changes_the_scene_asks(registry):
+    """Looking is free under `safe`; changing is not (D59, D100).
+
+    Reading an image is a loop of change, then look. If looking prompted, every
+    iteration would cost the person two approvals. If changing did not, `exec` —
+    arbitrary Python as the user — would run unasked under the default policy.
+    """
+
+    change = registry.get("slicer")
+    assert change.mutating and "write" in change.needs
+    for name in ("slicer_scene", "slicer_view"):
+        manifest = registry.get(name)
+        assert not manifest.mutating, f"{name} only looks, and must not prompt under safe"
+        assert manifest.needs == frozenset({"read"}), name
+
+
+def test_no_slicer_tool_execs_a_file_called_slicer(registry):
+    """A file called `slicer` would shadow `Slicer` where the filesystem folds case.
+
+    macOS is that filesystem, and the client resolves `exec` by joining its own
+    bin directory with the name — so the tool keeps Neuman's prefix instead of
+    the obvious name.
+    """
+
+    for name in SLICER_TOOLS:
+        assert registry.get(name).exec != "slicer", name
+
+
+@pytest.mark.parametrize("name", SLICER_TOOLS)
+def test_a_slicer_tool_run_outside_the_client_says_so(name, monkeypatch):
+    """The socket is the client's to name; without it there is nothing to dial.
+
+    Whether Slicer is installed is the client's question, answered before the
+    tool runs (`missing_program`, D101); this is the tool's own last word.
+    """
+
+    monkeypatch.delenv("NEUMAN_HOST_SOCKET", raising=False)
+    args = {"action": "exec", "code": "pass"} if name == "slicer" else {}
+    code, _out, err = _run_tool(name, args)
+    assert code == 1
+    assert "Neuman client" in err, err
+
+
+def test_the_slicer_host_starts_slicer_with_its_startup_script():
+    """The startup hook, and the two flags that must not be in the command.
+
+    `--python-script` is what makes the in-app half run once the window is up.
+    `--no-main-window` would make Slicer exit as soon as the script returned,
+    which is the one thing a host the person works in must not do.
+    """
+
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "slicer_host", TOOLS_DIR / "bin" / "slicer_host.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    argv = module.command("/opt/Slicer")
+    assert argv[:2] == ["/opt/Slicer", "--python-script"]
+    assert argv[2].endswith("slicer_startup.py")
+    assert "--no-main-window" not in argv
+
+
+def _live_slicer(tmp_path):
+    """A real 3D Slicer running the real startup script, in a virtual display.
+
+    Skipped where either is missing, which is every sandboxed build: this is the
+    test that proves the tools reach Slicer at all, and it runs on a machine
+    that has one. A fake `slicer` module here would prove only that the fake
+    agrees with the host.
+    """
+
+    import os
+    import shutil
+    import subprocess
+    import sys
+    import time
+
+    slicer_bin = shutil.which("Slicer")
+    xvfb = shutil.which("Xvfb")
+    if not slicer_bin or not xvfb:
+        pytest.skip("needs Slicer and Xvfb on PATH")
+    # The host and the script it passes, side by side, as `tools/default.nix`
+    # installs them: the host finds the script beside itself.
+    installed = tmp_path / "lib"
+    installed.mkdir()
+    shutil.copy(TOOLS_DIR / "bin" / "slicer_host.py", installed)
+    shutil.copy(TOOLS_DIR / "lib" / "slicer_startup.py", installed)
+    socket_path = tmp_path / "slicer.sock"
+    # A different display range from the Blender test's, so a screen left behind
+    # by one is not the other's "server already active".
+    display = f":{400 + os.getpid() % 400}"
+    screen = subprocess.Popen(
+        [xvfb, display, "-screen", "0", "1280x800x24"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    environment = {k: v for k, v in os.environ.items() if k != "WAYLAND_DISPLAY"}
+    environment.update(
+        DISPLAY=display,
+        NEUMAN_HOST_SOCKET=str(socket_path),
+        NEUMAN_HOST_PROGRAM=slicer_bin,
+    )
+    time.sleep(1)
+    process = subprocess.Popen(
+        [sys.executable, str(installed / "slicer_host.py")],
+        env=environment,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    # Slicer loads every module before its window is ready, which is tens of
+    # seconds on a fast machine and longer on a first start.
+    deadline = time.monotonic() + 240
+    while not socket_path.exists() and time.monotonic() < deadline:
+        time.sleep(0.2)
+
+    def stop():
+        process.terminate()
+        screen.terminate()
+        process.wait(timeout=30)
+        screen.wait(timeout=10)
+
+    if not socket_path.exists():
+        stop()
+        pytest.fail("Slicer never opened its socket")
+    return {"NEUMAN_HOST_SOCKET": str(socket_path)}, stop
+
+
+def test_the_slicer_tools_load_look_at_and_undo_a_scene(tmp_path):
+    """The loop the tools exist for, against a real Slicer.
+
+    Build with `slicer`, read it back with `slicer_scene`, see it with
+    `slicer_view` — and take the change back with one undo, which is the promise
+    the startup script makes to the person working beside the model.
+    """
+
+    import base64
+    import stat
+
+    env, stop = _live_slicer(tmp_path)
+    try:
+        mode = (tmp_path / "slicer.sock").stat().st_mode
+        assert stat.S_IMODE(mode) == 0o600, "the socket runs Python as the user"
+
+        code, out, err = _run_tool(
+            "slicer",
+            {
+                "action": "exec",
+                "code": (
+                    "v = slicer.util.addVolumeFromArray("
+                    "numpy.zeros((4, 5, 6), dtype='int16'), name='Scan')\n"
+                    "print('built', v.GetName())"
+                ),
+            },
+            env,
+        )
+        assert code == 0, err
+        assert "built Scan" in out
+
+        code, out, err = _run_tool("slicer_scene", {}, env)
+        assert code == 0, err
+        assert "Scan  ScalarVolume" in out
+        # A (4, 5, 6) numpy array is KJI, so the volume is 6 x 5 x 4. Getting
+        # this backwards is the mistake the description warns about.
+        assert "dims 6x5x4" in out
+
+        code, out, err = _run_tool("slicer_view", {"view": "layout", "size": 256}, env)
+        assert code == 0, err
+        media, _, data = out.strip().partition(" ")
+        assert media == "image/png"
+        assert base64.b64decode(data).startswith(b"\x89PNG")
+
+        code, out, err = _run_tool(
+            "slicer",
+            {
+                "action": "exec",
+                "code": ("slicer.mrmlScene.AddNewNodeByClass('vtkMRMLModelNode', 'Tmp')\n1/0"),
+            },
+            env,
+        )
+        assert code == 1
+        assert "ZeroDivisionError" in out
+
+        # One undo takes back the second call and only the second, even though
+        # it raised half way: each call is its own step. `undo: false` so that
+        # undoing is not itself recorded as the step to undo.
+        code, out, err = _run_tool(
+            "slicer",
+            {
+                "action": "exec",
+                "undo": False,
+                "code": (
+                    "slicer.mrmlScene.Undo()\n"
+                    "print(sorted(n.GetName() for n in slicer.util.getNodes('*').values()))"
+                ),
+            },
+            env,
+        )
+        assert code == 0, err
+        assert "Scan" in out and "Tmp" not in out, out
+
+        code, _out, err = _run_tool(
+            "slicer", {"action": "save", "path": str(tmp_path / "scene.mrb")}, env
+        )
+        assert code == 0, err
+        assert (tmp_path / "scene.mrb").stat().st_size > 0
     finally:
         stop()
 

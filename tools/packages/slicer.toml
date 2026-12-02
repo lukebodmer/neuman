@@ -1,0 +1,46 @@
+# 3D Slicer: look at, measure and change medical images in a Slicer the user
+# watches (D100, D134).
+#
+# A package rather than three built-in tools because it is useful to some
+# deployments and noise to the rest (D101): a role editor listing `slicer_view`
+# to an accounting firm is a row nobody should have to read past.
+#
+# `requires`, not a download. Slicer is a large program the user installs and
+# updates themselves, and the one on their machine is the one their data is
+# already open in; when it is missing the tools say so, by name, with where to
+# get it.
+#
+# `host` is what makes it live: the client starts `neuman-slicer-host` the first
+# time one of the tools is dispatched and nothing is answering, and the Slicer it
+# opens stays open for the person to work in.
+
+[package]
+id = "slicer"
+title = "3D Slicer"
+summary = "Look at, measure and change medical images in the user's own 3D Slicer"
+description = """
+Lets the agent work with the images the user has open in their own 3D Slicer: \
+it runs Python inside Slicer to make segmentations, measurements and models, \
+loads and saves scenes, volumes and DICOM series, describes the scene as text, \
+and looks at it as a picture — while the user watches the window and can work in \
+it too.
+
+Each user needs 3D Slicer installed on their own machine; Neuman does not \
+install it, and a user without it is told so. Slicer opens on its own the first \
+time a tool needs it. `slicer` runs Python inside Slicer as the user and asks for \
+approval under `safe`; looking does not. `slicer_view` needs a model with vision.
+
+Enabling this exposes a program that can read the patient images the user has \
+open, and Slicer's DICOM database is the user's own: a series imported through \
+the tools stays indexed there after the conversation.
+"""
+publisher = "neuman"
+tools = ["slicer", "slicer_scene", "slicer_view"]
+
+[package.requires]
+program = "Slicer"
+name = "3D Slicer"
+url = "https://download.slicer.org/"
+
+[package.host]
+exec = "neuman-slicer-host"

@@ -155,7 +155,7 @@ group grants together.
 | Part | Language | Tier | What it is |
 |---|---|---|---|
 | [`neuman-server`](neuman-server/) | Python | unprivileged | The decision core and inference: policy, identity, approval, the agent loop, the model gateway, both APIs |
-| [`neuman-client`](neuman-client/) | Python | the user's machine | The executor, the browser host and the chat window: runs Neuman's tools as the acting human, starts the Chromium `browse` drives and any tool package's host (Blender) when its tools first need it, and serves the UI from `web/` |
+| [`neuman-client`](neuman-client/) | Python | the user's machine | The executor, the browser host and the chat window: runs Neuman's tools as the acting human, starts the Chromium `browse` drives and any tool package's host (Blender, 3D Slicer) when its tools first need it, and serves the UI from `web/` |
 | [`neuman-admin`](neuman-admin/) | Python | operator | The CLI, over a Unix socket authenticated by peer credentials |
 | [`contracts`](contracts/) | JSON Schema |  | The wire formats, with two independent implementations |
 | [`tools`](tools/) |  |  | Manifests, executables and tool packages: the client's tools, the one the core answers itself, and the sets an operator enables |
@@ -240,7 +240,7 @@ contract version. Today the appliance:
 - authenticates people against its own account store and governs each one's
   agent by role: tools, paths, models and how much it asks;
 - runs the agent's tools on the person's own machine, as them: files, shell,
-  Python, git, the web, a real browser, and Blender as the first tool package;
+  Python, git, the web, a real browser, and the Blender and 3D Slicer packages;
 - installs that client on Linux (Nix, or the Ubuntu 24.04 `.deb`) and on Apple
   silicon macOS as a signed `.pkg` with a bundled interpreter and two
   LaunchAgents — no Python, Nix or terminal on the Mac (D75);

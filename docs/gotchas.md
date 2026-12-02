@@ -5076,3 +5076,46 @@ alternative on a machine with no third-party apt source is no browser at all.
 - **The cost:** the module now has an opinion about the host's firewall, which
   the appliance does not otherwise own. It is opt-in, a source list rather than
   a bare port, and an empty list opens the port to everyone and says so.
+
+### N206 — Slicer's undo did not take back the nodes the tool created
+- **What:** the first live test of `slicer` added a volume, added a model and
+  then raised, undid once, and both nodes were still in the scene. The scene
+  reported the undo level, so the step had been recorded and the promise in the
+  manifest was false for the commonest change there is.
+- **Cause:** `AddNewNodeByClass` — and `slicer.util.addVolumeFromArray` behind
+  it — creates nodes with `UndoEnabled` false. `vtkMRMLScene::Undo()` restores
+  the node copies in its snapshot and removes current nodes that are not in it,
+  but it only looks at nodes whose undo is enabled. The snapshot was correct;
+  the new node was invisible to the comparison, so it survived.
+- **Fix:** `slicer_startup._exec` records the scene's node IDs before the call
+  and, afterwards, enables undo on the nodes that were not there before it. The
+  next `Undo()` then sees them and removes them. Only new nodes are touched, so
+  a node the application disabled undo for on purpose keeps its flag — and
+  keeps the cost of not being copied.
+- **The lesson:** "the application has undo" is not "the application undoes
+  this change", and a promise about a key press has to be tested by pressing
+  it, against the real application. Reading the undo API would have confirmed
+  everything except the behaviour.
+- **The cost:** a node the tool creates is undo-tracked for the rest of the
+  session, which is what Ctrl-Z is for; `undo: false` leaves the scene's flag
+  and its nodes exactly as it found them.
+
+### N207 — The scene listing was mostly the application's own furniture
+- **What:** the first `slicer_scene` against a fresh Slicer reported 21 "data"
+  nodes out of 118: the three slice views, the layout, three slice composites,
+  three helper transforms, three "volume slice" models and seven unit nodes,
+  with the person's actual images somewhere underneath.
+- **Cause:** the filter assumed a slice node derives from `vtkMRMLViewNode`. It
+  derives from `vtkMRMLAbstractViewNode`, so `IsA("vtkMRMLViewNode")` answered 0
+  and every slice view passed. The rest are ordinary nodes of classes no name
+  list thought to name.
+- **Fix:** filter on `GetHideFromEditors()`, the flag the application itself
+  sets on the nodes a person should not see, plus `vtkMRMLAbstractViewNode` and
+  the display and storage classes. A default scene now reports zero data nodes
+  and one imported volume reports one.
+- **The lesson:** a listing tool is designed against a real default scene, not a
+  mental model of one — Slicer's is not empty, and the nodes in it are the ones
+  that make a reply unreadable.
+- **The cost:** a node the application hides from its own editors is not listed
+  either. `slicer_scene` with a `node` still describes it by name, and `exec`
+  can reach anything.

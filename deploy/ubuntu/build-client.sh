@@ -70,7 +70,7 @@ EOF
     chmod 0755 "$stage_bin/$name"
 }
 
-for tool in fs_read fs_write fs_edit fs_list fs_image fs_search shell web_fetch browse env_probe blender_scene blender_view; do
+for tool in fs_read fs_write fs_edit fs_list fs_image fs_search shell web_fetch browse env_probe blender_scene blender_view slicer_scene slicer_view; do
     cp "$ROOT/tools/bin/$tool.py" "$stage_lib/$tool.py"
     make_tool "$tool.py" "$tool"
 done
@@ -80,14 +80,19 @@ done
 sed "s|@git@|/usr/bin/git|" "$ROOT/tools/bin/git.py" > "$stage_lib/git.py"
 make_tool git.py git
 
-# Same two renames as the Nix package: `python` and `blender` would shadow the
-# real ones on any PATH a tool's child process inherits.
+# Same three renames as the Nix package: `python`, `blender` and `slicer` would
+# shadow the real ones on any PATH a tool's child process inherits — and `slicer`
+# would shadow `Slicer` on a case-insensitive filesystem.
 cp "$ROOT/tools/bin/python.py" "$stage_lib/python.py"
 make_tool python.py neuman-python
 cp "$ROOT/tools/bin/blender.py" "$stage_lib/blender.py"
 make_tool blender.py neuman-blender-tool
 cp "$ROOT/tools/bin/blender_host.py" "$stage_lib/blender_host.py"
 make_tool blender_host.py neuman-blender-host
+cp "$ROOT/tools/bin/slicer.py" "$stage_lib/slicer.py"
+make_tool slicer.py neuman-slicer-tool
+cp "$ROOT/tools/bin/slicer_host.py" "$stage_lib/slicer_host.py"
+make_tool slicer_host.py neuman-slicer-host
 
 # What the running client compares itself against, so an `apt` upgrade is
 # noticed and the process restarts into it (D111).

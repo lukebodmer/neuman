@@ -327,13 +327,17 @@ more.
 - **Browsing uses the client's own browser.** A Neuman-owned profile is the
   default; copying the person's own profile, with their signed-in sessions, is
   an explicit opt-in (D31).
-- **A package's application runs as the person.** `blender` runs Python the
-  model writes inside the person's own Blender, with the reach of the `python`
-  tool and an approval in front of it. Each change is one step on Blender's undo
-  stack, so Ctrl-Z takes back a change to the scene; files written, exported or
-  saved are ordinary files. A scene's embedded scripts never run, and its
-  contents reach the model as data (D100). Blender stays open when the client
-  stops, because it is the person's window (D101).
+- **A package's application runs as the person.** `blender` and `slicer` run
+  Python the model writes inside the person's own Blender or 3D Slicer, with the
+  reach of the `python` tool and an approval in front of it. Each `blender` call
+  is one step on Blender's undo stack and each `slicer` `exec` one step on
+  Slicer's, so Ctrl-Z takes back a change to the scene; files written, exported
+  or saved are ordinary files. A Blender scene's embedded scripts never run; a
+  Slicer scene carries no code of its own, and Slicer's DICOM database is the
+  person's, so a series imported through the tools stays indexed there. Scene
+  contents — object names, patient names, labels — reach the model as data
+  (D100, D134). Both applications stay open when the client stops, because they
+  are the person's windows (D101).
 - **A working directory focuses the agent; it never widens it.** A conversation
   may point the agent at a folder inside its reach, never outside it.
 - **A machine is a place, not a boundary of its own.** Every machine an account

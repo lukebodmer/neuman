@@ -58,8 +58,8 @@ and `python` reach whatever the user reaches.
 A tool in a package (D101) is checked for the program its package `requires`
 first: without it on the client's PATH, the dispatch is refused as
 `missing_program`, naming the program and where to get it. A package with a
-`host` has it started (`hosts.py`) when nothing answers on its socket — Blender,
-opened in its own session and left running — and its output goes to
+`host` has it started (`hosts.py`) when nothing answers on its socket — Blender
+or 3D Slicer, opened in its own session and left running — and its output goes to
 `hosts/<package>.log` in the state directory.
 
 ## Background jobs

@@ -4361,6 +4361,67 @@ Final until explicitly reversed here, with a new entry.
   the cloud tab, and labels the action **Download anyway** — the label being the
   last place a warning reaches someone who read none of the dialog.
 
+- **D134 — 3D Slicer is a package of D100's shape, and the differences are the
+  ones its own application forces.** Slicer is the second tool package (D101),
+  and nothing about the seam is new: a `requires` the person installs, a host
+  the client starts on demand, one `0600` socket at
+  `$XDG_RUNTIME_DIR/neuman-slicer.sock`, `NEUMAN_HOST_SOCKET` naming it to both
+  ends, and three tools split by what asks — `slicer` changes and prompts,
+  `slicer_scene` and `slicer_view` only look (D59, D100). What is new is
+  everything the application does differently, and each difference was decided
+  rather than inherited.
+  **No MCP, and this time with Slicer's own evidence.** Slicer ships a WebServer
+  module whose `/slicer/exec` endpoint runs arbitrary Python, and its manual
+  says enabling it "is effectively the same as giving the user of the API the
+  password to whatever account is running Slicer" and that all users who can
+  reach the port are assumed trusted. That is a TCP listener with an `exec`
+  checkbox, the thing D100 replaced for Blender; the published Slicer MCP
+  server drives exactly it, through a second interpreter (`uvx`) the client
+  would have to acquire. So the technique the integrations use — run code
+  inside the running application — is the one taken, and the protocol and the
+  port are the ones left.
+  **The startup hook is first-class.** `--python-script` runs the script from
+  `qSlicerCoreApplication::handleCommandLineArguments`, which a
+  `QTimer::singleShot(0)` calls after `startupCompleted` — on the main thread,
+  inside the event loop, with the window up. `--no-main-window` is never
+  passed: it makes a run execute the script and exit, which is the opposite of
+  a window the person works in.
+  **Main thread only, with a re-entrancy guard.** Slicer's Python, VTK render
+  windows and Qt are main-thread objects. The socket thread queues and waits, a
+  `qt.QTimer` drains — the `bpy` shape from D100 — and the drain refuses to
+  re-enter, because a capture calls `processEvents()` and the timer can fire
+  while a request is still on the stack.
+  **Undo is a scene snapshot, and the host makes it true.** `mrmlScene.Undo()`
+  restores a copy of the scene's nodes, so one `exec` call is one Ctrl-Z; the
+  host pushes that state before the code runs and turns the scene's undo flag
+  on, because a `vtkMRMLScene` starts with it off. Nodes created through
+  `AddNewNodeByClass` arrive with undo *disabled*, so the host enables it on the
+  nodes a call created — without that, the commonest change there is would
+  survive the undo the tool promises. A snapshot is a deep copy of the nodes, so
+  `undo: false` exists for a run of small edits on a scene with large volumes.
+  **The picture is the person's view.** `slicer_view` captures the layout, one
+  slice view or the 3D view through Slicer's own `ScreenCapture` logic, and
+  moves nothing: there is no camera-axis or slice-offset argument, because the
+  camera is a node in the scene and moving it would change what the person is
+  looking at. The cost: an agent that needs another angle asks the person, or
+  changes the view with `slicer` and captures after.
+  **Their Slicer, their DICOM database.** The host passes nothing that
+  separates Slicer's settings or DICOM index, because the window is the
+  person's and their data is already open in it. Two consequences are stated
+  rather than hidden: two Slicers share one settings file and the last closed
+  wins, and a series imported through `import_dicom` stays indexed in the DICOM
+  database after the conversation. `--disable-settings` is the switch if the
+  first becomes a problem, and it would cost the person their own profile.
+  **What it costs.** `exec` is arbitrary Python as the user, approved per call —
+  the `python` tool's blast radius plus the open scene. `paths` is checked
+  against the write surfaces because the tool is mutating, so a DICOM folder on
+  a read-only share has to be copied somewhere writable first. Scene content —
+  patient names, study descriptions, labels — reaches the model as data like any
+  other tool output (D23). Neuman does not install Slicer: the person does, and
+  a machine without it answers `missing_program` with where to get it (D101).
+  Linux only, for now, for Blender's reason: on macOS Slicer is an app bundle
+  rather than a name on the PATH.
+
 ## Platform ground truth
 
 Facts about Linux, Postgres, Python, and Nix that the design must assume.

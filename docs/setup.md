@@ -388,15 +388,20 @@ rebuild (D78, D133).
 | Tile | Download | GPU memory, measured |
 |---|---|---|
 | Qwen3.8 27B (Q4) | 18.5 GB | 22.2 GiB at a 64k window with its projector and speculation |
+| Qwen3.8 27B (BF16) | 55.6 GB | not yet measured |
 | GLM 5.3 Flash (Q4) | 200.8 GB | not yet measured |
 | GLM 5.3 (Q4) | 467.3 GB | not yet measured |
 | DeepSeek V4.1 Flash 1017 (Q4) | 501.7 GB | not yet measured |
 
-Only Qwen fits one card. The other three are 200 to 502 GB of weights: no one
-card holds them, and their tiles say `won't run here` rather than nothing,
-because that much weight is larger than an ordinary machine's GPU and RAM
-together — provable from the file sizes, without waiting for anyone to run them.
-Each is a split GGUF, several files the runtime starts from the first of.
+Only Qwen at Q4 fits one card. The same model at 16-bit is 54.7 GB of weights,
+so it does not fit the card these numbers were measured on: a machine with 64 GB
+of memory runs it with the CPU taking some of the layers, and its tile says
+`runs on the CPU`. On a machine with less memory than that the tile says `won't
+run here`. The other three are 200 to 502 GB, for a machine with hundreds of
+gigabytes of GPU or unified memory: no one card holds them, and their tiles say
+so from the file sizes alone, without waiting for anyone to run them. Every
+route that is more than one file is a split GGUF, several shards the runtime
+starts from the first of.
 
 Every tile carries one of five verdicts, and the difference between them is the
 difference between a number that can change and one that cannot. **Runs here**
@@ -542,6 +547,22 @@ Every change the agent makes is one step on Blender's undo stack, named
 `Neuman: …`, so Ctrl-Z in the window takes it back, and a `.blend`'s embedded
 scripts never run. If Blender opens and then closes, its output is in
 `~/.local/share/neuman/client/hosts/blender.log`.
+
+**3D Slicer** is the second package, and the same bargain: the agent reads and
+changes the images the person has open in their own 3D Slicer while they watch
+and can work in it (D134). Linux only, for now. Each person installs Slicer
+themselves — the official Linux installer puts `Slicer` on their PATH — and a
+machine without it is told so, with where to get it, the first time a Slicer
+tool is called.
+
+`slicer_scene` and `slicer_view` look and do not prompt under `safe`; `slicer`
+changes the scene — it runs Python inside Slicer as the person, loads and saves
+files, and imports DICOM — so it asks. `slicer_view` needs a model with vision.
+Each `slicer` call that runs code is one step on Slicer's undo stack, so Ctrl-Z
+takes it back. A DICOM folder is indexed into the person's own Slicer DICOM
+database and stays there, and paths given to `slicer` are checked against the
+role's **write** paths. If Slicer opens and then closes, its output is in
+`~/.local/share/neuman/client/hosts/slicer.log`.
 
 ## 9. Check it
 

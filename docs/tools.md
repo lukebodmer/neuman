@@ -24,6 +24,7 @@ mechanism between the model proposing a call and your machine running it.
 | Clone a repository to read it | `git` |
 | Use a real browser | `browse`, which drives a Chromium on your own machine |
 | Build a 3D model from a description | `blender` to change the scene, `blender_scene` and `blender_view` to check it, in a Blender you watch and work in |
+| Read, measure and change medical images | `slicer` to change the scene, `slicer_scene` and `slicer_view` to check it, in a 3D Slicer you watch and work in |
 | Find something from an earlier conversation | `session_query` |
 | Run work on a schedule, unattended | a [task](tasks.md): a recipe of commands and agent steps, run by your client inside limits you set |
 
@@ -49,6 +50,9 @@ safeguard, is in the security model's
 | `blender` | client | read, write | yes | Run Python in the user's live Blender; new, open, save, export, render |
 | `blender_scene` | client | read | no | Describe the open Blender scene as text |
 | `blender_view` | client | read | no | Look at the Blender scene from a named view, as a picture |
+| `slicer` | client | read, write | yes | Run Python in the user's live 3D Slicer; load, save, import DICOM |
+| `slicer_scene` | client | read | no | Describe the open Slicer scene: nodes, images, segments, points |
+| `slicer_view` | client | read | no | Look at the Slicer layout, one slice view, or the 3D view, as a picture |
 | `job_output` | client (daemon) | none | no | Follow a background job: wait for it, and see the output not yet shown |
 | `job_kill` | client (daemon) | none | no | Stop a background job and its process tree |
 | `session_query` | server-native | none | no | Read your own sessions and their branches: what was said, which tools ran, why a turn ended |
@@ -67,14 +71,15 @@ Four things about this table explain its shape:
   runs.** A tool that omits `network` still runs on a machine that has the
   user's network. What the gate decides is whether the tool is *offered* to an
   account whose policy lacks the matching reach.
-- **The Blender tools are one capability split three ways by what asks.**
-  `blender` changes the scene and asks under `safe`; `blender_scene` and
-  `blender_view` only look, so the look that follows every change does not
-  prompt. All three talk to the Blender the client starts on the user's machine
-  when one of them is first called, the way `browse` talks to Chromium (D100).
-  Each `blender` call is one step on Blender's undo stack, so the person can
-  Ctrl-Z the agent's edit. They are a package (below), so an appliance has them
-  only once an administrator enables it.
+- **The Blender and Slicer tools are each one capability split three ways by
+  what asks.** `blender` and `slicer` change something and ask under `safe`;
+  their `_scene` and `_view` siblings only look, so the look that follows every
+  change does not prompt. All three talk to the application the client starts on
+  the user's machine when one of them is first called, the way `browse` talks to
+  Chromium (D100, D134). Each `blender` call is one step on Blender's undo stack
+  and each `slicer` `exec` one step on Slicer's, so the person can Ctrl-Z the
+  agent's edit. They are packages (below), so an appliance has them only once an
+  administrator enables them.
 - **`env_probe` is installed and granted to nobody.** The chat window and the
   harness use it to report a working directory's development environment; a
   model wanting the same answer has `python(action="describe")`, which also
@@ -88,7 +93,8 @@ Most tools are **built in**: every appliance has them, and a role decides who
 may use them. A tool useful to some deployments and noise to the rest ships in a
 **package** instead, a file in `tools/packages/` naming the tools it holds, and
 an administrator turns it on for the whole appliance from the **Tools** page of
-the administration interface (D101). Blender is the first:
+the administration interface (D101). Blender was the first, and 3D Slicer follows
+the same shape:
 
 ```toml
 [package]

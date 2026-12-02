@@ -44,12 +44,15 @@ without one (D5).
 | `blender` | read, write | yes | no |
 | `blender_scene` | read | no | no |
 | `blender_view` | read | no | no |
+| `slicer` | read, write | yes | no |
+| `slicer_scene` | read | no | no |
+| `slicer_view` | read | no | no |
 | `job_output` | — | no | no |
 | `job_kill` | — | no | no |
 | `session_query` | — | no | no |
 
-The three `blender` rows are the Blender package: shipped like the rest,
-present only on an appliance that has enabled it (below).
+The `blender` and `slicer` rows are their packages: shipped like the rest,
+present only on an appliance that has enabled them (below).
 
 ## Packages
 
@@ -59,9 +62,10 @@ appliance, validated against `contracts/schemas/tool-package.schema.json`
 the person installs (`requires`) — never downloaded, and refused by name when
 missing — and a `host` the client starts on demand, whose `exec` lives in
 `bin/` like any tool's and is named by no manifest, so no dispatch can run it.
-`blender` is the one there is: its host is `bin/blender_host.py`, installed as
-`neuman-blender-host`, and the add-on it loads into Blender is
-`lib/blender_addon.py`.
+`blender` and `slicer` are the two there are: their hosts are
+`bin/blender_host.py` and `bin/slicer_host.py`, installed as
+`neuman-blender-host` and `neuman-slicer-host`, and what each loads into its
+application is `lib/blender_addon.py` and `lib/slicer_startup.py`.
 
 ## What the fields mean
 
@@ -91,7 +95,8 @@ the model is given, the grant policy checks and the `needs` the gate reads all
 come from the same file as every other tool's.
 
 `lib/` holds the modules the tools import: `browse`'s CDP client, the socket
-client the three Blender tools share, the add-on the Blender host loads, `python`'s environment resolver, and the
+client both packages' tools share, the scripts the two hosts load into their
+applications, `python`'s environment resolver, and the
 planner `fs_write` and `fs_edit` share. They are
 split out because that is how they are installed — the wrapper in `$out/bin`
 runs the module in `$out/lib` with `$out/lib` on `sys.path` — and because the
@@ -105,7 +110,9 @@ name, so any name works, and this package is an ordinary one that may end up on
 a PATH, where a file called `python` would shadow the interpreter for everything
 that searches it. The obvious name stays free deliberately. `blender` installs
 as **`neuman-blender-tool`** for the same reason: a file called `blender` would
-shadow Blender itself.
+shadow Blender itself. So does `slicer`, as **`neuman-slicer-tool`** — and it has
+a second reason, because on a case-insensitive filesystem a file called `slicer`
+would shadow `Slicer`.
 
 Three conventions worth stating, because each is a way to get a tool subtly
 wrong:

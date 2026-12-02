@@ -10453,6 +10453,7 @@ function callSummary(name, args) {
 const CODE_ARGS = {
   python: { key: "code", language: "python" },
   blender: { key: "code", language: "python" },
+  slicer: { key: "code", language: "python" },
   // A write's `content` is the file it would become, so it belongs in the file
   // view for the same reason a program does. Language is left unpicked: the
   // extension decides it, and guessing from the tool name would light up
@@ -10706,6 +10707,14 @@ const BLENDER_VERB = {
   render: "Render",
 };
 
+const SLICER_VERB = {
+  exec: "Slicer",
+  new: "New scene",
+  open: "Open in Slicer",
+  save: "Save",
+  import_dicom: "Import DICOM",
+};
+
 const TOOL_VIEW = {
   fs_read: {
     verb: "Read",
@@ -10769,6 +10778,16 @@ const TOOL_VIEW = {
     verb: "Look at",
     subject: (a) =>
       [a.object || "the scene", a.view || "iso", a.shading].filter(Boolean).join(" · "),
+  },
+  slicer: {
+    verb: (a) => SLICER_VERB[a.action] || "Slicer",
+    subject: (a) => (a.path ? subjectName(a.path) : a.code ? firstLine(a.code) : ""),
+  },
+  slicer_scene: { verb: "Describe", subject: (a) => a.node || "the scene" },
+  slicer_view: {
+    verb: "Look at",
+    subject: (a) =>
+      [a.view || "layout", a.size ? `${a.size}px` : ""].filter(Boolean).join(" · "),
   },
   session_query: {
     verb: "Query",

@@ -219,9 +219,10 @@ permissions stay the boundary (D112).
   becomes one that is only sometimes on — the failure looks like "the DGX is
   offline" at the hour nobody is logged in. The module cannot set it: linger is
   a property of the account, not of the client.
-- **A headless machine advertises no `browse` and no Blender.** `hello` lists
-  the tools that installation can run, and the core intersects it with the
-  grant, so the model is never offered a browser on a computer that has none.
+- **A headless machine advertises no `browse`, no Blender and no 3D Slicer.**
+  `hello` lists the tools that installation can run, and the core intersects it
+  with the grant, so the model is never offered a browser or a windowed
+  application on a computer that has none.
 - **`--machine <name>`** names the computer on the appliance (`dgx`, `ernest`).
   It defaults to the hostname, is recorded in the state directory and kept, so a
   hostname change is not a new machine. Two computers with one name are one
@@ -337,8 +338,9 @@ itself; a client older than 0.1.1 needs the user-unit restart above once.
   adds `/opt/homebrew/bin` and `/usr/local/bin` so `shell`, `git` and a
   project's own tools see what the person's shell sees; a path outside those is
   the person's own to add, which is the same rule as their shell profile.
-- **Blender is Linux-only** (D100). The app-bundle lookup a macOS Blender would
-  need is not implemented, so do not enable the package for Mac users.
+- **Blender and 3D Slicer are Linux-only** (D100, D134). The app-bundle lookup
+  a macOS Blender or Slicer would need is not implemented, so do not enable
+  either package for Mac users.
 - A LaunchAgent runs inside a GUI login. A Mac used as an always-on machine with
   nobody logged in needs a LaunchDaemon with `UserName`, which this package
   does not install.
