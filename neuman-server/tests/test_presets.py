@@ -19,6 +19,7 @@ from neuman_server.decision.harness.presets import (
     build_entry,
     catalog_problems,
     local_facts,
+    local_fit,
     local_policy,
     preset_problems,
     refresh_facts,
@@ -245,6 +246,49 @@ def test_a_local_route_that_would_start_the_wrong_thing_is_a_preset_problem(
 
     problems = preset_problems(presets)
     assert any(named in problem for problem in problems), problems
+
+
+def test_a_fit_verdict_separates_what_cannot_change_from_what_is_measured():
+    """Five answers, and the two kinds of fact behind them (D133).
+
+    The distinction is the whole design: a measurement is true of one set of
+    settings, so it can say "tight" and name the setting that would fit; only
+    the weights, which no setting moves, can say "cannot".
+    """
+
+    def fit(**over):
+        return local_fit(
+            **{
+                "weights_mib": 17630,
+                "need_mib": 22774,
+                "vram_total_mib": 24576,
+                "vram_free_mib": 24576,
+                "ram_mib": 65536,
+                **over,
+            }
+        )[0]
+
+    assert fit() == "fits"
+    # Free memory under the measurement: something else is holding the card.
+    assert fit(vram_free_mib=21504) == "tight"
+    # It fits, with less spare beside it than a load needs to survive its own
+    # desktop (1 GiB).
+    assert fit(vram_free_mib=23200) == "tight"
+    # Measured above the card at the settings it was measured at: a lower window
+    # or a compacted cache is what fits it, which no bigger card is needed for.
+    assert fit(vram_total_mib=20480, vram_free_mib=20480) == "tight"
+    # Weights above the card but inside the machine: it runs in system memory.
+    assert fit(vram_total_mib=16384, vram_free_mib=16384) == "offload"
+    # Weights above everything: no setting saves it, and it is not a guess.
+    assert fit(weights_mib=200_000) == "cannot"
+    # Unmeasured, with weights that would fit: unknown, said out loud.
+    assert fit(need_mib=None) == "unknown"
+    # No sample at all: unknown even when the weights are obviously too large,
+    # because the card's memory is not known either.
+    assert fit(weights_mib=200_000, vram_total_mib=None) == "unknown"
+    # System memory unreadable: weights above the card prove an offload, and
+    # nothing proves they would not run there.
+    assert fit(vram_total_mib=16384, vram_free_mib=16384, ram_mib=None) == "unknown"
 
 
 def test_weights_are_present_by_name_and_size(tmp_path):

@@ -4824,6 +4824,39 @@ def test_a_load_without_room_is_refused_and_names_what_holds_the_memory(monkeypa
     assert runtime.calls == [("load", "qwen-here")]
 
 
+def test_a_model_too_large_for_the_machine_is_refused_without_asking_the_runtime(
+    monkeypatch, tmp_path
+):
+    """The weights cannot change size, so this refusal owes nothing to a measurement.
+
+    A model whose files are larger than every kind of memory here is not a load
+    that might fail; it is one that cannot start, and what it would leave behind
+    is llama.cpp's own error, which says nothing an operator can act on (D133).
+    """
+
+    runtime = FakeRuntime({"problem": None, "chat": [{"name": "qwen-here", "loaded": False}]})
+    surface = build_surface(monkeypatch, tmp_path, baseline=_local_baseline(), runtime=runtime)
+    monkeypatch.setattr("neuman_server.adapters.memory.ram_mib", lambda: 4096)
+    surface.services.settings.gpu_sample_path.write_text(
+        json.dumps(
+            {"available": True, "devices": [{"memory_total_mb": 8192, "memory_used_mb": 0}]}
+        ),
+        encoding="utf-8",
+    )
+    with surface.client() as client:
+        csrf = authenticate(surface, client, "carol")
+        response = client.post(
+            "/api/models/qwen-here/load", json={}, headers={"x-csrf-token": csrf}
+        )
+        assert response.status_code == 409, response.text
+        detail = response.json()["detail"]
+        assert "will not run on this machine" in detail, detail
+        assert "18.5 GB" in detail, detail
+        # Not one call: this is decided from the preset and the machine, and the
+        # runtime is never asked to try.
+        assert runtime.calls == []
+
+
 def test_the_panel_waits_for_a_newer_gpu_sample_rather_than_polling(monkeypatch, tmp_path):
     """The bar lagged two five-second clocks. A held request answers on the change."""
 

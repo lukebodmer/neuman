@@ -1185,6 +1185,24 @@ body.admin .admin-chip-remove:hover {
 .connections-urls {
   margin: 12px 0;
 }
+/* A generated block is meant to be selected and pasted, so it takes the width
+   and the button that copies it sits under it rather than beside it — a button
+   at the end of a long line is off-screen when the reader decides to copy. */
+.admin-copy {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  margin: 6px 0 12px;
+}
+.admin-copy .admin-pre {
+  margin: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+.admin-setup input {
+  width: 100%;
+  box-sizing: border-box;
+}
 /* Only when something is wrong: an empty div with a margin would push the facts
    down on every healthy appliance. */
 .connections-problems:not(:empty) {
@@ -1667,6 +1685,20 @@ body.admin .admin-where button {
   flex: 1 1 0;
   padding: 8px 14px;
   font-weight: 600;
+}
+/* What this machine has, under the control that chose it. One line and the dim
+   tone: it is the scale every tile below is measured on, not a headline. */
+.admin-machine {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--dim);
+  min-height: 16px;
+}
+/* The verdict before the download, in the one shape the stylesheet lets shout
+   (`admin-chip.warn`), because a warning dressed as a hint is a hint people
+   skip. */
+.admin-fit-verdict {
+  margin: 10px 0 0;
 }
 /* A press that reads as a sentence's subject rather than as a button: the way to
    a second entry of a preset, in a panel whose foot already holds a save, a

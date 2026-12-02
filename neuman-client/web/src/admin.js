@@ -930,11 +930,15 @@ async function loadConnections() {
       "connections-where",
       "connections-certificate",
       "connections-host",
+      "connections-setup",
+      "connections-connect",
     ]) {
       $(id).replaceChildren();
     }
     $("connections-certificate").classList.add("hidden");
     $("connections-host").classList.add("hidden");
+    $("connections-setup").classList.add("hidden");
+    $("connections-connect").classList.add("hidden");
     $("connections-stamp").textContent = "";
     await paintWindowClient({});
     return;
@@ -995,6 +999,11 @@ function paintConnections(body) {
     surface.tls ? "configured on this port" : "not configured here",
     !surface.tls && surface.reach !== "loopback"
   );
+  // The name this deployment publishes. It is still not a promise — the page
+  // cannot resolve it — but it is the one row the operator does not have to
+  // judge, so it is drawn above the candidates rather than among them (D130).
+  const preferred = (body.urls || []).find((row) => row.preferred);
+  if (body.public_name && preferred) fact("Published as", preferred.url);
   if (body.release) fact("Release", body.release);
 
   // Candidates, not *the* URL: whether one resolves, is routable from the
@@ -1010,8 +1019,12 @@ function paintConnections(body) {
       if (row.interface) item.append(element("span", "dim", `on ${row.interface}`));
       // A certificate is a second reachability fact: an address it does not
       // name fails verification however open the port is, and a name it does
-      // name is a candidate this process cannot resolve (D115).
-      if (row.name) {
+      // name is a candidate this process cannot resolve (D115). The declared
+      // public name is the one row that is a recommendation rather than a
+      // candidate, and saying so is the whole of what the deployment added.
+      if (row.preferred) {
+        item.append(element("span", "admin-chip ok", "what clients should use"));
+      } else if (row.name) {
         item.append(
           element("span", "admin-chip ok", "certificate name"),
           element("span", "dim", "this page cannot resolve it")
@@ -1062,6 +1075,203 @@ function paintConnections(body) {
 
   paintCertificate(body);
   paintHost(body);
+  paintSetup(body);
+  paintConnect(body);
+}
+
+// -- from what is in force to what to write ------------------------------------------
+//
+// A form that *generates* the deployment rather than one that applies it. The
+// listen address, the port and TLS are values a restart changes, and on NixOS
+// the next activation owns them; so this builds the block an operator pastes
+// and the page re-reads afterwards to say whether it took (D68, D104, D130).
+// The alternative — a privileged writer — would be a second source of truth
+// that the next rebuild silently overrides, which is the failure D68 exists to
+// prevent. It also means there is nothing here to secure: the page cannot
+// change anything, so a config builder adds no authority to it.
+
+function nixString(value) {
+  // JSON's string syntax is a subset of Nix's for the values accepted here
+  // (host names, addresses, CIDRs). A value a browser could put an escape in
+  // would still be a legal Nix string, never a bare expression.
+  return JSON.stringify(String(value));
+}
+
+function shellQuote(value) {
+  return `'${String(value).replace(/'/g, "'\\''")}'`;
+}
+
+function sourceList(text) {
+  return String(text || "")
+    .split(/[\s,]+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+function setupNix(state, sources, tls) {
+  const lines = ["services.neuman = {"];
+  if (state.name) lines.push(`  publicName = ${nixString(state.name)};`);
+  lines.push(`  bind = ${nixString(state.bind)};`);
+  lines.push(`  port = ${Number(state.port) || 8443};`);
+  if (tls) {
+    lines.push("  # tls.certificate and tls.key stay as they are");
+    if (state.name) {
+      // A deployment with a real certificate must not be given a second,
+      // generated one: the module refuses the combination. But the names are
+      // still the input a generated certificate would need, so they are shown
+      // commented rather than omitted.
+      const names = [state.name, "127.0.0.1"].map(nixString).join(" ");
+      lines.push("  # to generate one here instead, remove tls.certificate/key and use:");
+      lines.push(`  # tls.selfSigned.names = [ ${names} ];`);
+    }
+  } else if (state.name) {
+    // The loopback address is included because the appliance's own client is
+    // the one caller that never leaves the machine, and a certificate that
+    // omits it makes that login fail verification for no reason.
+    const names = [state.name, "127.0.0.1"].map(nixString).join(" ");
+    lines.push(`  tls.selfSigned.names = [ ${names} ];`);
+  }
+  if (sources.length) {
+    lines.push("  firewall.enable = true;");
+    lines.push(`  firewall.allowedSources = [ ${sources.map(nixString).join(" ")} ];`);
+  }
+  lines.push("};");
+  return lines.join("\n");
+}
+
+function setupUbuntu(state, sources, tls) {
+  const args = ["sudo neuman-setup"];
+  if (state.name) args.push(`--public-name ${shellQuote(state.name)}`);
+  args.push(`--bind ${shellQuote(state.bind)}`, `--port ${Number(state.port) || 8443}`);
+  for (const source of sources) args.push(`--allow ${shellQuote(source)}`);
+  if (!tls && state.name) args.push("--self-signed");
+  return args.join(" \\\n  ");
+}
+
+function copyBlock(text) {
+  const wrap = element("div", "admin-copy");
+  wrap.append(element("pre", "admin-pre", text));
+  wrap.append(
+    button("Copy", async () => {
+      if (!navigator.clipboard || !navigator.clipboard.writeText) {
+        throw new Error(
+          "This browser will not let the page write to the clipboard. Select the block and copy it."
+        );
+      }
+      await navigator.clipboard.writeText(text);
+      note("Copied. Paste it into the deployment, then restart or rebuild.");
+    })
+  );
+  return wrap;
+}
+
+function paintSetup(body) {
+  const card = $("connections-setup");
+  card.classList.remove("hidden");
+  card.replaceChildren(element("h2", null, "Set this up"));
+  card.append(
+    element(
+      "p",
+      "dim",
+      "These are the values this page is reporting. The page cannot apply them — the " +
+        "address, the port and TLS are what a restart changes, and the database holds " +
+        "none of it (D129). Fill in what you meant and copy the block into the deployment."
+    )
+  );
+
+  const surface = body.surface || {};
+  const state = {
+    name: body.public_name || "",
+    bind: surface.bind || "127.0.0.1",
+    port: surface.port || 8443,
+    sources: "",
+  };
+
+  const facts = element("dl", "admin-facts admin-setup");
+  const field = (label, key, placeholder, type) => {
+    const input = element("input");
+    input.type = type || "text";
+    input.value = state[key];
+    input.placeholder = placeholder || "";
+    input.oninput = () => {
+      state[key] = input.value;
+      render();
+    };
+    facts.append(element("dt", null, label), element("dd", null, input));
+  };
+  field("Public name", "name", "nemo.lan");
+  field("Bind", "bind", "127.0.0.1, 0.0.0.0 or ::");
+  field("Port", "port", "8443", "number");
+  field("Allowed sources", "sources", "192.168.1.0/24, fd00::/8");
+  card.append(facts);
+
+  const nix = copyBlock("");
+  const ubuntu = copyBlock("");
+  const render = () => {
+    const sources = sourceList(state.sources);
+    nix.querySelector("pre").textContent = setupNix(state, sources, surface.tls);
+    ubuntu.querySelector("pre").textContent = setupUbuntu(state, sources, surface.tls);
+  };
+  render();
+
+  card.append(element("p", "dim admin-hint", "NixOS:"), nix);
+  card.append(element("p", "dim admin-hint", "Ubuntu package:"), ubuntu);
+  card.append(
+    element(
+      "p",
+      "dim admin-hint",
+      "On NixOS the block replaces the services.neuman attributes it names, and a " +
+        "rebuild applies it. On the package, neuman-setup writes /etc/neuman/server.env, " +
+        "generates the certificate when asked, and restarts the unit — run it again with " +
+        "different values to change them. The block is for the release this page came " +
+        "with; an appliance behind it may not have these options yet (D111). If a " +
+        "certificate is already configured and the name changed, re-run with " +
+        "--self-signed (clients re-trust) or add the name to that certificate."
+    )
+  );
+}
+
+function paintConnect(body) {
+  const card = $("connections-connect");
+  card.classList.remove("hidden");
+  card.replaceChildren(element("h2", null, "Connect a computer"));
+  card.append(
+    element(
+      "p",
+      "dim",
+      "The client runs on the computer the person uses, as that person — it is not " +
+        "added here. It appears under Machines the first time it signs in, and the " +
+        "account it signs in as is the identity every dispatch carries (D112)."
+    )
+  );
+
+  const urls = body.urls || [];
+  const chosen = urls.find((row) => row.preferred) || urls[0];
+  if (!chosen) {
+    card.append(
+      element("p", "dim", "This appliance has not named an address a client could use.")
+    );
+    return;
+  }
+
+  const homeManager = `programs.neuman-client = {\n  enable = true;\n  server = ${nixString(chosen.url)};\n};`;
+  const command = `neuman-client login --server ${shellQuote(chosen.url)} --user <account>`;
+
+  card.append(
+    element("p", "dim admin-hint", "Home Manager, on the machine the person uses:"),
+    copyBlock(homeManager),
+    element("p", "dim admin-hint", "Or once, by hand:"),
+    copyBlock(command),
+    element(
+      "p",
+      "dim admin-hint",
+      "The login prompt is the account on this appliance, not the machine's own account; " +
+        "they need not share a name (D67). A self-signed certificate is shown in the " +
+        "login card for the person to compare and trust (D115). On a computer holding " +
+        "the appliance itself, https://127.0.0.1:" +
+        `${(body.surface || {}).port || 8443} is the same listener and needs no DNS.`
+    )
+  );
 }
 
 // The certificate this process serves, and what it covers. Read from the file
@@ -4167,11 +4377,21 @@ function setWhere(where) {
 function capabilities(preset, where) {
   if (where === "local") {
     const local = preset.local || {};
-    return { thinks: Boolean(local.reasoning), sees: Boolean(local.vision) };
+    return {
+      thinks: Boolean(local.reasoning),
+      sees: Boolean(local.vision),
+      // The filter hides what provably cannot run. Unknown stays visible: a
+      // machine with no GPU sample has ruled nothing out, and a page that hid
+      // every tile when the sampler stopped would read as an empty catalog
+      // (D133).
+      runs: verdictOf(local) !== "cannot",
+    };
   }
   return {
     thinks: preset.routes.some((route) => route.reasoning),
     sees: preset.routes.some((route) => route.vision),
+    // A hosted model asks nothing of this machine.
+    runs: true,
   };
 }
 
@@ -4185,20 +4405,25 @@ function paintFilters() {
   const chips = [
     ["thinks", "Thinking"],
     ["sees", "Vision"],
-  ].map(([key, label]) => {
-    const chip = document.createElement("button");
-    chip.type = "button";
-    chip.className = "admin-chip admin-filter";
-    chip.textContent = label;
-    chip.setAttribute("aria-pressed", String(modelsUI.filters.has(key)));
-    chip.onclick = () => {
-      if (modelsUI.filters.has(key)) modelsUI.filters.delete(key);
-      else modelsUI.filters.add(key);
-      loadModels().catch((error) => note(error.message, true));
-    };
-    return chip;
-  });
-  $("model-filters").replaceChildren(...chips);
+  ];
+  // Only on the local half. A hosted model needs nothing from this machine, so
+  // the chip there would offer to hide nothing.
+  if (modelsUI.where === "local") chips.unshift(["runs", "Runs here"]);
+  $("model-filters").replaceChildren(
+    ...chips.map(([key, label]) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "admin-chip admin-filter";
+      chip.textContent = label;
+      chip.setAttribute("aria-pressed", String(modelsUI.filters.has(key)));
+      chip.onclick = () => {
+        if (modelsUI.filters.has(key)) modelsUI.filters.delete(key);
+        else modelsUI.filters.add(key);
+        loadModels().catch((error) => note(error.message, true));
+      };
+      return chip;
+    })
+  );
 }
 
 function passesFilters(caps) {
@@ -4219,6 +4444,7 @@ async function loadModels() {
     option.setAttribute("aria-pressed", String(option.dataset.where === where));
   }
   paintFilters();
+  paintMachine(presets.machine);
 
   const tiles = [];
   for (const preset of presets.models) {
@@ -4257,7 +4483,11 @@ async function loadModels() {
     // document, and an entry an operator cannot reach is one they cannot fix.
     for (const [name, model] of Object.entries(baseline.models || {})) {
       if (model.preset || "local" in model) continue;
-      const caps = { thinks: Boolean(model.reasoning), sees: Boolean(model.vision) };
+      const caps = {
+        thinks: Boolean(model.reasoning),
+        sees: Boolean(model.vision),
+        runs: true,
+      };
       if (!passesFilters(caps)) continue;
       tiles.push(
         tile({
@@ -4325,10 +4555,47 @@ function gibibytes(mib) {
   return `${(mib / 1024).toFixed(mib >= 10240 ? 0 : 1)} GiB`;
 }
 
-function fitText(local) {
-  if (local.fits === true) return `fits ${gibibytes(local.gpu_mib)}`;
-  if (local.fits === false) return `needs ${gibibytes(local.vram_mib)}`;
-  return "";
+// The five things a tile can say about running a model here. The server decides
+// which, so the number and the sentence explaining it cannot disagree; the page
+// only chooses the words (D133).
+const FIT_CAPTIONS = {
+  fits: "runs here",
+  tight: "runs, little room",
+  offload: "runs on the CPU",
+  cannot: "won't run here",
+  unknown: "fit not measured",
+};
+
+function verdictOf(local) {
+  return (local && local.verdict) || "unknown";
+}
+
+// The verdict goes in the caption because the caption is the only thing on a
+// tile a person reads before pressing it: `.warn` alone is a one-pixel border.
+function fitCaption(local) {
+  return FIT_CAPTIONS[verdictOf(local)] || FIT_CAPTIONS.unknown;
+}
+
+// What this machine has to give a model, under the control that asked. GiB for
+// both kinds of memory, because that is how a card and a stick are sold; the
+// weights beside them are counted in decimal GB, and every figure carries its
+// unit so the two are never added up in a reader's head.
+function paintMachine(machine) {
+  const parts = [];
+  if (machine && machine.vram_total_mib) {
+    const name = machine.name || "GPU";
+    parts.push(machine.count > 1 ? `${name} (largest of ${machine.count})` : name);
+    parts.push(gibibytes(machine.vram_total_mib));
+    if (machine.vram_free_mib !== null && machine.vram_free_mib !== undefined) {
+      parts.push(`${gibibytes(machine.vram_free_mib)} free`);
+    }
+  } else {
+    // The sampler's own reason, not "no GPU": a card in the machine and a
+    // driver mismatch are different things to an operator (N79).
+    parts.push(machine ? machine.unavailable_because : "no GPU sample yet");
+  }
+  if (machine && machine.ram_mib) parts.push(`${gibibytes(machine.ram_mib)} RAM`);
+  $("models-machine").textContent = parts.join(" · ");
 }
 
 // One tile for a model on this machine, in whichever state its weights and its
@@ -4390,9 +4657,9 @@ function localTile(preset, caps) {
     ...base,
     caption: failed
       ? "failed · retry"
-      : [gigabytes(local.weights.bytes), fitText(local)].filter(Boolean).join(" · "),
-    warn: failed || local.fits === false,
-    title: failed ? `${preset.label}: ${job.error}` : "",
+      : [gigabytes(local.weights.bytes), fitCaption(local)].filter(Boolean).join(" · "),
+    warn: failed || ["tight", "offload", "cannot"].includes(verdictOf(local)),
+    title: failed ? `${preset.label}: ${job.error}` : `${preset.label}: ${local.because}`,
     action: () => downloadDialog(preset),
   });
 }
@@ -4411,13 +4678,7 @@ function localSummary(preset) {
   ];
   if (local.reasoning) lines.push(`reasoning: ${local.reasoning.levels.join(", ")}`);
   lines.push(`${gigabytes(local.weights.bytes)} download`);
-  if (local.vram_mib) {
-    lines.push(
-      local.gpu_mib
-        ? `needs ${gibibytes(local.vram_mib)} of this GPU's ${gibibytes(local.gpu_mib)}`
-        : `needs ${gibibytes(local.vram_mib)} of GPU memory`
-    );
-  }
+  if (local.need_mib) lines.push(`measured at ${gibibytes(local.need_mib)} of GPU memory`);
   const summary = element("div", "admin-preset-preview");
   summary.append(element("p", null, lines.join(" · ")));
   if (local.notes) summary.append(element("p", "dim", local.notes));
@@ -4431,30 +4692,75 @@ function localSummary(preset) {
   return summary;
 }
 
+// What running it here would cost, said in the dialog before the download rather
+// than discovered after it. A model that cannot load is hours of downloading
+// and 500 GB of disk, ending in llama.cpp's own error, which names nothing an
+// operator can act on (D133).
+function fitBlock(preset) {
+  const local = preset.local;
+  const verdict = verdictOf(local);
+  if (verdict === "fits") return [];
+  if (verdict === "unknown") {
+    // Stated, quietly: this is the absence of a measurement rather than a
+    // warning, and the tile used to draw exactly that absence as silence.
+    return [dialogHint(local.because)];
+  }
+
+  const row = element("p", "admin-fit-verdict");
+  row.append(element("span", "admin-chip warn", FIT_CAPTIONS[verdict]));
+  const block = [row, dialogHint(local.because)];
+  if (verdict !== "cannot") return block;
+
+  // Nothing here will run it, so the next click should lead somewhere that
+  // will. The smallest preset is a fact about the catalog, not a ranking of
+  // quality — it is the answer to "then what?", which the tile cannot give.
+  const smallest = (presetsUI.catalog || {}).smallest_runnable;
+  block.push(
+    dialogHint(
+      smallest
+        ? `The smallest model Neuman ships that would run here is ${smallest.label}, ` +
+            `at ${gigabytes(smallest.bytes)} of weights.`
+        : "No model Neuman ships for this machine would run on it."
+    )
+  );
+  block.push(cloudLink());
+  return block;
+}
+
+// The way out, inside the dialog that said no: a provider runs the model on its
+// own hardware, and finding that out should not cost a tab switch and a guess.
+function cloudLink() {
+  const row = element("p", "admin-hint");
+  const press = element("button", "admin-link", "See cloud models");
+  press.type = "button";
+  press.onclick = () => {
+    closeDialog();
+    setWhere("cloud");
+  };
+  row.append(
+    press,
+    document.createTextNode(" — a provider runs a model on its own hardware, billed per token.")
+  );
+  return row;
+}
+
 async function downloadDialog(preset) {
   const local = preset.local;
   const resume = local.weights.state === "partial";
   const body = [];
   if (preset.notes) body.push(dialogHint(preset.notes));
-  body.push(localSummary(preset));
-  if (local.fits === false) {
-    // A proposal, not a refusal: the measurement is at the preset's starting
-    // window, and a smaller one fits a smaller card.
-    body.push(
-      dialogHint(
-        `Measured at ${gibibytes(local.vram_mib)} with its starting settings, and ` +
-          `this GPU has ${gibibytes(local.gpu_mib)}. It will download, and it may not ` +
-          "load until its window is lowered."
-      )
-    );
-  }
+  body.push(localSummary(preset), ...fitBlock(preset));
   if (local.fetch && local.fetch.state === "failed") {
     body.push(dialogHint(`The last attempt failed: ${local.fetch.error}`));
   }
+  // The label is the last place a warning reaches someone who read none of the
+  // dialog: an action saying "anyway" cannot be mistaken for advice.
+  let action = resume ? "Resume download" : "Download";
+  if (!resume && verdictOf(local) === "cannot") action = "Download anyway";
   openDialog(
     `${resume ? "Resume" : "Download"} ${preset.label}`,
     body,
-    resume ? "Resume download" : "Download",
+    action,
     async () => {
       // Close only after the request has started. Closing first hid the
       // failure in a dialog nobody could see: the request failed, the tile
@@ -4501,7 +4807,7 @@ async function addLocalDialog(preset) {
       )
     );
   }
-  body.push(localSummary(preset), dialogField("Name in the composer", name));
+  body.push(localSummary(preset), ...fitBlock(preset), dialogField("Name in the composer", name));
   openDialog(`Add ${preset.label}`, body, "Add model", async () => {
     const data = await api("POST", "/api/admin/models/local", {
       preset: preset.id,
@@ -4601,13 +4907,7 @@ function localFacts(preset, model) {
   if (model.reasoning) facts.push(`reasoning: ${model.reasoning.levels.join(", ")}`);
   box.append(element("p", null, facts.join(" · ")));
   const size = [gigabytes(local.weights.bytes)];
-  if (local.vram_mib) {
-    size.push(
-      local.gpu_mib
-        ? `needs ${gibibytes(local.vram_mib)} of this GPU's ${gibibytes(local.gpu_mib)}`
-        : `needs ${gibibytes(local.vram_mib)} of GPU memory`
-    );
-  }
+  if (local.need_mib) size.push(`measured at ${gibibytes(local.need_mib)} of GPU memory`);
   box.append(element("p", "dim", size.join(" · ")));
   if (local.notes) box.append(element("p", "dim", local.notes));
   box.append(

@@ -130,7 +130,9 @@ hold.
     not name, never what the operator did not intend.
 
 [^devices]: A status bar or a local model is not worth the server holding a GPU
-    handle (D29, D30).
+    handle (D29, D30). The server does read `/proc/meminfo`, to know how much
+    system memory a model could use when it does not fit the card — a file, not
+    a device, and the one hardware fact it reads for itself (D133).
 
 [^preview]: A separately-derived preview becomes a second opinion rather than a
     description of the write (N35, N38).

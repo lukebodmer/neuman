@@ -4312,6 +4312,55 @@ Final until explicitly reversed here, with a new entry.
   that stops being true after the first edit is the second source the
   deployment configuration exists to avoid.
 
+- **D133 — Whether a local model fits is a measurement *and* a floor, and the
+  panel says which.** A local tile used to carry `fits`, a boolean comparing the
+  preset's measured VRAM with the card's total. Three of the four shipped local
+  presets have no measurement — nobody has run 200 GB or 502 GB here — so the
+  boolean was null, and null was drawn as nothing at all: the largest models,
+  where the question matters most, were the tiles that said least. A machine
+  with a 1080 could be taken from "501.7 GB", through a 500 GB download, to a
+  load that died in llama.cpp's "failed to init model/context" — the same error
+  the load-refusal code already calls the one an operator cannot act on.
+
+  **Two kinds of fact, because they fail differently.** A measurement is true of
+  the settings it was taken at, so it can never refuse anything: a lower window
+  or a compacted cache fits a smaller card, and `_no_room` has always let those
+  through. The size of the weight files is invariant — no setting moves it — so
+  a model whose weights exceed every kind of memory here is a load that cannot
+  succeed, which is a fact and not a prediction. The comparison is against the
+  GPU's memory *and* the system's, because llama.cpp offloads layers to the CPU:
+  a model too large for the card is not necessarily too large for the machine,
+  and only the sum separates "runs slowly" from "cannot run".
+
+  **`unknown` is a verdict.** No GPU sample, no measurement, and an unreadable
+  `/proc/meminfo` are three different sentences, and all three are sentences.
+  Silence reads as *nothing wrong*, which is the one thing the panel must not
+  say above a 502 GB download.
+
+  **The page draws the verdict; it does not compute one.** The server composes
+  `verdict` and the reason that carries the numbers, so the arithmetic and the
+  sentence explaining it cannot drift — the panel had `gigabytes(gpu_mib)` where
+  every other call site used `gibibytes`, so the one tile with a measurement said
+  "fits 0.0 GB" on a 24 GB card. The page's own contribution is a filter, **Runs
+  here**, and not a recommendation: the choice set is four presets, ranking them
+  is a sort, and a computed score would be the first place in this tree where a
+  number nobody verified is presented as a fact about a model (D39).
+
+  **What it costs.** The system's memory is read from `/proc/meminfo` by the
+  server, which holds no device (D30) and now does not have to: it is a number,
+  not a capability, and asking the sampler unit for it would widen the one unit
+  that holds the GPU. The figure is a snapshot, so RAM added tomorrow is unseen
+  until the page is read again, and a verdict is only as good as the sample
+  behind it — which is why the page prints the card and its free memory in the
+  line above the tiles, so a reader can see what the verdict was judged against.
+
+  **The download is still allowed.** Refusing it would refuse to let an operator
+  fill a directory for a machine they are about to build, and D79 adopts files
+  by hash precisely so weights can arrive by any route. So the dialog says what
+  running it here would cost, names the smallest preset that would, points at
+  the cloud tab, and labels the action **Download anyway** — the label being the
+  last place a warning reaches someone who read none of the dialog.
+
 ## Platform ground truth
 
 Facts about Linux, Postgres, Python, and Nix that the design must assume.

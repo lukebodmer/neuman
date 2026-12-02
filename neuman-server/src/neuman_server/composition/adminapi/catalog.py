@@ -32,6 +32,7 @@ from urllib.parse import urlsplit
 from jsonschema import ValidationError
 from neuman_contracts import baseline as contract
 
+from ...adapters.memory import machine_memory
 from ...adapters.persistence import AuditStore
 from ...adapters.persistence.settings import SettingsStore
 from ...adapters.weights import weights_state
@@ -41,7 +42,9 @@ from ...decision.harness.presets import (
     build_local_entry,
     catalog_problems,
     local_facts,
+    local_fit,
     local_policy,
+    weights_mib,
 )
 from ...decision.identity.authz import Denied, require_admin
 from ...foundation.state import SecretError, write_secret
@@ -190,8 +193,12 @@ async def _catalog(request: Request) -> Response:
     mark a tile without a second request. A provider preset reports whether its
     entries hold a key and never what the key is; a model preset's routes say
     which providers here could serve it, and its `local`, when it has one, says
-    whether the weights are in `modelsDir`, how far a download has got, whether
-    they fit the GPU, and which catalog names use it.
+    whether the weights are in `modelsDir`, how far a download has got, what
+    running it here would cost, and which catalog names use it.
+
+    `machine` is this appliance's memory, read once, and every local tile's
+    `verdict` is computed against it rather than by the page: the numbers and the
+    sentence that explains them then come from one place (D133).
     """
 
     from starlette.responses import JSONResponse
@@ -221,7 +228,7 @@ async def _catalog(request: Request) -> Response:
             }
         )
 
-    vram = _largest_gpu_mib(services)
+    machine = machine_memory(services.gpu.gpu() if services.gpu is not None else {})
     fetching = await services.fetch.status() if services.fetch is not None else None
     model_tiles = []
     for preset_id, preset in sorted(presets["models"].items()):
@@ -254,7 +261,7 @@ async def _catalog(request: Request) -> Response:
                     if key in preset
                 },
                 "routes": routes,
-                "local": _local_tile(services, preset_id, vram, fetching),
+                "local": _local_tile(services, preset_id, machine, fetching),
                 # Hosted entries only: one on this machine is the local route's
                 # `added`, and counting it here drew the hosted tile as added.
                 "added": sorted(
@@ -265,29 +272,49 @@ async def _catalog(request: Request) -> Response:
             }
         )
 
-    return JSONResponse({"providers": provider_tiles, "models": model_tiles})
+    return JSONResponse(
+        {
+            "providers": provider_tiles,
+            "models": model_tiles,
+            "machine": machine,
+            "smallest_runnable": _smallest_runnable(model_tiles),
+        }
+    )
 
 
-def _largest_gpu_mib(services: Any) -> int | None:
-    """The biggest device's memory, or None when there is no GPU sample to read."""
+def _smallest_runnable(model_tiles: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The smallest shipped model this machine can run, or None when none can.
 
-    sample = services.gpu.gpu() if services.gpu is not None else {}
-    totals = [
-        device.get("memory_total_mb")
-        for device in sample.get("devices") or []
-        if isinstance(device, dict) and isinstance(device.get("memory_total_mb"), int)
+    A fact about the catalog rather than a recommendation: it is the answer to
+    "then what?", asked by someone whose machine has just been told no. Unknown
+    is excluded, because offering a model nobody has measured as the thing to
+    download instead would replace one unknown with another.
+    """
+
+    runnable = [
+        tile
+        for tile in model_tiles
+        if tile["local"] and tile["local"]["verdict"] in ("fits", "tight", "offload")
     ]
-    return max(totals) if sample.get("available") and totals else None
+    smallest = min(runnable, key=lambda tile: tile["local"]["weights"]["bytes"], default=None)
+    if smallest is None:
+        return None
+    return {
+        "id": smallest["id"],
+        "label": smallest["label"],
+        "bytes": smallest["local"]["weights"]["bytes"],
+    }
 
 
 def _local_tile(
-    services: Any, preset_id: str, vram: int | None, fetching: dict[str, Any] | None
+    services: Any, preset_id: str, machine: dict[str, Any], fetching: dict[str, Any] | None
 ) -> dict[str, Any] | None:
     """What the panel needs to offer a model on this machine, or None.
 
-    `fits` compares the preset's measured VRAM at its default policy with the
-    largest GPU here: a proposal, since a smaller window fits a smaller card,
-    and None when either number is unknown rather than a guess either way.
+    `verdict` is everything the tile says about running it, and it is computed
+    here rather than in the page so that the arithmetic and the sentence
+    explaining it cannot disagree (D133). Unknown is a verdict: a model nobody
+    has measured and a machine with no GPU sample both have something to say.
     """
 
     facts = local_facts(services.presets, preset_id)
@@ -295,7 +322,15 @@ def _local_tile(
         return None
     local = services.presets["models"][preset_id]["local"]
     policy = local_policy(services.presets, preset_id)
-    needs = (facts.get("vram") or {}).get("mib")
+    need = (facts.get("vram") or {}).get("mib")
+    weights = weights_mib(services.presets, preset_id)
+    verdict, because = local_fit(
+        weights_mib=weights,
+        need_mib=need,
+        vram_total_mib=machine["vram_total_mib"],
+        vram_free_mib=machine["vram_free_mib"],
+        ram_mib=machine["ram_mib"],
+    )
     models = services.baseline.get("models") or {}
     return {
         "name": local.get("name", services.presets["models"][preset_id]["name"]),
@@ -308,9 +343,11 @@ def _local_tile(
         "repo": facts["weights"]["repo"],
         "revision": facts["weights"]["revision"],
         "weights": weights_state(services.settings.models_dir, facts["weights"]["files"]),
-        "vram_mib": needs,
-        "gpu_mib": vram,
-        "fits": None if needs is None or vram is None else needs <= vram,
+        # The measurement the verdict compared against, so the panel can name it
+        # in the settings of an entry that was added.
+        "need_mib": need,
+        "verdict": verdict,
+        "because": because,
         # The fetcher's job for this preset, or None: none started since it
         # last restarted, or no fetcher on this appliance.
         "fetch": (fetching or {}).get(preset_id),

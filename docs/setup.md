@@ -378,9 +378,12 @@ read.
 ## 6. Local models
 
 A model on this machine's GPU is added the way a hosted one is: from its tile.
-The Models section opens on **On this machine**, and each model Neuman ships with a
-local route is a tile that says how big its weights are and whether it fits
-this GPU. Nothing is declared in Nix and nothing needs a rebuild (D78).
+The Models section opens on **On this machine**, under one line saying what the
+appliance has to give a model — the card, its memory, and the system RAM beside
+it — because every tile below is judged against those numbers. Each model
+Neuman ships with a local route is a tile that says how big its weights are and
+what running it here would cost. Nothing is declared in Nix and nothing needs a
+rebuild (D78, D133).
 
 | Tile | Download | GPU memory, measured |
 |---|---|---|
@@ -389,18 +392,35 @@ this GPU. Nothing is declared in Nix and nothing needs a rebuild (D78).
 | GLM 5.3 (Q4) | 467.3 GB | not yet measured |
 | DeepSeek V4.1 Flash 1017 (Q4) | 501.7 GB | not yet measured |
 
-Only Qwen fits one card. The other three are for a machine with hundreds of
-gigabytes of GPU or unified memory; their tiles say nothing about fit until
-someone has run them and recorded what they held. Each is a split GGUF, several
-files the runtime starts from the first of.
+Only Qwen fits one card. The other three are 200 to 502 GB of weights: no one
+card holds them, and their tiles say `won't run here` rather than nothing,
+because that much weight is larger than an ordinary machine's GPU and RAM
+together — provable from the file sizes, without waiting for anyone to run them.
+Each is a split GGUF, several files the runtime starts from the first of.
+
+Every tile carries one of five verdicts, and the difference between them is the
+difference between a number that can change and one that cannot. **Runs here**
+and **runs, little room** come from a measured run; the second says the card has
+less free than that, or less spare beside it than a load needs. **Runs on the
+CPU** means the weights are larger than the card but fit the machine's memory
+together, where llama.cpp offloads layers to the processor: expect a few tokens
+a second. **Won't run here** means the weights are larger than card and RAM
+combined, which no window or cache setting changes. **Fit not measured** means
+nobody has run this model on a card of this size and its weights would fit —
+said rather than left blank, because a blank tile reads as a tile with nothing
+wrong with it.
 
 The tile does the next thing:
 
 - **Download** fetches the files from Hugging Face at the commit the release
   pinned, checks each against its SHA-256, and only then puts it in place
   (`neuman-fetch`, D79). The tile is the progress bar; an interrupted download
-  resumes. A model that does not fit still downloads, after a dialog naming the
-  numbers, because a smaller window fits a smaller card.
+  resumes. A model that will not run here still downloads, after a dialog that
+  names the numbers and says why a smaller window does or does not save it; the
+  action there reads **Download anyway**, because the weights may be for another
+  machine, and files already in the directory are adopted by hash rather than
+  downloaded again. What the panel will not do is let a model that cannot load
+  arrive unannounced.
 - **Add** puts the model in the catalog, under a name of its own — the local
   Qwen is `Qwen3.8-27B-Q4`, so it can sit beside the hosted `Qwen3.8-27B`. As
   with any model, it grants it to nobody.

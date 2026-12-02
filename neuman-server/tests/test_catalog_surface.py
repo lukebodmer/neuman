@@ -51,42 +51,126 @@ def test_the_catalog_offers_the_shipped_presets(operator):
     assert routes == {"deepseek", "openrouter"}
 
 
-def test_a_local_tile_says_whether_its_weights_are_here_and_fit(surface, operator):
-    def qwen():
-        tiles = {tile["id"]: tile for tile in operator.get("/admin/catalog").json()["models"]}
-        return tiles["qwen3_8-27b"]["local"]
+def _sample(surface, devices, *, available=True):
+    surface.services.settings.gpu_sample_path.write_text(
+        json.dumps({"available": available, "devices": devices, "processes": []}),
+        encoding="utf-8",
+    )
 
-    local = qwen()
+
+def _local(operator, preset_id):
+    tiles = {tile["id"]: tile for tile in operator.get("/admin/catalog").json()["models"]}
+    return tiles[preset_id]["local"]
+
+
+def test_a_local_tile_says_what_running_it_here_would_cost(surface, operator, monkeypatch):
+    """The verdict is the whole answer, and unknown is one of the answers.
+
+    It used to be a boolean that a tile with no measurement drew as nothing at
+    all: the three largest presets, the ones nobody has ever run here, were the
+    quietest tiles on the page (D133).
+    """
+
+    monkeypatch.setattr("neuman_server.adapters.memory.ram_mib", lambda: 65536)
+
+    local = _local(operator, "qwen3_8-27b")
     assert local["name"] == "Qwen3.8-27B-Q4"
     assert local["vision"] is True
     assert local["context_tokens"] == 65536
     assert local["weights"]["state"] == "absent"
-    # No GPU sample: whether it fits is unknown, not guessed.
-    assert local["fits"] is None
+    # No GPU sample: unknown, and it says why rather than falling silent.
+    assert local["verdict"] == "unknown"
+    assert "no GPU sample" in local["because"]
+
+    # 24 GiB with nothing else on it: 22,774 MiB measured leaves 1,802 spare.
+    _sample(surface, [{"index": 0, "memory_total_mb": 24576, "memory_used_mb": 0}])
+    local = _local(operator, "qwen3_8-27b")
+    assert local["verdict"] == "fits", local["because"]
+    assert local["need_mib"] == 22774
+    assert operator.get("/admin/catalog").json()["machine"]["vram_total_mib"] == 24576
+
+    # The same card with a desktop on it has less free than the measurement.
+    _sample(surface, [{"index": 0, "memory_total_mb": 24576, "memory_used_mb": 3072}])
+    assert _local(operator, "qwen3_8-27b")["verdict"] == "tight"
+
+    # A card that holds the weights but not the run: a window change fits it.
+    _sample(surface, [{"index": 0, "memory_total_mb": 20480, "memory_used_mb": 0}])
+    local = _local(operator, "qwen3_8-27b")
+    assert local["verdict"] == "tight"
+    assert "lower window" in local["because"]
+
+    # A card that does not even hold 18.5 GB of weights: it would run on the CPU.
+    _sample(surface, [{"index": 0, "memory_total_mb": 16384, "memory_used_mb": 0}])
+    local = _local(operator, "qwen3_8-27b")
+    assert local["verdict"] == "offload"
+    assert "system memory" in local["because"]
 
     settings = surface.services.settings
-    settings.gpu_sample_path.write_text(
+    settings.models_dir.mkdir()
+    (settings.models_dir / "mmproj-F16.gguf").write_bytes(b"short")
+    assert _local(operator, "qwen3_8-27b")["weights"]["state"] == "wrong"
+
+
+def test_a_preset_larger_than_the_machine_is_refused_by_its_size_alone(
+    surface, operator, monkeypatch
+):
+    """502 GB of weights on a 24 GiB card is not a tight fit; it is not a fit."""
+
+    monkeypatch.setattr("neuman_server.adapters.memory.ram_mib", lambda: 65536)
+    _sample(surface, [{"index": 0, "memory_total_mb": 24576, "memory_used_mb": 0}])
+
+    local = _local(operator, "deepseek-v4_1-flash-1017")
+    assert local["need_mib"] is None
+    assert local["verdict"] == "cannot"
+    assert "501.7 GB" in local["because"]
+    assert "No window or cache setting" in local["because"]
+
+    # The one the page offers instead, from the catalog rather than from the page.
+    body = operator.get("/admin/catalog").json()
+    assert body["machine"]["vram_total_mib"] == 24576
+    assert body["smallest_runnable"]["id"] == "qwen3_8-27b"
+
+
+def test_a_machine_nothing_ships_for_says_so_rather_than_offering_one(
+    surface, operator, monkeypatch
+):
+    """Eight gigabytes of GPU: what it can still do, and when there is nothing."""
+
+    monkeypatch.setattr("neuman_server.adapters.memory.ram_mib", lambda: 32768)
+    _sample(surface, [{"index": 0, "memory_total_mb": 8192, "memory_used_mb": 0}])
+
+    body = operator.get("/admin/catalog").json()
+    qwen = {tile["id"]: tile for tile in body["models"]}["qwen3_8-27b"]["local"]
+    # 18.5 GB of weights against 8 GiB of GPU and 32 GiB of RAM: it would run in
+    # system memory, so it is not "cannot" — it is the slow one, said plainly.
+    assert qwen["verdict"] == "offload"
+    assert body["smallest_runnable"]["id"] == "qwen3_8-27b"
+
+    # Take the RAM away and there is nothing this machine can run at all: the
+    # absence is the answer, and it is null rather than a pick anyway.
+    monkeypatch.setattr("neuman_server.adapters.memory.ram_mib", lambda: 4096)
+    body = operator.get("/admin/catalog").json()
+    assert body["smallest_runnable"] is None
+    for tile in body["models"]:
+        if tile["local"]:
+            assert tile["local"]["verdict"] == "cannot", tile["local"]["because"]
+
+
+def test_the_machine_line_repeats_the_samplers_reason_when_there_is_no_gpu(surface, operator):
+    """The panel said "no GPU" on a machine with a 3090 in it once; the reason is the point."""
+
+    surface.services.settings.gpu_sample_path.write_text(
         json.dumps(
             {
-                "available": True,
-                "devices": [{"index": 0, "memory_total_mb": 24576}],
-                "processes": [],
+                "available": False,
+                "unavailable_because": "Failed to initialize NVML: Driver/library version mismatch",
             }
         ),
         encoding="utf-8",
     )
-    assert qwen()["fits"] is True
-    settings.gpu_sample_path.write_text(
-        json.dumps(
-            {"available": True, "devices": [{"memory_total_mb": 16384}], "processes": []}
-        ),
-        encoding="utf-8",
-    )
-    assert qwen()["fits"] is False
-
-    settings.models_dir.mkdir()
-    (settings.models_dir / "mmproj-F16.gguf").write_bytes(b"short")
-    assert qwen()["weights"]["state"] == "wrong"
+    machine = operator.get("/admin/catalog").json()["machine"]
+    assert machine["vram_total_mib"] is None
+    assert "version mismatch" in machine["unavailable_because"]
 
 
 def test_a_provider_is_added_from_a_preset_and_a_key(surface, operator, caplog):

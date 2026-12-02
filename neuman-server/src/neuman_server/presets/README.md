@@ -87,9 +87,13 @@ GPU. Its facts are a download pinned to a Hugging Face commit, with each file's
 size and SHA-256 read from the Hub API (`GET /api/models/<repo>/revision/main?blobs=true`,
 then the commit it reports), and the flags the model needs on any hardware
 (`--jinja`). `vision` is not stated: a model sees exactly when a projector file
-is named. `vram` is measured, never computed, and names
-the card and the policy it was measured at; the panel uses it to say whether a
-model fits, never to refuse one.
+is named. `vram` is measured, never computed, and names the card and the policy it
+was measured at. The panel turns it into a verdict rather than a yes or no: it
+can say `tight` and name the window that would fit a smaller card, because a
+measurement is only true of the settings it was taken at. The files' own size is
+the other half, and the one number no setting moves — a preset whose weights
+exceed the machine's GPU and RAM together says so from its download size alone,
+and a load of one is refused rather than attempted (D133).
 
 Everything the machine chooses is typed policy — `context_size`, `gpu_layers`,
 `speculation`, `kv_cache`, `residency`, `idle_minutes`, `max_tokens`, `reasoning_default`.
@@ -117,6 +121,8 @@ weights. A second projector of that name is saved under the model's name.
 - **GLM 5.3 Flash, GLM 5.3 and DeepSeek V4.1 Flash 1017 at Q4 are 200, 467 and
   502 GB.** None fits a card; they are for a machine with that much GPU or
   unified memory. They state no `vram` because nobody has run them here, and
-  `speculation` is left off because whether llama.cpp drives their
+  their tiles say `won't run here` rather than nothing: 502 GB is more than an
+  ordinary machine has in total, and that is provable from the file sizes
+  (D133). `speculation` is left off because whether llama.cpp drives their
   multi-token-prediction heads from these files is not yet measured. Kimi K3.1
   Pro has no local route: unsloth publishes no GGUF of it.

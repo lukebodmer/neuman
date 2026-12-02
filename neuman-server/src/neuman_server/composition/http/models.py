@@ -19,13 +19,21 @@ what is using the rest. Trying anyway is not harmless: a load that runs out of
 memory partway can take a model that was working down with it, and the error it
 leaves is llama.cpp's "failed to init model/context", which says nothing an
 operator can act on.
+
+**A model too large for this machine is refused before that, from its size.**
+The measurement is only true of the settings it was taken at, so it never
+refuses on its own; the weights are the same files whatever settings are given,
+so a model whose weights exceed every kind of memory here is a load that cannot
+succeed and is not attempted (D133).
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from ...adapters.memory import machine_memory
 from ...adapters.persistence import GrantStore
+from ...decision.harness.presets import local_fit, weights_mib
 from ...decision.identity.authz import Denied, require_admin
 from ...decision.policy.ops import preview_policy
 from ..waiting import until_newer_sample
@@ -210,10 +218,18 @@ async def _act(request: Request, verb: str) -> Response:
 async def _no_room(services: Any, name: str) -> str | None:
     """Why `name` cannot be loaded now, or None when it can or nobody can tell.
 
-    Unknown is not a refusal: a model with no measurement, settings that differ
-    from the ones it was measured at, or no GPU sample all let the load go
+    Two rules of different kinds (D133). The weights' size is a floor that no
+    setting moves, so a model whose files are larger than every kind of memory
+    here is refused without a measurement. A measurement is only true of the
+    settings it was taken at, so a model with no measurement, settings that
+    differ from the ones it was measured at, or no GPU sample all let the load go
     ahead and the runtime report what happened.
     """
+
+    memory = machine_memory(services.gpu.gpu() if services.gpu is not None else {})
+    too_large = _too_large(services, name, memory)
+    if too_large is not None:
+        return too_large
 
     status = await services.runtime.status()
     if status is None:
@@ -222,7 +238,7 @@ async def _no_room(services: Any, name: str) -> str | None:
     if any(m.get("name") == name and m.get("loaded") for m in chat):
         return None
     need = _need_mib(services, name)
-    free = _free_mib(services.gpu.gpu())
+    free = memory["vram_free_mib"]
     if need is None or free is None or need <= free:
         return None
 
@@ -236,6 +252,31 @@ async def _no_room(services: Any, name: str) -> str | None:
         f"There isn't room on the GPU for {name}: it needs {_gib(need)} and "
         f"{_gib(free)} is free. {elsewhere}"
     )
+
+
+def _too_large(services: Any, name: str, memory: dict[str, Any]) -> str | None:
+    """The refusal a model's own size justifies, or None when it might fit.
+
+    Unlike a measurement this cannot be wrong about a setting: the files the
+    runtime opens are the same size whatever window it is given. A name in the
+    catalog that can never load is worse than a refusal here — every turn that
+    selected it would fail at the runtime with llama.cpp's own unhelpful words.
+    """
+
+    entry = (services.baseline.get("models") or {}).get(name) or {}
+    weights = weights_mib(services.presets, entry.get("preset"))
+    if weights is None:
+        return None
+    verdict, because = local_fit(
+        weights_mib=weights,
+        need_mib=None,
+        vram_total_mib=memory["vram_total_mib"],
+        vram_free_mib=memory["vram_free_mib"],
+        ram_mib=memory["ram_mib"],
+    )
+    if verdict != "cannot":
+        return None
+    return f"{name} will not run on this machine. {because}"
 
 
 def _need_mib(services: Any, name: str) -> int | None:
@@ -262,20 +303,6 @@ def _need_mib(services: Any, name: str) -> int | None:
     return need if isinstance(need, int) else None
 
 
-def _free_mib(sample: dict[str, Any]) -> int | None:
-    """Free memory on the largest device, or None without a sample."""
-
-    if not sample.get("available"):
-        return None
-    free = [
-        device["memory_total_mb"] - device["memory_used_mb"]
-        for device in sample.get("devices") or []
-        if isinstance(device.get("memory_total_mb"), int)
-        and isinstance(device.get("memory_used_mb"), int)
-    ]
-    return max(free) if free else None
-
-
 def _gib(mib: int) -> str:
     return f"{mib / 1024:.1f} GiB"
 
@@ -288,7 +315,6 @@ def _local_models(services: Any, status: dict[str, Any] | None) -> list[dict[str
     """
 
     baseline = services.baseline
-    presets = services.presets.get("models") or {}
     by_name = {m["name"]: m for m in (status or {}).get("chat") or []}
     out: list[dict[str, Any]] = []
     for name, model in sorted((baseline.get("models") or {}).items()):
@@ -301,7 +327,7 @@ def _local_models(services: Any, status: dict[str, Any] | None) -> list[dict[str
                 "name": name,
                 "residency": local.get("residency", "on-demand"),
                 "loaded": None if status is None else bool(reported and reported["loaded"]),
-                "size_mb": _weights_mb(presets.get(model.get("preset"))),
+                "size_mb": weights_mib(services.presets, model.get("preset")),
                 "vram_mb": None,
                 # Why its last load failed, when the host saw why: the router
                 # itself says only "failed to load".
@@ -315,12 +341,3 @@ def _is_runtime(name: str) -> bool:
     """Whether a GPU process looks like a model runtime rather than a desktop."""
 
     return "llama" in name
-
-
-def _weights_mb(preset: Any) -> int | None:
-    """The preset's download size: an estimate of VRAM, labelled as one in the UI."""
-
-    if not isinstance(preset, dict) or not isinstance(preset.get("local"), dict):
-        return None
-    files = preset["local"]["facts"]["weights"]["files"]
-    return sum(file["size"] for file in files) // (1024 * 1024)

@@ -36,11 +36,13 @@ __all__ = [
     "build_local_entry",
     "catalog_problems",
     "local_facts",
+    "local_fit",
     "local_policy",
     "preset_problems",
     "refresh_facts",
     "route_facts",
     "route_policy",
+    "weights_mib",
 ]
 
 # The provider fact a preset fixes. The key is the deployment's, so it is not
@@ -71,6 +73,136 @@ def local_policy(presets: dict[str, Any], model: str) -> dict[str, Any]:
     preset = presets["models"][model]
     shared = {k: v for k, v in (preset.get("policy") or {}).items() if k == "reasoning_default"}
     return {**shared, **(preset["local"].get("policy") or {})}
+
+
+def weights_mib(presets: dict[str, Any], model: str) -> int | None:
+    """A preset's download in MiB, which is also the floor under its memory use.
+
+    Every other number about a run is a measurement and can be stale: a lower
+    window or a compacted cache fits a smaller card than the one the preset was
+    measured on. This one cannot be argued with, because a runtime opens the
+    same files whatever settings it is given (D133).
+    """
+
+    facts = local_facts(presets, model)
+    if facts is None:
+        return None
+    return sum(file["size"] for file in facts["weights"]["files"]) // (1024 * 1024)
+
+
+# What a loaded model needs spare beside its measurement. A card at exactly the
+# measured figure has nothing left for its own desktop, and the load that has to
+# wait for that memory is the failure this margin exists to predict.
+_FIT_HEADROOM_MIB = 1024
+
+
+def local_fit(
+    *,
+    weights_mib: int | None,
+    need_mib: int | None,
+    vram_total_mib: int | None,
+    vram_free_mib: int | None,
+    ram_mib: int | None,
+) -> tuple[str, str]:
+    """Whether a model on this machine can run, and why, as `(verdict, because)`.
+
+    `weights_mib` is the preset's download size and `need_mib` what a run of it
+    was measured at; the rest describes the machine. The two kinds of number are
+    kept apart on purpose (D133). A measurement is only true of the settings it
+    was taken at, so it never refuses anything: the answer is `tight` and the
+    reason names the setting that would fit it. The weights are invariant, so a
+    model whose files are larger than every kind of memory here is `cannot`,
+    which is a fact and not a prediction.
+
+    `unknown` is a verdict rather than a silence. A tile with no measurement and
+    a tile with no GPU sample are both saying something, and they are not saying
+    the same thing.
+    """
+
+    if vram_total_mib is None:
+        return (
+            "unknown",
+            "Neuman has no GPU sample from this machine, so there is nothing to "
+            "measure it against.",
+        )
+    if weights_mib is None:
+        return "unknown", "Neuman has no download size for this model, so it cannot judge."
+
+    # The system's memory only extends the budget when it can be read. Without
+    # it the total is unknown rather than equal to the GPU, and a weights size
+    # above the card proves an offload rather than a machine that cannot run it.
+    budget = None if ram_mib is None else vram_total_mib + ram_mib
+
+    if budget is not None and weights_mib > budget:
+        return (
+            "cannot",
+            f"Its {_download_size(weights_mib)} of weights is more than all the memory "
+            f"this machine has: {_memory(vram_total_mib)} on the GPU and {_memory(ram_mib)} "
+            "of RAM. No window or cache setting changes the size of the weights.",
+        )
+    if weights_mib > vram_total_mib:
+        if budget is None:
+            return (
+                "unknown",
+                f"Its weights are larger than the GPU's {_memory(vram_total_mib)}, and "
+                "Neuman cannot read this machine's system memory to say whether they "
+                "would run there.",
+            )
+        return (
+            "offload",
+            f"Its {_download_size(weights_mib)} of weights does not fit the GPU's "
+            f"{_memory(vram_total_mib)} at all, so it would run in system memory: "
+            "expect a few tokens a second rather than a card's speed.",
+        )
+    if need_mib is None:
+        return (
+            "unknown",
+            f"Nobody has measured it on a card of this size. Its "
+            f"{_download_size(weights_mib)} of weights fits the GPU's "
+            f"{_memory(vram_total_mib)}, but the window and cache that run beside "
+            "them are unmeasured.",
+        )
+    if need_mib > vram_total_mib:
+        return (
+            "tight",
+            f"It was measured at {_memory(need_mib)} and the GPU has "
+            f"{_memory(vram_total_mib)}: a lower window or a compacted cache is what "
+            "fits it.",
+        )
+    if vram_free_mib is not None and need_mib > vram_free_mib:
+        return (
+            "tight",
+            f"It needs {_memory(need_mib)} and {_memory(vram_free_mib)} is free: "
+            "something else is holding the rest.",
+        )
+    if vram_free_mib is not None and vram_free_mib - need_mib < _FIT_HEADROOM_MIB:
+        return (
+            "tight",
+            f"It needs {_memory(need_mib)} and {_memory(vram_free_mib)} is free: it "
+            f"fits, with {_memory(vram_free_mib - need_mib)} to spare.",
+        )
+    if vram_free_mib is None:
+        return (
+            "fits",
+            f"It needs {_memory(need_mib)} measured, and the GPU has "
+            f"{_memory(vram_total_mib)}.",
+        )
+    return (
+        "fits",
+        f"It needs {_memory(need_mib)} measured and {_memory(vram_free_mib)} is free.",
+    )
+
+
+# Memory is written the way the panel writes it — a 24 GiB card is a 24 GB card
+# to everyone selling one — and a download the way the files are counted, in
+# decimal. Every figure carries its unit, so a sentence putting the two kinds
+# side by side never asks the reader to convert one into the other.
+def _memory(mib: int) -> str:
+    return f"{mib / 1024:.1f} GiB"
+
+
+def _download_size(mib: int) -> str:
+    return f"{mib * 1024 * 1024 / 1e9:.1f} GB"
 
 
 def route_facts(presets: dict[str, Any], model: str, route: str) -> dict[str, Any] | None:

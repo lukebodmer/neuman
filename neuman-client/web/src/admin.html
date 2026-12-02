@@ -200,6 +200,8 @@
                    interfaces read. -->
               <div id="connections-certificate" class="admin-card"></div>
               <div id="connections-host" class="admin-card"></div>
+              <div id="connections-setup" class="admin-card"></div>
+              <div id="connections-connect" class="admin-card"></div>
               <div id="connections-client" class="admin-card"></div>
               <p id="connections-stamp" class="dim admin-stamp"></p>
             </div>
@@ -562,6 +564,11 @@
                 <button type="button" data-where="local">On this machine</button>
                 <button type="button" data-where="cloud">Cloud</button>
               </div>
+              <!-- What this machine has to give a model: the answer to the question
+                   the control above asks, and the numbers every tile's verdict was
+                   computed against. Without it the page judged models against a GPU
+                   the operator had to open Overview to identify. -->
+              <p id="models-machine" class="admin-machine"></p>
               <!-- One tile per model, and the tile is the whole object: it adds one
                    that is not here, downloads its weights, or opens its settings. -->
               <div class="admin-card">
