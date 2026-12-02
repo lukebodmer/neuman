@@ -6,7 +6,8 @@ name: verify-signing
 # private keys and the app-specific password all work from this repository.
 #
 # Run from the Actions tab after setting the secrets. The release workflow uses
-# the same composite action, so this is the same path a tag takes.
+# the same composite action and the same `release` environment, so this is the
+# same path a tag takes.
 
 on:
   workflow_dispatch:
@@ -17,6 +18,10 @@ permissions:
 jobs:
   verify:
     runs-on: macos-15
+    # The signing secrets and identity variables live in the `release`
+    # environment, so the job that uses them must name it. That is also what
+    # makes them unavailable to a workflow on another branch.
+    environment: release
     steps:
       - uses: actions/checkout@v5
 

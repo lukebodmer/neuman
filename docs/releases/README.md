@@ -119,7 +119,8 @@ After publication, never move a tag. A fix is a new patch version.
 
 ## GitHub configuration
 
-The macOS job needs these in **Settings → Secrets and variables → Actions**:
+The macOS job needs these as **environment** secrets and variables on an
+environment named `release` (**Settings → Environments → release**):
 
 | Name | Kind | What |
 |---|---|---|
@@ -133,18 +134,22 @@ The macOS job needs these in **Settings → Secrets and variables → Actions**:
 
 Exporting the `.p12`: in Keychain Access, select both Developer ID identities
 and their private keys, **Export**, choose `.p12`, set a password, then
-`base64 -i cert.p12 | pbcopy`. The identities are visible with
+`openssl base64 -A -in cert.p12 | pbcopy`. The identities are visible with
 `security find-identity -v -p codesigning`.
 
-Create an **environment** named `release` under **Settings → Environments** and
-add yourself as a required reviewer. `publish.yml` names it, so publishing asks
-for that second press. If the environment does not exist, the publish workflow
-runs without protection — create it before the first release.
+Environment scope is deliberate: `release.yml`'s macOS job and `verify-signing`
+declare `environment: release`, so a workflow on another branch cannot read the
+signing keys. `publish.yml` names the same environment, so one approval
+configuration covers both the signing and the publish step. Add yourself as a
+**required reviewer** on the environment; with none, the jobs run without a
+pause, which is why an environment secret can look present but unusable.
 
-The five secrets and the two variables are **repository-level**, not environment
-secrets: `release.yml`'s macOS job builds the draft and does not run in the
-`release` environment. Putting them under the environment would leave the
-macOS job unable to see them. The environment protects only the publish step.
+A secret saved under **Settings → Secrets and variables → Actions** instead is
+repository-level and visible to every workflow, but a job that reads it through
+`secrets.` must not name an environment — the two scopes are not merged. If the
+secrets are at repository level, remove `environment: release` from the macOS
+and verify jobs, or move the values to the environment. Do not keep one copy in
+each.
 
 After setting them, run the **verify-signing** workflow from the Actions tab.
 It imports the identities, checks both are present, and calls

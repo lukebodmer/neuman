@@ -5,13 +5,14 @@ name: release
 # is the human step, so a release is never half-built and a tag is never a
 # button that ships without a person looking at the bytes (D135).
 #
-# The macOS job signs and notarises on an Apple-silicon runner. It needs these
-# repository secrets and variables — `docs/releases/README.md` has how to make
-# them:
+# The macOS job signs and notarises on an Apple-silicon runner. The Developer
+# ID certificate and the notary credentials are **environment** secrets on the
+# `release` environment, so that job declares it; the keys are not readable by
+# a workflow on another branch. `docs/releases/README.md` has how to make them:
 #
-#   secrets:   MACOS_SIGNING_P12, MACOS_SIGNING_P12_PASSWORD,
-#              APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD
-#   variables: MACOS_CODESIGN_ID, MACOS_INSTALLER_ID
+#   environment `release` secrets:   MACOS_SIGNING_P12, MACOS_SIGNING_P12_PASSWORD,
+#                                    APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD
+#   environment `release` variables: MACOS_CODESIGN_ID, MACOS_INSTALLER_ID
 
 on:
   push:
@@ -130,6 +131,11 @@ jobs:
   macos:
     needs: draft
     runs-on: macos-15
+    # The Developer ID certificate and the notary credentials are environment
+    # secrets under `release`; this job is the only build that may read them.
+    # With required reviewers on the environment, the signing keys are used
+    # only after a person approved the deployment.
+    environment: release
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
