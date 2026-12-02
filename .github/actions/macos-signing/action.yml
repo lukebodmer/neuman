@@ -45,6 +45,12 @@ runs:
         security default-keychain -s "$keychain"
         security list-keychains -d user -s "$keychain"
         security unlock-keychain -p "$password" "$keychain"
+        # A new keychain locks after five minutes. Signing the app and then
+        # building the package takes longer than that, and `productbuild` on a
+        # locked keychain waits on a password prompt no runner can answer — it
+        # does not fail. Keep it unlocked for the job's lifetime; the runner is
+        # destroyed afterwards.
+        security set-keychain-settings -lut 21600 "$keychain"
         security import cert.p12 -k "$keychain" -P "$P12_PASSWORD" \
           -T /usr/bin/codesign -T /usr/bin/productsign
         security set-key-partition-list \

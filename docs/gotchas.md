@@ -5178,3 +5178,24 @@ alternative on a machine with no third-party apt source is no browser at all.
   can be silent for an hour is a design bug in the job, not just a slow step.
 - **The cost:** every run makes its output directory even when it later fails;
   the timeouts bound a hang without proving the work will finish inside them.
+
+### N211 — `productbuild` waited forever on a keychain that had locked
+- **What:** two release runs stopped at `pkgbuild: Wrote package to …`, and
+  printed nothing for an hour. The step never reached `notarising`. The first
+  run was cancelled; the second hit the new step timeout.
+- **Cause:** the temporary `build.keychain` created for the job locks after five
+  minutes by default. `codesign` signed the bundle before the lock; the payload
+  build and `pkgbuild` pushed `productbuild --sign` past it. On a locked
+  keychain `productbuild` waits on a password prompt, and a headless runner has
+  no one to answer it — so it hangs rather than failing. `verify-signing` could
+  not catch it because it imports the identities but never signs a package.
+- **Fix:** `security set-keychain-settings -lut 21600` right after unlocking the
+  keychain in the signing action, and a `build.sh: signing the package` line so
+  the log names the step. The progress lines from N210 are what made the point
+  of the stall visible at all.
+- **The lesson:** an ephemeral keychain is a session resource with a timeout. A
+  CI job that outlives it stalls at the first signature after the lock, and
+  “no output for an hour” on a headless runner is the shape of a GUI prompt, not
+  a slow build. Log each phase and set the keychain's lifetime to the job's.
+- **The cost:** the keychain stays unlocked for six hours inside the ephemeral
+  runner; it is destroyed with the job, and the certificate exists nowhere else.

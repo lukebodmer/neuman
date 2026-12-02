@@ -205,6 +205,7 @@ sed "s/@VERSION@/$VERSION/g" "$HERE/Distribution.xml.in" >"$WORK/Distribution.xm
 
 rm -f "$OUT/Neuman-$VERSION.pkg"
 if [ -n "${INSTALLER_ID:-}" ]; then
+    echo "build.sh: signing the package (productbuild)"
     productbuild --distribution "$WORK/Distribution.xml" \
         --package-path "$WORK" --sign "$INSTALLER_ID" \
         "$OUT/Neuman-$VERSION.pkg"
