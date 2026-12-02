@@ -158,13 +158,22 @@ chmod 0755 "$HERE/scripts/postinstall"
 
 if [ -n "${CODESIGN_ID:-}" ]; then
     echo "build.sh: signing"
+    signed=0
     while IFS= read -r -d '' file; do
         if file "$file" | grep -q 'Mach-O'; then
+            signed=$((signed + 1))
+            # The loop is quiet and the bundled Python has many Mach-O files;
+            # a timestamped signature per file is the slow part of this step.
+            # A line every 25 makes a live log say where it is.
+            if [ $((signed % 25)) -eq 0 ]; then
+                echo "build.sh: signed $signed Mach-O files"
+            fi
             codesign --force --options runtime --timestamp \
                 --entitlements "$HERE/entitlements.plist" \
                 --sign "$CODESIGN_ID" "$file"
         fi
     done < <(find "$APP/Contents" -type f -print0)
+    echo "build.sh: signed $signed Mach-O files"
 
     # Only Mach-O files are signed. The shell wrappers under Resources are
     # sealed by the app bundle's signature; signing a script separately makes
@@ -206,9 +215,9 @@ else
 fi
 
 if [ -n "${NOTARY_PROFILE:-}" ]; then
-    echo "build.sh: notarising"
+    echo "build.sh: notarising (waits on Apple, 45 minute limit)"
     xcrun notarytool submit "$OUT/Neuman-$VERSION.pkg" \
-        --keychain-profile "$NOTARY_PROFILE" --wait
+        --keychain-profile "$NOTARY_PROFILE" --wait --timeout 45m
     xcrun stapler staple "$OUT/Neuman-$VERSION.pkg"
     xcrun stapler validate "$OUT/Neuman-$VERSION.pkg"
 fi

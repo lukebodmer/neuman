@@ -16,6 +16,10 @@ WORK=${WORK:-$(mktemp -d)}
 STAGE=$WORK/stage
 WHEELS=$WORK/wheels
 OUT=${OUT:-$HERE}
+# The artifact directory is the script's to make: a caller that names a fresh
+# `OUT` (the release workflow does) should not have to create it, and nfpm
+# fails with `Open dist/…: no such file or directory` when it is missing.
+mkdir -p "$OUT"
 
 VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('$ROOT/neuman-server/pyproject.toml','rb'))['project']['version'])")
 # The Python package version and the Debian package version are not the same

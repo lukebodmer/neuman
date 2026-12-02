@@ -13,6 +13,8 @@ WORK=${WORK:-$(mktemp -d)}
 STAGE=$WORK/stage
 WHEELS=$WORK/wheels
 OUT=${OUT:-$HERE}
+# The artifact directory is the script's to make; see build.sh.
+mkdir -p "$OUT"
 
 VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('$ROOT/neuman-client/pyproject.toml','rb'))['project']['version'])")
 

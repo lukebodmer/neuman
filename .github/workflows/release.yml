@@ -155,6 +155,10 @@ jobs:
           app_password: ${{ secrets.APPLE_APP_PASSWORD }}
 
       - name: Build, sign, notarise and staple
+        # The notarisation wait has its own 45-minute limit; this is the outer
+        # bound so a hung codesign or a stalled download fails visibly rather
+        # than occupying a runner for the six-hour job default.
+        timeout-minutes: 75
         env:
           CODESIGN_ID: ${{ vars.MACOS_CODESIGN_ID }}
           INSTALLER_ID: ${{ vars.MACOS_INSTALLER_ID }}

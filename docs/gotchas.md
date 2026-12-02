@@ -5159,3 +5159,22 @@ alternative on a machine with no third-party apt source is no browser at all.
 - **The cost:** the release is built on macOS 15 for a product that supports
   macOS 14, so the deployment target is an explicit compiler flag to maintain;
   the day Apple's SDK drops 14, the support matrix has to move with it.
+
+### N210 — The package build produced wheels, then could not write the package
+- **What:** the first tagged release built every wheel and dependency, then
+  `nfpm` failed with `Open dist/neuman_0.2.0+deb1_amd64.deb: no such file or
+  directory`. The same scripts had produced packages on the maintainer's
+  machine minutes earlier.
+- **Cause:** `build.sh` and `build-client.sh` took `OUT` and used it without
+  creating it. Local runs had a hand-made output directory; the workflow's
+  `OUT=dist` was a fresh path. The failure lands at the last step, after the
+  expensive work, so it reads as an nfpm problem rather than a missing mkdir.
+- **Fix:** both scripts `mkdir -p "$OUT"`. The macOS build step also gained a
+  75-minute timeout, a 45-minute notary timeout, and a progress line every 25
+  Mach-O signatures, because its one silent step had run for over an hour with
+  no way to tell signing from notarisation.
+- **The lesson:** a build script owns its output directory. A test that creates
+  that directory first proves the packaging, not the script — and a CI job that
+  can be silent for an hour is a design bug in the job, not just a slow step.
+- **The cost:** every run makes its output directory even when it later fails;
+  the timeouts bound a hang without proving the work will finish inside them.
