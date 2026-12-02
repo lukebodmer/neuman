@@ -1,0 +1,64 @@
+{
+  "name": "Qwen3.8-27B-BF16",
+  "label": "Qwen3.8 27B (BF16)",
+  "logo": "qwen",
+  "notes": "The same model as Qwen3.8 27B at 16-bit: 55.6 GB of weights, for a machine with the memory to hold them. Nobody has run it here, so its tile reports what the file sizes prove and no more.",
+  "facts": {
+    "reasoning": {
+      "control": "effort",
+      "levels": [
+        "none",
+        "low",
+        "medium",
+        "xhigh"
+      ]
+    }
+  },
+  "policy": {
+    "reasoning_default": "medium"
+  },
+  "local": {
+    "name": "Qwen3.8-27B-BF16",
+    "verified": "2026-12-02, GET https://huggingface.co/api/models/unsloth/Qwen3.8-27B-GGUF/revision/4ca720788d1e01f1bff70c033e0d0028fd02e502?blobs=true",
+    "notes": "54.7 GB of weights in two shards and a 0.9 GB vision projector, from the same commit as the Q4 route. No measurement: it needs a machine with 64 GB of memory or more, where some layers land on the CPU.",
+    "facts": {
+      "weights": {
+        "repo": "unsloth/Qwen3.8-27B-GGUF",
+        "revision": "4ca720788d1e01f1bff70c033e0d0028fd02e502",
+        "files": [
+          {
+            "name": "Qwen3.8-27B-BF16-00001-of-00002.gguf",
+            "path": "BF16/Qwen3.8-27B-BF16-00001-of-00002.gguf",
+            "size": 49986159616,
+            "sha256": "b9966e82b7a4d87028b5eae061d578ee826305ebf8baea5bfc6e09bad0ba191f",
+            "role": "model"
+          },
+          {
+            "name": "Qwen3.8-27B-BF16-00002-of-00002.gguf",
+            "path": "BF16/Qwen3.8-27B-BF16-00002-of-00002.gguf",
+            "size": 4671576000,
+            "sha256": "92e3943c4f9bd6292a7bef82369f65fed9bfed088b9df0fb2fa2ce17c9edfa02",
+            "role": "model"
+          },
+          {
+            "name": "mmproj-BF16.gguf",
+            "size": 931146432,
+            "sha256": "83ee4f4f205fa514161778c41df1ea14144faa0f713510893b63c2395f5c2d53",
+            "role": "mmproj"
+          }
+        ]
+      },
+      "model_flags": [
+        "--jinja"
+      ]
+    },
+    "policy": {
+      "context_size": 65536,
+      "max_tokens": 16384,
+      "gpu_layers": 99,
+      "speculation": "none",
+      "residency": "on-demand",
+      "idle_minutes": 15
+    }
+  }
+}

@@ -131,6 +131,43 @@ def test_a_preset_larger_than_the_machine_is_refused_by_its_size_alone(
     assert body["smallest_runnable"]["id"] == "qwen3_8-27b"
 
 
+def test_the_sixteen_bit_route_of_qwen_is_its_own_tile(surface, operator, monkeypatch):
+    """Two quantizations of one model are two presets, and each says which it is.
+
+    A quantization is the files, and the files are the preset's facts, so the
+    second one is a preset rather than a choice on an entry (D76). What the page
+    must not do is draw two identical tiles: the label carries the quantization,
+    because the local name only appears once a tile is opened.
+    """
+
+    monkeypatch.setattr("neuman_server.adapters.memory.ram_mib", lambda: 65536)
+    _sample(surface, [{"index": 0, "memory_total_mb": 24576, "memory_used_mb": 0}])
+
+    tiles = {tile["id"]: tile for tile in operator.get("/admin/catalog").json()["models"]}
+    bf16 = tiles["qwen3_8-27b-bf16"]
+    assert bf16["label"] == "Qwen3.8 27B (BF16)"
+    # No hosted route: this preset is the weights on this machine and nothing else.
+    assert bf16["routes"] == []
+
+    local = bf16["local"]
+    assert local["name"] == "Qwen3.8-27B-BF16"
+    assert local["need_mib"] is None
+    assert [file["name"] for file in local["weights"]["files"]] == [
+        "Qwen3.8-27B-BF16-00001-of-00002.gguf",
+        "Qwen3.8-27B-BF16-00002-of-00002.gguf",
+        "mmproj-BF16.gguf",
+    ]
+    # 54.7 GB of weights against a 24 GiB card and 64 GiB of RAM: it runs with
+    # the CPU's help, which is a different sentence from "won't run here".
+    assert local["verdict"] == "offload"
+    assert local["because"].startswith("Its 55.6 GB of weights")
+
+    # The Q4 tile keeps the model's own label, because its label also heads the
+    # hosted tile of the same preset; two tiles that read alike would be worse
+    # than the asymmetry.
+    assert tiles["qwen3_8-27b"]["label"] == "Qwen3.8 27B"
+
+
 def test_a_machine_nothing_ships_for_says_so_rather_than_offering_one(
     surface, operator, monkeypatch
 ):

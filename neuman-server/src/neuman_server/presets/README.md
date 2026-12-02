@@ -107,7 +107,17 @@ can never hand it an arbitrary argument or file.
   MiB at 64k, 23,634 at 128k (N100). The preset leaves `kv_cache` unset because
   `f16` is llama.cpp's own default and the faster one.
 - **Its local name is `Qwen3.8-27B-Q4`**, not the hosted `Qwen3.8-27B`, so an
-  appliance can offer both. Every local route takes the same `-Q4` suffix.
+  appliance can offer both. Every local name ends in its quantization, because a
+  repository publishes several and the one on disk is the one a person needs to
+  see.
+- **The same model at 16-bit is a preset of its own** (`qwen3_8-27b-bf16`):
+  54.7 GB in two shards published under `BF16/`, its own `mmproj-BF16.gguf`, and
+  no `vram` because nobody has run it. A quantization is the files and the files
+  are the preset's facts, so it cannot be a choice on an entry (D76, D133). It
+  pins the same commit as the Q4 route, uses `path` for the directory the shards
+  are published in so they land flat beside each other, and starts at
+  `speculation: none` — `draft-mtp` is measured at Q4 and not at 16-bit, so the
+  field is offered without a default that was never run.
 
 A large model is published as a **split GGUF**, numbered shards under a
 directory of the quantisation's name. Each shard is a `model` file, listed in
