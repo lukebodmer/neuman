@@ -114,9 +114,15 @@ echo "build.sh: assembling Neuman.app"
 sed "s/@VERSION@/$VERSION/g" "$HERE/Info.plist.in" >"$APP/Contents/Info.plist"
 printf 'APPL????' >"$APP/Contents/PkgInfo"
 
-xcrun clang -O2 -Wall -Wextra -DNEUMAN_TARGET='"neuman-client"' \
+# The launcher is compiled with an explicit 14.0 deployment target. The build
+# host is whatever macOS the runner has (15 at the time of writing); without
+# the flag the binary's minimum OS is the host's, and an app whose plist says
+# `LSMinimumSystemVersion` 14.0 would be refused by dyld on macOS 14.
+xcrun clang -O2 -Wall -Wextra -mmacosx-version-min=14.0 \
+    -DNEUMAN_TARGET='"neuman-client"' \
     "$HERE/launcher.c" -o "$APP/Contents/MacOS/Neuman"
-xcrun clang -O2 -Wall -Wextra -DNEUMAN_TARGET='"neuman-browser"' \
+xcrun clang -O2 -Wall -Wextra -mmacosx-version-min=14.0 \
+    -DNEUMAN_TARGET='"neuman-browser"' \
     "$HERE/launcher.c" -o "$APP/Contents/MacOS/neuman-browser"
 
 # The launchd services are resources, not nested code. A script in

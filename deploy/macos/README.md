@@ -83,17 +83,20 @@ The package version is the release version in the root `VERSION` file;
 release (D135); what the two negotiate at run time is `rpc_version`, which is a
 separate fact.
 
-A release is built by `.github/workflows/release.yml` on an Apple-silicon
-runner, which signs and notarises with the Developer ID certificates and the
-`notarytool` credentials stored as repository secrets. **You do not need a Mac
-to cut a release.** `docs/releases/README.md` has the full process and the
+A release is built by `.github/workflows/release.yml` on a `macos-15`
+Apple-silicon runner, which signs and notarises with the Developer ID
+certificates and the `notarytool` credentials stored as repository secrets.
+**You do not need a Mac to cut a release.** The launcher is compiled with
+`-mmacosx-version-min=14.0`, so the package still runs on macOS 14 even though
+the build host is 15. `docs/releases/README.md` has the full process and the
 secret names; this file covers a local build, which is for testing the package
 before it exists.
 
 ### A local build (optional)
 
 The Mac needs the Xcode command line tools and a Python 3.12+ (the bundled
-runtime is downloaded and hash-checked by the script).
+runtime is downloaded and hash-checked by the script). A local build on macOS
+14 or later produces the same artifact.
 
 ```bash
 git pull --ff-only

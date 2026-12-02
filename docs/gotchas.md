@@ -5139,3 +5139,23 @@ alternative on a machine with no third-party apt source is no browser at all.
 - **The cost:** publishing takes two deliberate steps (tag, then publish) and a
   complete draft needs the macOS signing secrets. The alternative was a tag that
   tells a user nothing, which is more expensive.
+
+### N209 — The macOS release job was cancelled before it started
+- **What:** `verify-signing` (and any release job) on `macos-14` failed with
+  `The configuration 'macos-14-arm64-us-default' is not supported` and zero
+  steps run. Nothing in the workflow was wrong; the repository is public and
+  macOS runners are available.
+- **Cause:** GitHub retired the `macos-14` hosted image. A runner label names a
+  hosted image that GitHub removes on its own schedule; a job pinned to it is
+  cancelled before the first step, so no log from the job itself explains it.
+- **Fix:** both workflows use `macos-15`. The launcher is now compiled with
+  `-mmacosx-version-min=14.0`, because a binary built on a 15 host otherwise
+  records 15 as its minimum OS, and the app's `LSMinimumSystemVersion` 14.0
+  would be a claim dyld refuses on macOS 14.
+- **The lesson:** pinning a runner label buys reproducibility, not permanence.
+  The product's minimum OS and the build host's OS are two different facts, and
+  a hosted-image upgrade will silently raise the first unless the second is
+  pinned in the build.
+- **The cost:** the release is built on macOS 15 for a product that supports
+  macOS 14, so the deployment target is an explicit compiler flag to maintain;
+  the day Apple's SDK drops 14, the support matrix has to move with it.
