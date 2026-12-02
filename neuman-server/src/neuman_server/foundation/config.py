@@ -11,6 +11,7 @@ validates shape. Policy defaults live in `decision/policy`, not here.
 
 from __future__ import annotations
 
+import ipaddress
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -21,6 +22,54 @@ __all__ = ["ConfigError", "Settings"]
 
 class ConfigError(ValueError):
     """The environment does not describe a runnable server."""
+
+
+def _public_name(value: str) -> str:
+    """The host clients dial, normalised, or ``""`` when none is declared.
+
+    A name, not a URL: the scheme, the port and the path are the deployment's
+    other fields, and accepting ``https://nemo.lan`` here would be a value that
+    looks right in a config and becomes ``https://https://nemo.lan`` in the
+    page. IPv6 literals are accepted and canonicalised; a name is lowercased,
+    because DNS is, so the certificate-coverage check in the page compares one
+    spelling rather than two.
+    """
+
+    text = value.strip()
+    if not text:
+        return ""
+    if "://" in text or "/" in text or any(char.isspace() for char in text):
+        raise ConfigError(
+            "NEUMAN_PUBLIC_NAME is a host name, not a URL "
+            f"(scheme, port and path are separate settings): {value!r}"
+        )
+
+    bracketed = text.startswith("[") and text.endswith("]")
+    try:
+        return str(ipaddress.ip_address(text.strip("[]")))
+    except ValueError:
+        if bracketed:
+            raise ConfigError(
+                f"NEUMAN_PUBLIC_NAME is bracketed but is not an IPv6 address: {value!r}"
+            ) from None
+
+    host = text.rstrip(".")
+    if not host or len(host) > 253:
+        raise ConfigError(f"NEUMAN_PUBLIC_NAME is not a valid host name: {value!r}")
+    allowed = set("abcdefghijklmnopqrstuvwxyz0123456789-")
+    for label in host.lower().split("."):
+        if not 1 <= len(label) <= 63:
+            raise ConfigError(f"NEUMAN_PUBLIC_NAME has an empty or oversized label: {value!r}")
+        if label.startswith("-") or label.endswith("-"):
+            raise ConfigError(
+                f"NEUMAN_PUBLIC_NAME has a label starting or ending with '-': {value!r}"
+            )
+        if not set(label) <= allowed:
+            raise ConfigError(
+                "NEUMAN_PUBLIC_NAME must be letters, digits and hyphens "
+                f"(punycode for an internationalised name): {value!r}"
+            )
+    return host.lower()
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +98,12 @@ class Settings:
     # HTTP surface.
     bind: str = "127.0.0.1"
     port: int = 8443
+    # What clients dial this appliance (D130). A deployment value, because the
+    # name a client uses is a fact about the network the appliance is installed
+    # on: the page can then recommend one URL and check the certificate against
+    # it, instead of offering every SAN as an equal candidate. Empty means the
+    # deployment has not said, and the page recommends nothing.
+    public_name: str = ""
     tls_cert: Path | None = None
     tls_key: Path | None = None
     allowed_origins: tuple[str, ...] = ()
@@ -182,6 +237,7 @@ class Settings:
             registry_dir=path("NEUMAN_REGISTRY_DIR", "/etc/neuman/registry"),
             bind=source.get("NEUMAN_BIND") or "127.0.0.1",
             port=integer("NEUMAN_PORT", 8443),
+            public_name=_public_name(source.get("NEUMAN_PUBLIC_NAME") or ""),
             tls_cert=opt_path("NEUMAN_TLS_CERT"),
             tls_key=opt_path("NEUMAN_TLS_KEY"),
             allowed_origins=items("NEUMAN_ALLOWED_ORIGINS", ""),
@@ -207,6 +263,10 @@ class Settings:
     def validate(self) -> None:
         """Raise :class:`ConfigError` unless the settings describe a runnable server."""
 
+        # Raises on a value that is a URL rather than a name; a normalised
+        # spelling (a trailing dot) is accepted and left as the operator wrote
+        # it, because the page compares it case-insensitively anyway.
+        _public_name(self.public_name)
         if (self.tls_cert is None) != (self.tls_key is None):
             raise ConfigError(
                 "NEUMAN_TLS_CERT and NEUMAN_TLS_KEY must be set together or not at all"

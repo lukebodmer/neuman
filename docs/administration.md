@@ -147,12 +147,15 @@ card names its own question.
 
 The session surface: whether it is on loopback or on the network, which family
 and address it is, the port, whether TLS is configured, and the URLs a client
-would point at — one per address when it listens on every address. `0.0.0.0` is
-every IPv4 address and `::` every IPv6 one; the page says which, and warns when
-IPv6 addresses exist that an IPv4-only bind cannot serve. It warns in place
-about the configuration that cannot work at all: listening beyond loopback with
-no TLS, where a Neuman client refuses to send a password and anything else that
-speaks HTTP will send one in clear.
+would point at — one per address when it listens on every address. When the
+deployment names one (`services.neuman.publicName`), that URL is drawn first and
+marked **what clients should use**; the rest stay as candidates, because the
+page still cannot resolve any of them (D130). `0.0.0.0` is every IPv4 address
+and `::` every IPv6 one; the page says which, and warns when IPv6 addresses
+exist that an IPv4-only bind cannot serve. It warns in place about the
+configuration that cannot work at all: listening beyond loopback with no TLS,
+where a Neuman client refuses to send a password and anything else that speaks
+HTTP will send one in clear.
 
 An address is not the whole answer: a client also verifies the certificate
 against the name it dials. **Certificate** shows what this process serves —
@@ -160,10 +163,13 @@ subject, issuer and whether it is self-signed, the names it covers, its validity
 with the days left, and the SHA-256 fingerprint. Each URL in the list is marked
 *in the certificate* or *not in the certificate*, and the names from the
 certificate are offered as candidates of their own; the page cannot resolve
-them, and says so. It warns when the certificate is inside 30 days of expiry
-and treats an expired one as an error. A renewed self-signed certificate is also
-a client-facing event: every client that pinned the old one has to trust the new
-one.
+them, and says so. A published name the certificate does not carry is the one
+mismatch it can prove, and it is an error rather than a note. It warns when the
+certificate is inside 30 days of expiry and treats an expired one as an error.
+A renewed self-signed certificate is also a client-facing event: every client
+that pinned the old one has to trust the new one. `services.neuman.tls.selfSigned`
+generates the certificate on the appliance and keeps its identity across
+restarts; it rotates only when the declared names change (D131).
 
 **This host** reads what the machine can say without a probe: each non-loopback
 interface and its link state, the IPv4 and IPv6 default routes, the resolver the
@@ -171,8 +177,10 @@ host would ask, and whether systemd-timesyncd says the clock is synchronized. A
 link that is down or a host with no default route is visible here. The page
 still cannot test that a name resolves or that the firewall passes the port —
 which is why the deployment block names the firewall line when the surface is
-not loopback: `networking.firewall.allowedTCPPorts` on NixOS, and opening the
-port in the host's own firewall for the package.
+not loopback: `services.neuman.firewall.enable` with `.allowedSources` on
+NixOS (or `allowedTCPPorts` when the source list is empty), `neuman-setup
+--allow` on the package, and opening the port in the host's own firewall for an
+install that owns neither.
 
 Web tools run on the computer that holds them, over that computer's network. The
 appliance's only outbound path is the model gateway, so a blocked `web_fetch` is
@@ -193,13 +201,27 @@ deployment and the page names it:
 
 | Installation | What to edit |
 |---|---|
-| NixOS | `services.neuman.bind`, `.port`, `.tls.certificate` and `.tls.key` |
-| Ubuntu package | `NEUMAN_BIND`, `NEUMAN_PORT`, `NEUMAN_TLS_CERT`, `NEUMAN_TLS_KEY` in `/etc/neuman/server.env` |
+| NixOS | `services.neuman.publicName`, `.bind`, `.port`, `.tls.certificate`/`.tls.key` (or `.tls.selfSigned.names`), `.firewall.allowedSources` |
+| Ubuntu package | `NEUMAN_PUBLIC_NAME`, `NEUMAN_BIND`, `NEUMAN_PORT` and `NEUMAN_TLS_CERT`/`NEUMAN_TLS_KEY` in `/etc/neuman/server.env`, or one `sudo neuman-setup` that writes them |
 
 Then `systemctl restart neuman-server`. The address, the port and TLS are what
 the restart changes; the certificate and host facts are re-read on request. The
 database holds none of it and neither does this page; `neuman-admin status`
 prints the same three facts for a script.
+
+**Set this up** turns the facts above into the deployment that produces them: a
+small form (public name, bind, port, allowed sources) and two generated blocks,
+one for `services.neuman` on NixOS and one for `sudo neuman-setup` on the
+package, each with a copy button. It writes nothing — the block is pasted into
+the deployment and the page re-reads afterwards to say whether it took. That is
+the whole of what the page can do about a restart-owned value without becoming
+a second source of truth (D129, D130, D132).
+
+**Connect a computer** carries the other half a new deployment needs: the URL a
+client should dial and the exact Home Manager block or `neuman-client login`
+command. It does not add the machine. A client exists on the appliance once it
+has signed in from that computer, so the card is a set of instructions rather
+than a form (D112).
 
 #### Machines
 

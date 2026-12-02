@@ -4217,6 +4217,101 @@ Final until explicitly reversed here, with a new entry.
   over the whole runtime document — not as one field where the module and the
   panel both claim a vote.
 
+- **D130 — The deployment declares the name clients dial, and the page ranks it
+  first.** `services.neuman.publicName` on NixOS, `NEUMAN_PUBLIC_NAME` in
+  `/etc/neuman/server.env`, read once into `Settings`. Connections recommends
+  that URL above every address it finds, marks it `preferred`, and reports an
+  error when the certificate does not carry it. The rest of the candidates stay
+  on the list, because the page still cannot resolve one.
+
+  **Why it was needed.** The certificate's names were the only place a
+  deployment expressed "this appliance is `nemo.lan`", so the page drew every
+  SAN as an equal candidate and said, honestly, that it could not resolve any
+  of them. On a host whose name has AAAA records and whose bind is `0.0.0.0`,
+  the one URL the certificate is *for* was the one that timed out for a client
+  preferring IPv6 — and nothing in the product could record that the operator
+  meant the name, not the address.
+
+  **Why not infer it.** The certificate is a set of names, not a choice among
+  them; `nemo.lan`, `nemo`, `nemo.local`, `127.0.0.1` and an address are five
+  equally valid answers, and picking the first alphabetically would be a guess
+  presented as a recommendation. **Rejected: resolving the name from the
+  appliance.** It would prove what this host's resolver says, not what the
+  client's says, and it would add a network call to a page whose value is that
+  it makes none.
+
+  **What it costs.** One more deployment field to keep in step with DNS, and a
+  value the server cannot verify: a wrong `publicName` makes the page
+  confidently wrong. The cost is bounded by keeping the other candidates — the
+  page recommends, it does not conclude — and by the coverage check, which does
+  catch the one mismatch it can prove.
+
+- **D131 — A self-signed certificate is generated on the appliance, and
+  regenerated only when its names change.** `services.neuman.tls.selfSigned.names`
+  turns on an `ExecStartPre` generator that writes `/var/lib/neuman/tls/cert.pem`
+  and `key.pem` before the server reads them: key `0600` owned by `neuman`, SANs
+  classified as `DNS:` or `IP:` from their shape, and a `names` stamp so the same
+  list keeps the same identity.
+
+  **Why on the appliance.** The module used to own only the *paths* to TLS. An
+  operator had to run `openssl` by hand, put the certificate in the tree, put
+  the key in a secret manager, and wire `security.pki` for a client on the same
+  host — four touchpoints for one idea, in a deployment whose normal case is a
+  LAN name no public CA will issue for. A private key in the Nix store would be
+  world-readable by construction, and a store path cannot be regenerated when a
+  name changes, so the generator has to run on the machine.
+
+  **Why not generate-if-missing.** A host renamed from `nemo` to `nemo.lan`
+  would keep the old SANs, and the failure would be a verification error at every
+  client that dials the new name — which reads as a TLS bug rather than a stale
+  certificate. The stamp makes the declared names the input.
+
+  **What it costs.** The key lives in the state directory, so it must be backed
+  up with it: a restore without the state directory makes every client trust
+  the appliance again (D115). Regenerating is a client-facing event by design;
+  a restart is not, which is why the stamp exists. And a certificate a proxy
+  terminates is still not this file — the page says so, and the module cannot
+  see past the proxy.
+
+  **Rejected: ACME as the only path.** A public name and an HTTP-01 challenge
+  do not exist for `nemo.lan`, and DNS-01 needs a provider the appliance has no
+  business holding credentials for. **Rejected: a certificate built in Nix.**
+  The key would enter the store, and the store is readable by every process on
+  the machine.
+
+- **D132 — Privileged setup is a command an administrator runs, not a component
+  the appliance holds.** The Ubuntu package ships `neuman-setup`: root-only,
+  `--dry-run`, idempotent, writing `/etc/neuman/server.env`, generating the
+  certificate when asked, opening the port in ufw when ufw is active, and
+  restarting the unit. The NixOS half needs none of it — the module is the
+  deployment — and its Connections page prints the block the command would
+  write.
+
+  **Why a command and not a daemon.** The server cannot apply a listen
+  change without root (D1), and a root helper would have to be argued as a new
+  trust tier: a new row in `docs/security-model.md`, an answer to which
+  accounts may re-bind the appliance, and sandboxing away from the database,
+  the weights and the devices or the VM assertions that hold those properties
+  weaken. An operator who already has sudo does not need any of that: the
+  authority is the one they already hold, and it exists only while the command
+  runs. `neuman-setup` is the shape `UPDATE_COMMAND` already chose for the
+  client — the unprivileged part names the privileged act rather than acquiring
+  the ability to perform it.
+
+  **What it costs.** A step and a shell command rather than a button; a root
+  command trusted to write only what it names; and no ability to verify DNS or
+  that ufw is the host's only firewall, so it prints what it could not check.
+  The page's **Set this up** card generates the same command from the form, so
+  the step is one copy and one paste rather than four files and an `openssl`
+  invocation.
+
+  **Rejected: a page that applies on the package too.** It is the same
+  privileged helper under a different name, with the additional problem that
+  the page is served by a client over the port it would change. **Rejected:
+  storing the values in the database.** D68 and D104 already say why: a copy
+  that stops being true after the first edit is the second source the
+  deployment configuration exists to avoid.
+
 ## Platform ground truth
 
 Facts about Linux, Postgres, Python, and Nix that the design must assume.

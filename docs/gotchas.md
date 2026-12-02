@@ -5057,3 +5057,22 @@ alternative on a machine with no third-party apt source is no browser at all.
   builds rows with `acct-…` ids and asserts the name.
 - **The cost:** one extra query per machines read; the list is small, and the
   mapping is what makes the row readable.
+
+### N205 — The module could not open the port it told the operator to open
+- **What:** `services.neuman` had no firewall option, so every deployment wrote
+  its own rules. On a host running the iptables backend, the obvious
+  `networking.firewall.extraInputRules` is accepted, evaluated and ignored — the
+  port stayed closed while the configuration looked right.
+- **Cause:** nixpkgs carries one option name per backend, and neither complains
+  when it is the wrong one: `extraInputRules` is read only by the nftables path,
+  `extraCommands` only by iptables. "It evaluated" is not "it applied".
+- **Fix:** `services.neuman.firewall.enable` and `.allowedSources` emit the
+  backend the host actually runs, classifying each source as IPv4 or IPv6, and
+  the option's description names the trap. `checks.vm-tls` asserts the iptables
+  rules on a booted host with the backend set explicitly.
+- **The lesson:** a NixOS option can be inert on a backend, and the failure is
+  silent in the direction that matters — closed, not open. Anything the module
+  claims to have opened needs a booted-machine assertion, not an evaluation.
+- **The cost:** the module now has an opinion about the host's firewall, which
+  the appliance does not otherwise own. It is opt-in, a source list rather than
+  a bare port, and an empty list opens the port to everyone and says so.

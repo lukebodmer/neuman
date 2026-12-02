@@ -60,8 +60,27 @@ if [ -d /run/systemd/system ]; then
 fi
 
 cat <<'NOTE'
-Neuman is installed, and its administration page is served by a client, not by
-this server. Until a client connects, administer it over the socket:
+Neuman is installed. The server listens on 127.0.0.1:8443 until you tell it
+otherwise, and a client on another machine cannot reach that. To put it on
+your network with a certificate clients can verify:
+
+  sudo neuman-setup --public-name this-host.example --bind :: \
+      --self-signed --allow 192.168.1.0/24
+
+That writes /etc/neuman/server.env, generates the certificate in
+/etc/neuman/tls, opens the port in ufw when ufw is active, and restarts the
+unit. `sudo neuman-setup --dry-run ...` prints the same without changing it;
+`sudo neuman-setup --help` lists the rest.
+
+A client connects from the machine the person uses, as that person:
+
+  neuman-client login --server https://this-host.example:8443 --user <account>
+
+It appears under Machines in the administration page the first time it signs
+in. A self-signed certificate is shown in the login card for the person to
+compare and trust.
+
+Until a client connects, administer the appliance over the socket:
 
   sudo usermod -aG neuman "$USER"     # then log out and back in
   neuman-admin bootstrap --name you

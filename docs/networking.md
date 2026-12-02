@@ -70,13 +70,23 @@ the module makes for them.
 
 - **TLS** is set with `services.neuman.tls.certificate`/`key`. Without it the
   server still starts and warns. A reverse proxy may terminate TLS instead.
+  `services.neuman.tls.selfSigned.names` generates a certificate on the
+  appliance instead of naming one: an `ExecStartPre` writes it into
+  `/var/lib/neuman/tls` (key `0600`, owned by `neuman`) and regenerates it only
+  when the declared names change (D131). Clients trust it from the login card
+  or a pre-seeded bundle (D115).
+- **The name clients dial** is `services.neuman.publicName` /
+  `NEUMAN_PUBLIC_NAME`. It is not a listener setting: it lets the page
+  recommend one URL and check the certificate against it, while the socket
+  keeps binding `bind:port` (D130).
 - **What is in force is readable, and only readable.** The administration page's
   **Network → Connections** page reports the bind and its family, the port,
-  whether TLS is on, this host's interfaces and their link state, the default
-  routes, the resolver, and the certificate the process loaded — read from
-  `Settings` and the host at request time, nothing stored. **Machines** lists
-  the computers connected. Neither writes any of it: a listen address is a
-  thing a restart changes, so it stays in the deployment (D129), and a page that
+  whether TLS is on, the name the deployment publishes and whether the
+  certificate carries it, this host's interfaces and their link state, the
+  default routes, the resolver, and the certificate the process loaded — read
+  from `Settings` and the host at request time, nothing stored. **Machines**
+  lists the computers connected. Neither writes any of it: a listen address is
+  a thing a restart changes, so it stays in the deployment (D129), and a page that
   could change it would be a third home for a value that already has two.
   `GET /admin/network` rides both admin transports like every other `/admin`
   route — the socket, and `/api/admin/network` for the panel — so there is no

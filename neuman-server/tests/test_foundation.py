@@ -54,6 +54,27 @@ def test_pool_bounds_are_checked():
         Settings.from_env({"NEUMAN_POOL_MIN": "10", "NEUMAN_POOL_MAX": "2"})
 
 
+def test_a_public_name_is_a_host_name_not_a_url():
+    assert Settings.from_env({}).public_name == ""
+    assert Settings.from_env({"NEUMAN_PUBLIC_NAME": "nemo.lan"}).public_name == "nemo.lan"
+    assert Settings.from_env({"NEUMAN_PUBLIC_NAME": "Nemo.LAN."}).public_name == "nemo.lan"
+    assert Settings.from_env({"NEUMAN_PUBLIC_NAME": "[fd00::5]"}).public_name == "fd00::5"
+    # The scheme, the port and the path have their own settings. Accepting a URL
+    # here makes a value that looks right in a config and becomes
+    # `https://https://nemo.lan` in the page.
+    for bad in (
+        "https://nemo.lan",
+        "nemo.lan:8443",
+        "nemo.lan/tls",
+        "nemo lan",
+        "-nemo.lan",
+        "nemo..lan",
+        "[nemo.lan]",
+    ):
+        with pytest.raises(ConfigError, match="NEUMAN_PUBLIC_NAME"):
+            Settings.from_env({"NEUMAN_PUBLIC_NAME": bad})
+
+
 # -- logging ----------------------------------------------------------------
 
 

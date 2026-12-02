@@ -75,7 +75,8 @@ install -d "$STAGE/usr/bin" "$STAGE/usr/lib/systemd/system" "$STAGE/usr/lib/tmpf
 install -d "$STAGE/usr/share/neuman" "$STAGE/usr/lib/neuman" "$STAGE/etc/neuman" \
     "$STAGE/etc/apt/apt.conf.d"
 install -m 0755 "$HERE"/bin/neuman-server "$HERE"/bin/neuman-admin \
-    "$HERE"/bin/neuman-runtime "$HERE"/bin/neuman-fetch "$STAGE/usr/bin/"
+    "$HERE"/bin/neuman-runtime "$HERE"/bin/neuman-fetch \
+    "$HERE"/bin/neuman-setup "$STAGE/usr/bin/"
 install -m 0644 "$HERE/neuman-server.service" "$HERE/neuman-fetch.service" \
     "$HERE/neuman-runtime.service" "$HERE/neuman-gpu-sample.service" \
     "$HERE/neuman-gpu-sample.timer" "$STAGE/usr/lib/systemd/system/"

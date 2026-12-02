@@ -64,6 +64,27 @@ in
       '';
     };
 
+    caCertificate = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      example = "/etc/neuman/ca.pem";
+      description = ''
+        A CA certificate — or a self-signed appliance certificate — to trust
+        before the first login.
+
+        The login card can add the appliance's certificate itself, by showing
+        its fingerprint for a person to compare (D115). This option is for the
+        deployment that would rather the trust exist first: a private CA, or an
+        MDM-style install where nobody is at the machine to press **Trust**.
+
+        The bundle is the public roots plus this certificate, because
+        `SSL_CERT_FILE` replaces them rather than adding to them: a bundle with
+        only the appliance in it would break every tool process that inherited
+        it. The cost of pre-seeding is that trust no longer involves a person
+        checking a fingerprint; the deployment's author is asserting it.
+      '';
+    };
+
     uiPort = lib.mkOption {
       type = lib.types.port;
       default = 8642;
@@ -178,6 +199,19 @@ in
         # Exit 2 is `login` not having run yet, which retrying cannot fix; the
         # package's unit says the same thing at greater length (N184).
         RestartPreventExitStatus = 2;
+      }
+      // lib.optionalAttrs (cfg.caCertificate != null) {
+        # One bundle, built once, for the client and every tool it spawns: the
+        # tools inherit the environment, and a tool that fetched a URL would
+        # otherwise fail verification against a file that replaced the roots
+        # instead of extending them.
+        Environment = [
+          "SSL_CERT_FILE=${
+            pkgs.runCommand "neuman-ca-bundle.pem" { } ''
+              cat ${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt ${cfg.caCertificate} > $out
+            ''
+          }"
+        ];
       };
       Install.WantedBy = [ "default.target" ];
     };

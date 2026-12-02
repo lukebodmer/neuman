@@ -143,6 +143,10 @@ compromise of one yields the next tier's refusal rather than its authority.
 
 There is no root tier. Every Neuman unit runs as `neuman`, and Neuman has no
 privileged helper; systemd is the only thing that starts them as root.
+`neuman-setup` on the Ubuntu package is a command an administrator runs with
+`sudo`, not a component: it exists for the length of the invocation, writes
+`/etc/neuman` and the host firewall, and the running appliance cannot call it
+(D132). No root process is left behind for the server to reach.
 
 ### Unprivileged: the decision core
 
@@ -212,7 +216,9 @@ confined by Neuman at all and is not meant to be: it *is* the human.
   gives it their Neuman password. The certificate display is the only
   unverified connection; the login that carries the password is still verified
   against the bundle, and the client never disables verification to make the
-  prompt go away.
+  prompt go away. Where the appliance generates its own certificate (D131), the
+  key is `0600` in the server's state directory and a backup carries it — it is
+  the appliance's identity, and losing it means every client trusts it again.
 - **If it fell:** that human's own reach. A compromised client can lie about what
   it did; the record says so, and says it is a claim [^reported].
 

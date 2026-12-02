@@ -223,6 +223,14 @@
             inherit self pkgs;
           };
 
+          # A self-signed session surface, generated on the appliance: the key
+          # stays out of the store, the declared name is the one the page
+          # recommends, and a restart does not rotate an identity clients
+          # pinned (D130, D131).
+          vm-tls = import ./nix/tests/tls.nix {
+            inherit self pkgs;
+          };
+
           # A model on this machine, end to end: fetched from a mirror of the
           # Hub, verified, added from the admin surface, and served by the real
           # router on the CPU through the server's own resolver. Also what only

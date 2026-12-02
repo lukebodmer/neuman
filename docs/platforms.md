@@ -67,9 +67,12 @@ file to find.
 - **The administration page is the client's.** A server with no client
   connected is administered with `neuman-admin` over the socket; the page
   appears when a client connects.
-- Deployment settings — bind, port, TLS, paths — are in
-  `/etc/neuman/server.env`, a conffile. Accounts, roles, providers, models and
-  the prompt are settings of the appliance, made in the administration page.
+- Deployment settings — bind, port, TLS, the published name, paths — are in
+  `/etc/neuman/server.env`, a conffile. `sudo neuman-setup` writes them from
+  flags (`--public-name`, `--bind`, `--port`, `--allow`, `--self-signed`), or
+  an operator edits the file; the administration page's **Set this up** card
+  generates the command from a form. Accounts, roles, providers, models and the
+  prompt are settings of the appliance, made in the administration page.
 - The weights fetcher is in the package and runs as its own unit
   (`neuman-fetch.service`), because the administration page downloads model
   files through it. The local-model host (`neuman-runtime.service`) is also in

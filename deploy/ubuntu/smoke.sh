@@ -73,6 +73,12 @@ else
     printf 'info neuman-runtime not enabled; local models are not configured\n'
 fi
 
+if command -v neuman-setup >/dev/null 2>&1; then
+    pass "neuman-setup present"
+else
+    bad "neuman-setup is not on PATH"
+fi
+
 if command -v neuman-admin >/dev/null 2>&1; then
     if output=$(neuman-admin status 2>&1); then
         pass "neuman-admin status"

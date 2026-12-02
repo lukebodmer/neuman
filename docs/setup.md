@@ -55,23 +55,65 @@ machine. The module's packages default to the flake's own; it creates the
 
 ```nix
 services.neuman = {
-  bind = "0.0.0.0";
+  publicName = "neuman.example.com";   # what clients dial; the page checks the cert
+  bind = "0.0.0.0";                    # or "::" when that name has AAAA records
   tls.certificate = "/var/lib/acme/neuman.example.com/cert.pem";
   tls.key = "/var/lib/acme/neuman.example.com/key.pem";
+  firewall.enable = true;
+  firewall.allowedSources = [ "192.168.1.0/24" ];
 };
-networking.firewall.allowedTCPPorts = [ 8443 ];
 ```
+
+That is the shape when a CA already issues the certificate — `security.acme`, a
+private CA, or a certificate a proxy terminates. **With no public DNS name**,
+the appliance can generate one instead, and nothing else changes:
+
+```nix
+services.neuman = {
+  publicName = "nemo.lan";
+  bind = "::";
+  tls.selfSigned.names = [ "nemo.lan" "nemo" "127.0.0.1" "192.168.1.244" ];
+  firewall.enable = true;
+  firewall.allowedSources = [ "192.168.1.0/24" "fd00::/8" ];
+};
+```
+
+The key is generated into `/var/lib/neuman/tls` (`0600`, owned by `neuman`) and
+regenerated only when `names` changes — a restart keeps the identity clients
+pinned. `bind = "::"` is the right default for a name with AAAA records: a
+client preferring IPv6 reaches the ULA and does not have to fall back, which an
+IPv4-only bind makes it wait for. `firewall.allowedSources` is how the port is
+opened; leaving it empty opens it to every source.
 
 Or keep the default loopback bind and put a reverse proxy in front. The default
 is loopback because exposing the session surface is a decision, not something to
 inherit (D1); the client refuses `http://` to anything but loopback (below).
 
+### The Ubuntu package
+
+The same deployment is one command, because the package has no module to be the
+deployment:
+
+```bash
+sudo neuman-setup --public-name nemo.lan --bind :: \
+    --self-signed --allow 192.168.1.0/24 --allow fd00::/8
+```
+
+It writes `/etc/neuman/server.env`, generates `/etc/neuman/tls/{cert,key}.pem`,
+opens the port in ufw when ufw is active, and restarts `neuman-server`. Run it
+again with different values to change them; `--dry-run` prints the same and
+changes nothing. `--tls-cert`/`--tls-key` use a certificate you manage instead
+of generating one. It is a root command an administrator invokes, not a daemon
+on the appliance (D132), and it never touches the database or the state
+directory.
+
 Whichever you chose, the administration page's **Network → Connections** page
 reports what is actually in force — loopback or network, the port, whether TLS
-is on, and the addresses a client could use — once you have a client to open it
-with; **Machines** lists the computers that have connected. Both are read-only
-on purpose: these are the settings a restart changes, so the page names the
-block above rather than editing it (D129,
+is on, the name the deployment publishes and whether the certificate carries
+it, and the addresses a client could use — once you have a client to open it
+with; **Machines** lists the computers that have connected. The page is
+read-only on purpose: these are the settings a restart changes, so it names the
+block above and generates it from a form rather than editing it (D129, D130,
 [administration](administration.md#network)).
 
 ### The client, on the machine the human uses
@@ -86,6 +128,10 @@ imports = [ inputs.neuman.homeModules.neuman-client ];
 programs.neuman-client = {
   enable = true;
   server = "https://neuman.example.com";
+  # Optional: trust the appliance's CA (or its self-signed certificate) before
+  # the first login. Without it the login card shows the fingerprint and asks
+  # the person to press Trust once (D115).
+  # caCertificate = ./appliance-ca.pem;
 };
 ```
 

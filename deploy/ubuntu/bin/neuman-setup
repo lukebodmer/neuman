@@ -1,0 +1,297 @@
+#!/usr/bin/env bash
+# Set up a Neuman appliance on this host, once and again.
+#
+# This is a privileged *command*, not a privileged *service* (D132). The server
+# runs as `neuman` and must never be able to change the address it listens on;
+# an operator who already has sudo does not need a daemon to do it for them.
+# It writes /etc/neuman/server.env, generates a self-signed certificate when
+# asked, opens the port in ufw when ufw is active, and restarts the unit.
+#
+# It is deliberately idempotent: run it again with different values to change
+# them. It never touches the database, the state directory or the audit log.
+set -euo pipefail
+
+ENV_FILE=${NEUMAN_ENV_FILE:-/etc/neuman/server.env}
+TLS_DIR=${NEUMAN_TLS_DIR:-/etc/neuman/tls}
+CERT=$TLS_DIR/cert.pem
+KEY=$TLS_DIR/key.pem
+
+PUBLIC_NAME=""
+BIND=""
+PORT=""
+SELF_SIGNED=0
+TLS_CERT=""
+TLS_KEY=""
+NO_TLS=0
+DRY_RUN=0
+RESTART=1
+ALLOW=()
+
+say() { printf '%s\n' "$*"; }
+warn() { printf 'neuman-setup: %s\n' "$*" >&2; }
+die() {
+    printf 'neuman-setup: %s\n' "$*" >&2
+    exit 1
+}
+
+usage() {
+    cat <<'USAGE'
+Usage: sudo neuman-setup [options]
+
+  --public-name NAME   the host name clients dial (e.g. nemo.lan)
+  --bind ADDRESS       listen address: 127.0.0.1 (default), 0.0.0.0 or ::
+  --port PORT          session port (default 8443)
+  --allow CIDR         let this source reach the port; repeatable.
+                       Opens the port in ufw when ufw is active, and prints
+                       the rule to add otherwise.
+  --self-signed        generate a certificate for --public-name in
+                       /etc/neuman/tls and use it. Requires --public-name.
+  --tls-cert PATH      use an existing certificate (with --tls-key)
+  --tls-key PATH       use an existing private key (with --tls-cert)
+  --no-tls             serve plain HTTP; clients off this machine refuse it
+  --dry-run            print what would change and change nothing
+  --no-restart         write the files and leave the unit alone
+  -h, --help           this text
+
+With none of --self-signed/--tls-cert/--no-tls, TLS is left as the file has it.
+USAGE
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --public-name) PUBLIC_NAME=${2:?--public-name needs a value}; shift 2 ;;
+        --bind) BIND=${2:?--bind needs a value}; shift 2 ;;
+        --port) PORT=${2:?--port needs a value}; shift 2 ;;
+        --allow) ALLOW+=("${2:?--allow needs a value}"); shift 2 ;;
+        --self-signed) SELF_SIGNED=1; shift ;;
+        --tls-cert) TLS_CERT=${2:?--tls-cert needs a value}; shift 2 ;;
+        --tls-key) TLS_KEY=${2:?--tls-key needs a value}; shift 2 ;;
+        --no-tls) NO_TLS=1; shift ;;
+        --dry-run) DRY_RUN=1; shift ;;
+        --no-restart) RESTART=0; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *) die "unknown option: $1 (try --help)" ;;
+    esac
+done
+
+[ "$(id -u)" -eq 0 ] || [ "$DRY_RUN" -eq 1 ] || die "run this with sudo; it writes /etc/neuman and the host firewall"
+
+if [ "$SELF_SIGNED" -eq 1 ] && [ -z "$PUBLIC_NAME" ]; then
+    die "--self-signed needs --public-name: a certificate with no name is trusted by nobody"
+fi
+if [ "$SELF_SIGNED" -eq 1 ] && { [ -n "$TLS_CERT" ] || [ -n "$TLS_KEY" ]; }; then
+    die "--self-signed and --tls-cert/--tls-key are alternatives"
+fi
+if { [ -n "$TLS_CERT" ] && [ -z "$TLS_KEY" ]; } || { [ -z "$TLS_CERT" ] && [ -n "$TLS_KEY" ]; }; then
+    die "--tls-cert and --tls-key go together"
+fi
+if [ "$NO_TLS" -eq 1 ] && { [ "$SELF_SIGNED" -eq 1 ] || [ -n "$TLS_CERT" ]; }; then
+    die "--no-tls contradicts --self-signed/--tls-cert"
+fi
+if [ -n "$PORT" ] && ! [[ "$PORT" =~ ^[0-9]+$ ]]; then
+    die "--port is not a number: $PORT"
+fi
+[ -r "$ENV_FILE" ] || die "$ENV_FILE is missing; is the neuman package installed?"
+
+# Values reach a systemd EnvironmentFile by way of sed, and reach a certificate
+# subject as one line. A newline any of these could add a second setting, so
+# refuse the shapes rather than quote a quoted thing.
+check_value() {
+    local name=$1 value=$2
+    case "$value" in
+        ""|*[[:space:]]*) die "$name has whitespace or is empty: '$value'" ;;
+        *"'"*|*'"'*|*'#'*) die "$name has a character an EnvironmentFile cannot carry: '$value'" ;;
+    esac
+}
+
+[ -n "$PUBLIC_NAME" ] && check_value "--public-name" "$PUBLIC_NAME"
+[ -n "$BIND" ] && check_value "--bind" "$BIND"
+[ -n "$TLS_CERT" ] && check_value "--tls-cert" "$TLS_CERT"
+[ -n "$TLS_KEY" ] && check_value "--tls-key" "$TLS_KEY"
+for source in ${ALLOW[@]+"${ALLOW[@]}"}; do check_value "--allow" "$source"; done
+
+# Read the values already in force, so a re-run that names one field keeps the
+# rest. The file is the deployment's, not this command's (D68, D104).
+current() {
+    sed -n -E "s|^[[:space:]]*$1=(.*)$|\1|p" "$ENV_FILE" | tail -1
+}
+
+[ -n "$BIND" ] || BIND=$(current NEUMAN_BIND)
+[ -n "$BIND" ] || BIND=127.0.0.1
+[ -n "$PORT" ] || PORT=$(current NEUMAN_PORT)
+[ -n "$PORT" ] || PORT=8443
+
+cert_in_env=$(current NEUMAN_TLS_CERT)
+if [ "$SELF_SIGNED" -eq 1 ]; then
+    cert_path=$CERT
+elif [ -n "$TLS_CERT" ]; then
+    cert_path=$TLS_CERT
+elif [ "$NO_TLS" -eq 1 ]; then
+    cert_path=""
+else
+    cert_path=$cert_in_env
+fi
+tls_on=0
+[ -n "$cert_path" ] && tls_on=1
+scheme=http
+[ "$tls_on" -eq 1 ] && scheme=https
+
+host_for_url=$PUBLIC_NAME
+[ -n "$host_for_url" ] || host_for_url=$BIND
+url=""
+if [ -n "$host_for_url" ]; then
+    case "$host_for_url" in
+        *:*) url="$scheme://[$host_for_url]:$PORT" ;;
+        *) url="$scheme://$host_for_url:$PORT" ;;
+    esac
+fi
+# `0.0.0.0` and `::` are not addresses a client can dial, so a URL built from
+# one would be a lie the operator copies. Say what is missing instead.
+case "$BIND" in
+    0.0.0.0|"::") [ -n "$PUBLIC_NAME" ] || url="" ;;
+esac
+
+# -- certificate -----------------------------------------------------------------
+
+# A SAN has to say whether it is a name or an address. `DNS:192.168.1.244` is
+# accepted by openssl and refused by every client that dials the address.
+san_for() {
+    local name=$1
+    case "$name" in
+        *:*) printf 'IP:%s' "$name" ;;
+        [0-9]*.[0-9]*.[0-9]*.[0-9]*) printf 'IP:%s' "$name" ;;
+        *) printf 'DNS:%s' "$name" ;;
+    esac
+}
+
+generate_certificate() {
+    local sans=$1
+    install -d -m 0750 -o neuman -g neuman "$TLS_DIR"
+    local tmp_cert tmp_key
+    tmp_cert=$(mktemp "$TLS_DIR/.cert.XXXXXX")
+    tmp_key=$(mktemp "$TLS_DIR/.key.XXXXXX")
+    trap 'rm -f "$tmp_cert" "$tmp_key"' RETURN
+    openssl req -x509 -newkey rsa:3072 -nodes -days 825 \
+        -keyout "$tmp_key" -out "$tmp_cert" \
+        -subj "/CN=$PUBLIC_NAME" \
+        -addext "subjectAltName=$sans" >/dev/null 2>&1
+    chmod 0600 "$tmp_key"
+    chmod 0644 "$tmp_cert"
+    mv "$tmp_key" "$KEY"
+    mv "$tmp_cert" "$CERT"
+    chown neuman:neuman "$CERT" "$KEY"
+    printf '%s' "$sans" >"$TLS_DIR/names"
+    chmod 0644 "$TLS_DIR/names"
+    trap - RETURN
+}
+
+if [ "$SELF_SIGNED" -eq 1 ]; then
+    sans=$(san_for "$PUBLIC_NAME")
+    # A client on this same host dials loopback, and one that does not leave
+    # the machine still verifies the name it typed.
+    sans="$sans,IP:127.0.0.1,IP:0:0:0:0:0:0:0:1,DNS:localhost"
+    stamp="$TLS_DIR/names"
+    if [ "$DRY_RUN" -eq 1 ]; then
+        say "would generate $CERT for $sans (825 days, key 0600)"
+    elif [ -s "$CERT" ] && [ -s "$KEY" ] && [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$sans" ]; then
+        # Not a fingerprint check: the declared names are the input, so a run
+        # with the same names keeps the certificate every client already
+        # trusts. Change the names and it rotates, which is a client-facing
+        # event the page and D115 both say to expect.
+        say "keeping $CERT: it already names $sans"
+    else
+        say "generating $CERT for $sans"
+        generate_certificate "$sans"
+    fi
+fi
+
+# -- the environment file --------------------------------------------------------
+
+# sed sees these values; escape what its replacement language would read.
+sed_escape() {
+    printf '%s' "$1" | sed -e 's/[\\&|]/\\&/g'
+}
+
+set_env() {
+    local key=$1 value=$2 escaped
+    escaped=$(sed_escape "$value")
+    if grep -qE "^[[:space:]]*#?[[:space:]]*$key=" "$ENV_FILE"; then
+        sed -i -E "s|^[[:space:]]*#?[[:space:]]*$key=.*|$key=$escaped|" "$ENV_FILE"
+    else
+        printf '%s=%s\n' "$key" "$value" >>"$ENV_FILE"
+    fi
+}
+
+if [ "$DRY_RUN" -eq 1 ]; then
+    say "would write to $ENV_FILE:"
+    say "  NEUMAN_PUBLIC_NAME=$PUBLIC_NAME"
+    say "  NEUMAN_BIND=$BIND"
+    say "  NEUMAN_PORT=$PORT"
+    if [ "$SELF_SIGNED" -eq 1 ]; then
+        say "  NEUMAN_TLS_CERT=$CERT"
+        say "  NEUMAN_TLS_KEY=$KEY"
+    elif [ -n "$TLS_CERT" ]; then
+        say "  NEUMAN_TLS_CERT=$TLS_CERT"
+        say "  NEUMAN_TLS_KEY=$TLS_KEY"
+    elif [ "$NO_TLS" -eq 1 ]; then
+        say "  NEUMAN_TLS_CERT="
+        say "  NEUMAN_TLS_KEY="
+    fi
+else
+    backup="$ENV_FILE.bak"
+    cp -a "$ENV_FILE" "$backup"
+    [ -n "$PUBLIC_NAME" ] && set_env NEUMAN_PUBLIC_NAME "$PUBLIC_NAME"
+    if [ "$SELF_SIGNED" -eq 1 ]; then
+        set_env NEUMAN_TLS_CERT "$CERT"
+        set_env NEUMAN_TLS_KEY "$KEY"
+    elif [ -n "$TLS_CERT" ]; then
+        set_env NEUMAN_TLS_CERT "$TLS_CERT"
+        set_env NEUMAN_TLS_KEY "$TLS_KEY"
+    elif [ "$NO_TLS" -eq 1 ]; then
+        set_env NEUMAN_TLS_CERT ""
+        set_env NEUMAN_TLS_KEY ""
+    fi
+    set_env NEUMAN_BIND "$BIND"
+    set_env NEUMAN_PORT "$PORT"
+    say "wrote $ENV_FILE (previous copy at $backup)"
+fi
+
+# -- the firewall ----------------------------------------------------------------
+
+if [ "${#ALLOW[@]}" -gt 0 ]; then
+    if [ "$DRY_RUN" -eq 1 ]; then
+        for source in "${ALLOW[@]}"; do
+            say "would allow $source to tcp/$PORT"
+        done
+    elif command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
+        for source in "${ALLOW[@]}"; do
+            ufw allow from "$source" to any port "$PORT" proto tcp >/dev/null
+            say "allowed $source to tcp/$PORT in ufw"
+        done
+    else
+        warn "ufw is not active, so nothing was opened here. If this host runs"
+        warn "another firewall, allow it yourself:"
+        for source in "${ALLOW[@]}"; do
+            warn "  iptables -A INPUT -p tcp --dport $PORT -s $source -j ACCEPT"
+        done
+    fi
+fi
+
+# -- restart ---------------------------------------------------------------------
+
+if [ "$DRY_RUN" -eq 0 ] && [ "$RESTART" -eq 1 ] && [ -d /run/systemd/system ]; then
+    if ! systemctl restart neuman-server; then
+        warn "neuman-server did not start. The environment is written; the likely"
+        warn "cause is Postgres, which postinst provisions best-effort:"
+        warn "  systemctl status neuman-server; journalctl -u neuman-server -n 50"
+        exit 1
+    fi
+    say "restarted neuman-server"
+elif [ "$RESTART" -eq 0 ]; then
+    say "left neuman-server running; the new settings apply on the next restart"
+fi
+
+if [ "$DRY_RUN" -eq 0 ]; then
+    [ -n "$url" ] && say "clients should use: $url"
+    say "first administrator: neuman-admin bootstrap --name <account> (as a member of group neuman)"
+fi

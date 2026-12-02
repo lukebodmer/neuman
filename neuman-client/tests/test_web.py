@@ -7238,6 +7238,38 @@ def test_the_connections_page_draws_the_certificate_and_the_host():
     assert "certificate name" in script
 
 
+def test_the_connections_page_generates_the_deployment_it_reports():
+    """A form that produces the block, not one that applies it (D129, D130, D132).
+
+    The page cannot write a restart-owned value, and on NixOS the next
+    activation would override it. What it can do is turn the facts it reports
+    into the block and the command a new operator actually lacks — with the
+    declared name first, because that was the missing fact.
+    """
+
+    page = (WEB / "admin.html").read_text()
+    script = (WEB / "admin.js").read_text()
+
+    assert 'id="connections-setup"' in page
+    assert 'id="connections-connect"' in page
+    for part in (
+        "paintSetup",
+        "paintConnect",
+        "setupNix",
+        "setupUbuntu",
+        "publicName",
+        "tls.selfSigned.names",
+        "firewall.allowedSources",
+        "sudo neuman-setup",
+        "neuman-client login --server",
+        "what clients should use",
+    ):
+        assert part in script, part
+    # The copy button says where the block goes; the page is a builder, not a
+    # writer, and a copied value that nothing reads would be the old problem.
+    assert "Paste it into the deployment" in script
+
+
 def test_the_client_card_shows_the_links_own_state_and_versions():
     """The client stays up when the core is away, so its link is the source.
 

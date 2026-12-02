@@ -25,6 +25,69 @@
 
 let
   cfg = config.services.neuman;
+
+  # The generated certificate lives in the server's state directory, not the
+  # Nix store: a private key in the store is world-readable by construction, and
+  # a path in the store cannot be regenerated when a name changes. The unit's
+  # `StateDirectory` already owns the parent, so the generator writes as
+  # `neuman` and the key never leaves 0600 (D131).
+  tlsDir = "/var/lib/neuman/tls";
+  tlsCertPath = "${tlsDir}/cert.pem";
+  tlsKeyPath = "${tlsDir}/key.pem";
+
+  # `openssl` refuses `DNS:192.168.1.244` for a client that dials the address,
+  # and the certificate is checked against the name the client used. A SAN has
+  # to say which kind it is, and this is the only place that knows.
+  sanKind =
+    name:
+    if builtins.match "[0-9]+(\\.[0-9]+){3}" name != null then
+      "IP"
+    else if lib.hasInfix ":" name then
+      "IP"
+    else
+      "DNS";
+  sanEntries = map (name: "${sanKind name}:${name}") (cfg.tls.selfSigned.names or [ ]);
+
+  # Regenerate when the declared names differ, not only when the files are
+  # missing: a host renamed from `nemo` to `nemo.lan` that kept its old SANs
+  # would fail verification at every client that dials the new name, and the
+  # failure would look like a TLS bug rather than a stale certificate.
+  selfSignedScript = pkgs.writeShellApplication {
+    name = "neuman-self-signed";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.openssl
+    ];
+    text = ''
+      set -eu
+      cert=${lib.escapeShellArg tlsCertPath}
+      key=${lib.escapeShellArg tlsKeyPath}
+      names=${lib.escapeShellArg (lib.concatStringsSep "," sanEntries)}
+      stamp="$(dirname "$cert")/names"
+
+      if [ -s "$cert" ] && [ -s "$key" ] && [ -f "$stamp" ] \
+          && [ "$(cat "$stamp")" = "$names" ]; then
+        exit 0
+      fi
+
+      install -d -m 0750 "$(dirname "$cert")"
+      umask 077
+      new_key="$key.new"
+      new_cert="$cert.new"
+      trap 'rm -f "$new_key" "$new_cert"' EXIT
+      openssl req -x509 -newkey rsa:3072 -nodes -days 825 \
+        -keyout "$new_key" -out "$new_cert" \
+        -subj ${lib.escapeShellArg "/CN=${builtins.head cfg.tls.selfSigned.names}"} \
+        -addext "subjectAltName=$names"
+      chmod 0600 "$new_key"
+      chmod 0644 "$new_cert"
+      mv "$new_key" "$key"
+      mv "$new_cert" "$cert"
+      trap - EXIT
+      printf '%s' "$names" > "$stamp"
+      chmod 0644 "$stamp"
+    '';
+  };
 in
 {
   # The model runtimes and the weights fetcher, kept in their own file: they
@@ -123,6 +186,28 @@ in
         The listen address. Defaults to loopback: the session surface is the
         untrusted network surface (D1), and exposing it should be a decision
         an operator makes rather than a default they inherit.
+
+        `0.0.0.0` serves every IPv4 address and `::` every IPv6 one; on a host
+        with a dual-stack kernel `::` also answers IPv4. A name with both A and
+        AAAA records needs the family the client will try, which is why `::` is
+        the honest default for a LAN appliance whose name has AAAA.
+      '';
+    };
+
+    publicName = lib.mkOption {
+      type = lib.types.str;
+      default = "";
+      example = "nemo.lan";
+      description = ''
+        The host name clients dial, or empty when the deployment has not
+        decided. It is a host name, not a URL: the scheme comes from TLS and
+        the port is `services.neuman.port`.
+
+        The administration page recommends this URL above the addresses it
+        finds, and reports an error when the certificate does not carry it —
+        the one reachability fact the page can prove (D130). Setting it does
+        not change the listener: the name has to resolve to one of this
+        machine's addresses and the firewall has to pass the port.
       '';
     };
 
@@ -141,6 +226,71 @@ in
         type = lib.types.nullOr lib.types.path;
         default = null;
         description = "TLS private key. Must be set with the certificate.";
+      };
+      selfSigned = lib.mkOption {
+        type = lib.types.nullOr (
+          lib.types.submodule {
+            options.names = lib.mkOption {
+              type = lib.types.listOf lib.types.str;
+              example = [
+                "nemo.lan"
+                "nemo"
+                "127.0.0.1"
+                "192.168.1.244"
+              ];
+              description = ''
+                Every name and address a client may dial, as certificate
+                subject alternative names. The generator decides `DNS:` or
+                `IP:` from the shape, so an address is not sent as a name.
+
+                Include `127.0.0.1` when a client runs on this same host; a
+                certificate that omits it fails verification for a login that
+                never leaves the machine.
+              '';
+            };
+          }
+        );
+        default = null;
+        description = ''
+          Generate a self-signed certificate on the appliance, in
+          `/var/lib/neuman/tls`, and regenerate it when this list changes.
+
+          This is for an appliance with no public DNS name and no private CA —
+          the common LAN deployment. Clients trust it from the login card, by
+          comparing the fingerprint the administrator publishes (D115), or an
+          administrator pre-seeds the client's bundle. It is not a substitute
+          for a real certificate on a host reachable from the internet: it
+          authenticates nothing to anyone who has not been told the
+          fingerprint.
+
+          Excludes `certificate` and `key`: set those instead when a CA or
+          `security.acme` already issues one. The key is generated on the
+          machine and never enters the Nix store (D131).
+        '';
+      };
+    };
+
+    firewall = {
+      enable = lib.mkEnableOption "opening the session surface in this host's firewall";
+      allowedSources = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+        example = [
+          "192.168.1.0/24"
+          "fd00::/8"
+        ];
+        description = ''
+          Source addresses or networks allowed to reach the session port. Empty
+          means every source (`allowedTCPPorts`), which is the right answer only
+          for an appliance that is meant to be reachable from anywhere.
+
+          IPv4 and IPv6 sources are classified by shape, so one list covers
+          both. This module emits the backend the host runs — `extraInputRules`
+          for nftables, `extraCommands` for iptables — because an
+          `extraInputRules` on an iptables host is silently ignored and closes
+          the port (N203's neighbour). The cost: the module now has an opinion
+          about the host's firewall, which is why it is opt-in and source-first.
+        '';
       };
     };
 
@@ -167,6 +317,36 @@ in
       {
         assertion = (cfg.tls.certificate == null) == (cfg.tls.key == null);
         message = "services.neuman.tls: set certificate and key together, or neither.";
+      }
+      {
+        assertion = cfg.tls.selfSigned == null || (cfg.tls.certificate == null && cfg.tls.key == null);
+        message =
+          "services.neuman.tls: selfSigned generates the certificate, so it cannot be "
+          + "combined with certificate/key. Set one or the other.";
+      }
+      {
+        assertion = cfg.tls.selfSigned == null || (cfg.tls.selfSigned.names or [ ]) != [ ];
+        message = "services.neuman.tls.selfSigned.names: name at least one host or address.";
+      }
+      {
+        # The list reaches an openssl `-addext` and a `-subj`; a comma, a slash
+        # or a space there is a second SAN or a broken subject, not a name.
+        assertion =
+          cfg.tls.selfSigned == null
+          || lib.all (name: builtins.match "[A-Za-z0-9._:-]+" name != null) (cfg.tls.selfSigned.names or [ ]);
+        message =
+          "services.neuman.tls.selfSigned.names: each entry is a host name or an IP "
+          + "address (letters, digits, '.', '_', '-' and ':' only).";
+      }
+      {
+        assertion =
+          !(lib.hasInfix "://" cfg.publicName)
+          && !(lib.hasInfix "/" cfg.publicName)
+          && !(lib.hasInfix " " cfg.publicName)
+          && !(lib.hasInfix "#" cfg.publicName);
+        message =
+          "services.neuman.publicName is a host name, not a URL: the scheme comes from "
+          + "TLS and the port is services.neuman.port.";
       }
     ];
 
@@ -252,6 +432,7 @@ in
         NEUMAN_MODELS_DIR = cfg.modelsDir;
         NEUMAN_BIND = cfg.bind;
         NEUMAN_PORT = toString cfg.port;
+        NEUMAN_PUBLIC_NAME = cfg.publicName;
         NEUMAN_SESSION_RETENTION_DAYS = toString cfg.retention.sessionDays;
         NEUMAN_AUDIT_RETENTION_DAYS = toString cfg.retention.auditDays;
         # The server's own store path, stamped into every turn's log. A content
@@ -265,10 +446,21 @@ in
       // lib.optionalAttrs (cfg.tls.certificate != null) {
         NEUMAN_TLS_CERT = toString cfg.tls.certificate;
         NEUMAN_TLS_KEY = toString cfg.tls.key;
+      }
+      // lib.optionalAttrs (cfg.tls.selfSigned != null) {
+        NEUMAN_TLS_CERT = tlsCertPath;
+        NEUMAN_TLS_KEY = tlsKeyPath;
       };
 
       serviceConfig = {
         ExecStart = "${cfg.package}/bin/neuman-server";
+        # Generate the certificate before the server reads it, and only when the
+        # declared names changed: a restart must not rotate the appliance's
+        # identity, because every client that trusted the old fingerprint would
+        # be asked again without anyone having decided to (D131).
+        ExecStartPre = lib.optional (
+          cfg.tls.selfSigned != null
+        ) "${selfSignedScript}/bin/neuman-self-signed";
         # `pg_dump` and `pg_restore` are invoked by the backup and restore
         # routes. They are not a Python dependency, so nothing else would put
         # them on the unit's PATH.
@@ -334,6 +526,36 @@ in
       cfg.adminPackage
     ];
 
+    # Opening the session port is opt-in, and a source list rather than a bare
+    # port because the surface is the untrusted one (D1). The two backends are
+    # different spellings: an `extraInputRules` on an iptables host is silently
+    # ignored, which closes the port while looking configured. Getting that
+    # wrong is the trap this option exists to absorb.
+    networking.firewall = lib.mkIf cfg.firewall.enable (
+      if cfg.firewall.allowedSources == [ ] then
+        { allowedTCPPorts = [ cfg.port ]; }
+      else if config.networking.nftables.enable then
+        {
+          extraInputRules =
+            lib.concatMapStringsSep "\n" (
+              source:
+              "${if lib.hasInfix ":" source then "ip6" else "ip"} saddr ${source} "
+              + "tcp dport ${toString cfg.port} accept"
+            ) cfg.firewall.allowedSources
+            + "\n";
+        }
+      else
+        {
+          extraCommands =
+            lib.concatMapStringsSep "\n" (
+              source:
+              "${if lib.hasInfix ":" source then "ip6tables" else "iptables"} -w "
+              + "-A nixos-fw -p tcp --dport ${toString cfg.port} -s ${source} -j nixos-fw-accept"
+            ) cfg.firewall.allowedSources
+            + "\n";
+        }
+    );
+
     # Reaching the admin socket requires being in the `neuman` group. The
     # socket's mode (0660, set by the server before it listens) is what makes
     # this meaningful: without it the group would be decoration, since anyone
@@ -343,13 +565,27 @@ in
     # being in this OS group lets you open the socket and nothing more.
     users.groups.neuman.members = cfg.adminSocketAccess;
 
-    warnings = lib.optional (cfg.adminSocketAccess == [ ]) ''
-      services.neuman.adminSocketAccess is empty, so no OS account can reach
-      /run/neuman/admin/admin.sock. Nobody can run `neuman-admin bootstrap` on
-      this machine until one is named. Set it to the account that installs the
-      appliance:
+    warnings =
+      lib.optional (cfg.adminSocketAccess == [ ]) ''
+        services.neuman.adminSocketAccess is empty, so no OS account can reach
+        /run/neuman/admin/admin.sock. Nobody can run `neuman-admin bootstrap` on
+        this machine until one is named. Set it to the account that installs the
+        appliance:
 
-        services.neuman.adminSocketAccess = [ "you" ];
-    '';
+          services.neuman.adminSocketAccess = [ "you" ];
+      ''
+      ++ lib.optional (cfg.firewall.allowedSources != [ ] && !cfg.firewall.enable) ''
+        services.neuman.firewall.allowedSources is set but firewall.enable is
+        false, so nothing was opened. Set firewall.enable = true, or remove the
+        source list and open the port in the host's own firewall.
+      ''
+      ++
+        lib.optional
+          (cfg.firewall.enable && (cfg.bind == "127.0.0.1" || cfg.bind == "::1" || cfg.bind == "localhost"))
+          ''
+            services.neuman.firewall is enabled while bind is loopback, so the
+            opened port reaches a listener no other machine can use. The HTTP
+            server is refusing the connection before the firewall matters.
+          '';
   };
 }

@@ -26,9 +26,18 @@ depends:
   # pg_dump and pg_restore, which the backup and restore routes invoke.
   - postgresql-client
   - adduser
+  # The self-signed certificate path in `neuman-setup` builds the key and the
+  # SANs with openssl. Ubuntu ships it in the base system, but the command is
+  # the package's feature, so the dependency is too.
+  - openssl
   # `deb-systemd-helper` and `deb-systemd-invoke`, which postinst/prerm use to
   # enable and start both units.
   - init-system-helpers (>= 1.51)
+recommends:
+  # `neuman-setup --allow` opens the port itself when ufw is the active
+  # firewall; without ufw it prints the rule instead, so this is a
+  # recommendation rather than a dependency.
+  - ufw
 contents:
   - src: "@STAGE@/opt/neuman"
     dst: /opt/neuman
@@ -36,6 +45,8 @@ contents:
     dst: /usr/bin/neuman-server
   - src: "@STAGE@/usr/bin/neuman-admin"
     dst: /usr/bin/neuman-admin
+  - src: "@STAGE@/usr/bin/neuman-setup"
+    dst: /usr/bin/neuman-setup
   - src: "@STAGE@/usr/bin/neuman-runtime"
     dst: /usr/bin/neuman-runtime
   - src: "@STAGE@/usr/bin/neuman-fetch"

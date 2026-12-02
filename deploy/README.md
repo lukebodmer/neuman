@@ -33,6 +33,7 @@ The deb installs:
 |---|---|
 | `/opt/neuman/lib` | the Python packages, including the generated contracts |
 | `/usr/bin/neuman-{server,admin,runtime,fetch}` | wrappers that set `PYTHONPATH` and the build id |
+| `/usr/bin/neuman-setup` | the root setup command: writes `server.env`, generates a self-signed certificate, opens ufw, restarts (D132) |
 | `/usr/share/neuman/registry` | tool manifests and packages (D3) |
 | `/usr/lib/systemd/system/neuman-server.service` | the unit, with the module's sandbox |
 | `/usr/lib/systemd/system/neuman-fetch.service` | the weights fetcher the administration page's download uses |

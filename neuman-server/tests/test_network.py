@@ -12,6 +12,8 @@ failure that matters is the one that draws as a healthy empty list (N73).
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 from surface import build_surface
 from test_http_surface import as_peer
@@ -152,6 +154,35 @@ def test_a_certificate_names_the_addresses_it_covers_and_adds_its_names():
     ]
 
 
+def test_a_declared_public_name_is_the_first_candidate_and_appears_once():
+    """The answer to "what do I put in the client" comes first (D130).
+
+    The certificate also carries the name, so the old code would have appended
+    a second row for it. One row, marked preferred, is the whole point.
+    """
+
+    interfaces = [{"name": "eth0", "addresses": ["10.0.0.5"]}]
+    names = ["DNS:nemo.lan", "IP:10.0.0.5"]
+    rows = network._candidate_urls(
+        "0.0.0.0", 8443, True, "every-address", interfaces, names, "nemo.lan"
+    )
+    assert rows[0] == {
+        "url": "https://nemo.lan:8443",
+        "interface": None,
+        "certificate": True,
+        "preferred": True,
+    }
+    assert [row["url"] for row in rows].count("https://nemo.lan:8443") == 1
+    assert sum(1 for row in rows if row.get("preferred")) == 1
+
+
+def test_a_public_name_that_is_an_interface_address_keeps_its_interface():
+    interfaces = [{"name": "eth0", "addresses": ["10.0.0.5"]}]
+    assert network._candidate_urls(
+        "0.0.0.0", 8443, False, "every-address", interfaces, None, "10.0.0.5"
+    ) == [{"url": "http://10.0.0.5:8443", "interface": "eth0", "preferred": True}]
+
+
 # -- what is wrong now ---------------------------------------------------------------
 
 
@@ -232,6 +263,36 @@ def test_an_unreadable_certificate_is_reported_as_such():
     assert len(items) == 1 and "could not read" in items[0]["text"]
 
 
+def test_a_published_name_the_certificate_does_not_carry_is_an_error():
+    """The one mismatch the page can prove: the port is open and the client refuses."""
+
+    items = network._problems(
+        True,
+        "one-address",
+        [],
+        certificate={"names": ["DNS:other.example"], "days_left": 90},
+        public_name="nemo.lan",
+    )
+    assert any(item["level"] == "error" for item in items), items
+    assert any("nemo.lan" in item["text"] for item in items)
+
+
+def test_a_published_name_the_certificate_carries_is_not_a_finding():
+    items = network._problems(
+        True,
+        "one-address",
+        [],
+        certificate={"names": ["DNS:nemo.lan"], "days_left": 90},
+        public_name="nemo.lan",
+    )
+    assert items == []
+
+
+def test_a_published_name_without_tls_does_not_invent_a_certificate_finding():
+    items = network._problems(False, "loopback", [], public_name="nemo.lan")
+    assert items == []
+
+
 # -- what the host says about the path -------------------------------------------------
 
 
@@ -307,10 +368,27 @@ def test_the_section_reports_the_running_settings(monkeypatch, make):
     assert body["read_at"]
     assert body["hostname"]
     assert body["release"]
+    assert body["public_name"] is None
     assert body["minimum_client"] == {"release": "0.1.1", "rpc": 2}
     assert body["certificate"] is None
     assert "host" in body
     assert body["problems"] == []
+
+
+def test_the_section_reports_a_declared_public_name(monkeypatch, make):
+    surface = make()
+    surface.services.settings = dataclasses.replace(
+        surface.services.settings, public_name="nemo.lan"
+    )
+    body = _network(monkeypatch, surface)
+    assert body["public_name"] == "nemo.lan"
+    # The test surface has no TLS, so there is no certificate to check the name
+    # against — the name is still the first candidate, which is the whole point.
+    assert body["urls"][0] == {
+        "url": "http://nemo.lan:8443",
+        "interface": None,
+        "preferred": True,
+    }
 
 
 def test_the_section_names_the_file_to_edit_and_the_restart(monkeypatch, make):

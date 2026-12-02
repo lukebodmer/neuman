@@ -479,12 +479,19 @@ def _candidate_urls(
     reach: str,
     addresses: list[dict[str, Any]] | None,
     certificate_names: list[str] | None = None,
+    public_name: str | None = None,
 ) -> list[dict[str, Any]]:
     """Where a client could point for this appliance, as far as this host knows.
 
     Candidates, not *the* URL: whether one of them resolves, is routable from the
     client's network, or survives a proxy or NAT is not a fact this process can
     have. The page says so beside the list.
+
+    `public_name` is the one candidate the deployment has chosen, and it goes
+    first marked `preferred`. It is the answer to “what do I put in the client”;
+    the rest of the list is what the operator has to judge. It is still not a
+    promise — this process does not resolve it — which is why the page keeps
+    saying so (D130).
 
     `certificate_names` turns the list into a check as well: an address the
     certificate does not name is one a verifying client refuses, however open
@@ -520,6 +527,18 @@ def _candidate_urls(
     else:
         rows.append(entry(bind.strip("[]"), None))
 
+    if public_name:
+        url = _url(public_name, port, tls)
+        existing = next((row for row in rows if row["url"] == url), None)
+        if existing is None:
+            existing = entry(public_name, None)
+        else:
+            # The declared name is also an address this host holds. Keep the
+            # interface it was found on and only move it to the front.
+            rows.remove(existing)
+        existing["preferred"] = True
+        rows.insert(0, existing)
+
     seen = {row["url"] for row in rows}
     for item in certificate_names or []:
         kind, _, value = item.partition(":")
@@ -540,6 +559,7 @@ def _problems(
     *,
     family: str | None = None,
     certificate: dict[str, Any] | None = None,
+    public_name: str | None = None,
 ) -> list[dict[str, str]]:
     """What is wrong now, in the operator's words, and nothing speculative."""
 
@@ -601,6 +621,22 @@ def _problems(
         else:
             days = certificate.get("days_left")
             not_after = certificate.get("not_after") or "the configured date"
+            if public_name and not _covered(public_name, certificate.get("names") or []):
+                # The one mismatch the page can prove: a name the deployment
+                # publishes and a certificate that does not carry it. A client
+                # that dials the name verifies it against these, so the port
+                # being open changes nothing.
+                problems.append(
+                    {
+                        "level": "error",
+                        "text": (
+                            f"The certificate does not name {public_name}, so a client "
+                            "that dials it will refuse the connection however open the "
+                            "port is. Add it to the certificate's subject alternative "
+                            "names, or publish a name the certificate already carries."
+                        ),
+                    }
+                )
             if days is not None and days < 0:
                 amount = abs(days)
                 unit = "day" if amount == 1 else "days"
@@ -650,6 +686,7 @@ async def _network(request: Request) -> Response:
 
     services = services_of(request)
     settings = services.settings
+    public_name = settings.public_name or None
     tls = settings.tls_enabled
     reach = _reach(settings.bind)
     family = _family(settings.bind)
@@ -683,12 +720,24 @@ async def _network(request: Request) -> Response:
                 # "every address" and neither means the other's family (N203).
                 "family": family,
             },
-            "urls": _candidate_urls(settings.bind, settings.port, tls, reach, addresses, names),
+            # What this deployment says clients call it, or null when it has
+            # not said. The page recommends this one URL and checks the
+            # certificate against it; it does not stop offering the others,
+            # because a name is a claim this process cannot resolve (D130).
+            "public_name": public_name,
+            "urls": _candidate_urls(
+                settings.bind, settings.port, tls, reach, addresses, names, public_name
+            ),
             "interfaces": addresses,
             "certificate": certificate,
             "host": _host_facts(),
             "problems": _problems(
-                tls, reach, addresses, family=family, certificate=certificate
+                tls,
+                reach,
+                addresses,
+                family=family,
+                certificate=certificate,
+                public_name=public_name,
             ),
             # Where these values come from, so the section can name the file
             # instead of implying it can change them. Two spellings because the
@@ -696,14 +745,17 @@ async def _network(request: Request) -> Response:
             # restart because no change here takes effect without one.
             "deployment": {
                 "restart": "systemctl restart neuman-server",
-                "nixos": "services.neuman.bind / port / tls",
+                "nixos": "services.neuman.publicName / bind / port / tls",
                 "package": (
-                    "NEUMAN_BIND / NEUMAN_PORT / NEUMAN_TLS_CERT / NEUMAN_TLS_KEY "
-                    "in /etc/neuman/server.env"
+                    "NEUMAN_PUBLIC_NAME / NEUMAN_BIND / NEUMAN_PORT / NEUMAN_TLS_CERT / "
+                    "NEUMAN_TLS_KEY in /etc/neuman/server.env"
                 ),
                 "firewall": {
-                    "nixos": (f"networking.firewall.allowedTCPPorts = [ {settings.port} ]"),
-                    "package": f"open TCP {settings.port} in this host's firewall",
+                    "nixos": "services.neuman.firewall.enable / allowedSources",
+                    "package": (
+                        f"sudo neuman-setup --allow <source>, or open TCP {settings.port} "
+                        "in this host's firewall"
+                    ),
                 },
             },
         }
