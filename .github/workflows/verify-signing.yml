@@ -18,7 +18,7 @@ jobs:
   verify:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Import the identities and store the notary credentials
         uses: ./.github/actions/macos-signing
