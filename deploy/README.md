@@ -55,13 +55,14 @@ checks the package version, the enabled and active units, the admin and fetch
 sockets, the models directory, the GPU sample, and `neuman-admin status`, and
 names each failure rather than leaving it to the first model download.
 
-The Debian version is the Python package version plus a Debian revision:
-`build.sh` produces `neuman_<version>+deb<revision>_amd64.deb`, defaulting to
-revision `1`. A packaging-only change — a unit, a maintainer script — bumps
-`DEB_REVISION` rather than the product version, so `0.1.1+deb1` upgrades an
-un-revisioned `0.1.1` without moving the server's `__version__`. The `+deb`
-form is deliberate: nfpm converts a hyphen to `~`, which sorts below the
-version it is meant to replace.
+The Debian version is the release version in the root `VERSION` file plus a
+Debian revision: `build.sh` produces `neuman_<version>+deb<revision>_amd64.deb`,
+defaulting to revision `1`. A packaging-only change — a unit, a maintainer
+script — bumps `DEB_REVISION` rather than the product version, so `0.2.0+deb1`
+upgrades an un-revisioned `0.2.0` without changing what `/versions` reports. The
+`+deb` form is deliberate: nfpm converts a hyphen to `~`, which sorts below the
+version it is meant to replace. The one version across every artifact, and the
+draft-then-publish workflow, are D135 and `docs/releases/README.md`.
 
 **Proven on one target, not in CI.** The package has been installed on a DGX
 Station V100 running Ubuntu 24.04, including the fetcher, the local-model host

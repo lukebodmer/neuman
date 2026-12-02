@@ -121,11 +121,11 @@ neuman-admin status
 ```
 
 With the repository configured, the same step is `sudo apt update && sudo apt
-install --only-upgrade neuman`. The package version can carry a Debian
-revision (`0.1.1+deb2`) when only the package changed; the server's own
-release stays `0.1.1`, which is what `/versions` and the client's floor
-compare. A packaging revision upgrades the un-revisioned package of the same
-release.
+install --only-upgrade neuman`. The package version is the release version plus
+a Debian revision (`0.2.0+deb1`), and that revision moves only when the package
+is rebuilt without a source change; `/versions` and the client's floor compare
+the release version, which every part of a release shares (D135). A packaging
+revision upgrades the un-revisioned package of the same release.
 
 **From 0.1.0 with conversations or tasks.** `0004_machine_required.sql` stops
 the server once and prints the SQL that names the computer for rows written

@@ -1,0 +1,52 @@
+name: verify-signing
+
+# Prove the macOS secrets before a release depends on them: import the
+# Developer ID identities and ask the notary service for the submission history.
+# It builds nothing and signs nothing; a green run means the certificate, its
+# private keys and the app-specific password all work from this repository.
+#
+# Run from the Actions tab after setting the secrets. The release workflow uses
+# the same composite action, so this is the same path a tag takes.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Import the identities and store the notary credentials
+        uses: ./.github/actions/macos-signing
+        with:
+          p12: ${{ secrets.MACOS_SIGNING_P12 }}
+          p12_password: ${{ secrets.MACOS_SIGNING_P12_PASSWORD }}
+          apple_id: ${{ secrets.APPLE_ID }}
+          team_id: ${{ secrets.APPLE_TEAM_ID }}
+          app_password: ${{ secrets.APPLE_APP_PASSWORD }}
+
+      - name: Both Developer ID identities are present
+        run: |
+          set -euo pipefail
+          test -n "$MACOS_CODESIGN_ID" || {
+            echo "::error::variable MACOS_CODESIGN_ID is unset"
+            exit 1
+          }
+          test -n "$MACOS_INSTALLER_ID" || {
+            echo "::error::variable MACOS_INSTALLER_ID is unset"
+            exit 1
+          }
+          security find-identity -v -p codesigning | grep -F "$MACOS_CODESIGN_ID"
+          security find-identity -v | grep -F "$MACOS_INSTALLER_ID"
+        env:
+          MACOS_CODESIGN_ID: ${{ vars.MACOS_CODESIGN_ID }}
+          MACOS_INSTALLER_ID: ${{ vars.MACOS_INSTALLER_ID }}
+
+      - name: The notary credentials are accepted
+        run: |
+          set -euo pipefail
+          xcrun notarytool history --keychain-profile neuman-notary | head -20

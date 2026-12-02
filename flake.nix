@@ -134,6 +134,24 @@
             touch $out
           '';
 
+          # One release version across every package (D135). The failure this
+          # prevents is a deb that says 0.2.0, a `/versions` that says 0.1.1 and
+          # a pkg named after a third value — all of which the site and the
+          # client floor read.
+          release-version = pkgs.runCommand "release-version" { } ''
+            cd ${self}
+            ${python}/bin/python3 deploy/release/check_version.py
+            touch $out
+          '';
+
+          # The release workflows are code, and a YAML typo is found when a tag
+          # is pushed unless something reads them first.
+          workflow-lint = pkgs.runCommand "workflow-lint" { } ''
+            cd ${self}
+            ${pkgs.actionlint}/bin/actionlint .github/workflows/*.yml
+            touch $out
+          '';
+
           # The contracts triad: schemas pass meta-validation, fixtures
           # behave, generated artifacts are fresh (zero-diff).
           contracts-test = pkgs.runCommand "contracts-test" { } ''
@@ -263,7 +281,7 @@
             let
               contractsPackage = pkgs.python312Packages.buildPythonPackage {
                 pname = "neuman-contracts";
-                version = "0.1.1";
+                version = "0.2.0";
                 src = "${self}/contracts";
                 format = "pyproject";
                 nativeBuildInputs = [ pkgs.python312Packages.setuptools ];
@@ -273,7 +291,7 @@
             in
             pkgs.python312Packages.buildPythonApplication {
               pname = "neuman-server";
-              version = "0.1.1";
+              version = "0.2.0";
               src = "${self}/neuman-server";
               format = "pyproject";
               nativeBuildInputs = [ pkgs.python312Packages.setuptools ];
@@ -343,7 +361,7 @@
           # a machine that does not run one.
           neuman-admin = pkgs.python312Packages.buildPythonApplication {
             pname = "neuman-admin";
-            version = "0.1.1";
+            version = "0.2.0";
             src = "${self}/neuman-admin";
             format = "pyproject";
             nativeBuildInputs = [ pkgs.python312Packages.setuptools ];

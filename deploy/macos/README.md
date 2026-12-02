@@ -75,18 +75,25 @@ enforces.
 A build with `CODESIGN_ID` unset is usable for local testing (right-click →
 Open, or `sudo installer -pkg ... -target /`) but is not distributable.
 
-## Releasing a new client
+## Building and releasing
 
-The package version is the client's version in `neuman-client/pyproject.toml`;
-`build.sh` reads it and writes `Neuman-<version>.pkg`. Bump it for any client
-change once a package has been published. If the current version was never
-published, rebuilding the same version is fine; never publish two different
-packages under one name. The client version does not have to match the server's:
-what the two negotiate is `rpc_version`.
+The package version is the release version in the root `VERSION` file;
+`build.sh` reads `neuman-client/pyproject.toml` and writes
+`Neuman-<version>.pkg`. The client and the server carry the same version in a
+release (D135); what the two negotiate at run time is `rpc_version`, which is a
+separate fact.
 
-1. **Build from the release commit.** The Mac needs the Xcode command line
-tools and a Python 3.12+ (the bundled runtime is downloaded and hash-checked by
-the script).
+A release is built by `.github/workflows/release.yml` on an Apple-silicon
+runner, which signs and notarises with the Developer ID certificates and the
+`notarytool` credentials stored as repository secrets. **You do not need a Mac
+to cut a release.** `docs/releases/README.md` has the full process and the
+secret names; this file covers a local build, which is for testing the package
+before it exists.
+
+### A local build (optional)
+
+The Mac needs the Xcode command line tools and a Python 3.12+ (the bundled
+runtime is downloaded and hash-checked by the script).
 
 ```bash
 git pull --ff-only
@@ -104,8 +111,10 @@ only for a local app-bundle check. The `write: Permission denied` lines
 `pkgbuild` prints while it copies the read-only Python runtime are expected
 noise; the package is still written.
 
-2. **Verify the exact artifact.** Do this after notarisation and stapling,
-because the checksum changes when the ticket is added.
+### Verifying an artifact
+
+Do this after notarisation and stapling, because the checksum changes when the
+ticket is added.
 
 ```bash
 pkg=deploy/macos/Neuman-$(awk -F'"' '/^version = / { print $2; exit }' neuman-client/pyproject.toml).pkg
@@ -125,40 +134,19 @@ xcrun stapler staple "$pkg"
 xcrun stapler validate "$pkg"
 ```
 
-3. **Install and exercise it.** Install this file over the previous client and
-run the checklist below. For a release that changes first-run behaviour, test
-from a clean Mac account or clear `ca.pem` and `session.json` deliberately so
-the login card path is actually exercised. Record the final checksum; it is
-what support compares with a download.
+Install and exercise it before it is published: a release that changes
+first-run behaviour is tested from a clean Mac account, or by clearing `ca.pem`
+and `session.json` deliberately so the login card path is actually exercised.
+The checklist below is the acceptance test. The signed package is larger than a
+Workers static asset may be, so it is attached to the GitHub release and the
+download page links there (D117).
 
-4. **Publish the tested bytes as a release asset.** The signed package is
-larger than a Workers static asset may be (25 MiB per file), so it is not
-copied into the site's `public/neuman/`; it is attached to a GitHub release in
-`lukebodmer/neuman` and the download page links there (D117).
+### What not to do
 
-```bash
-VERSION=$(awk -F'"' '/^version = / { print $2; exit }' neuman-client/pyproject.toml)
-gh release create "v$VERSION" "deploy/macos/Neuman-$VERSION.pkg" \
-  --title "Neuman $VERSION" --notes "macOS client $VERSION"
-```
-
-Put the SHA-256 from step 2 in the release notes; it is what a person compares
-with the downloaded file. Set `macVersion` in `src/pages/download.astro` to the same version and push the
-site repository. Every push to `main` is a deployment; verify the release URL
-and the page, then install the downloaded file once:
-
-```bash
-curl -sI "https://github.com/lukebodmer/neuman/releases/download/v<version>/Neuman-<version>.pkg"
-```
-
-A 200 is the publication check; `pkgutil` and `spctl` on the downloaded file
-are the integrity check. If the URL still serves an old response, wait for the
-deploy or purge the cache.
-
-5. **Record what changed.** A new failure mode belongs in `docs/gotchas.md`
-(N-numbers); a changed design belongs in `docs/decisions.md` (D-numbers). A
-routine version bump does not need either, but the release notes and the
-site's install steps must not describe a package that is no longer published.
+Do not run `gh release create` for the `.pkg`. A tag names a release of the
+whole product, and the workflow attaches every platform's artifact to that one
+draft; a per-platform release is how `v0.1.1` became a macOS client (N208).
+The site reads `release.json` rather than a hand-set `macVersion`.
 
 ## First run
 

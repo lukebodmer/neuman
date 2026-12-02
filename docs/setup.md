@@ -20,7 +20,10 @@ document is the NixOS path.
 
 ```nix
 # flake.nix
-neuman.url = "github:you/neuman";   # or path:/home/you/projects/neuman
+# A release is a tag. `main` is development and moves under you; a deployment
+# should pin the version it was tested with (D135). Use a `path:` input only
+# while working on Neuman itself.
+neuman.url = "github:lukebodmer/neuman/v0.2.0";
 neuman.inputs.nixpkgs.follows = "nixpkgs";
 ```
 

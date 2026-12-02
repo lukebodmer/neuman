@@ -1,0 +1,45 @@
+name: publish
+
+# The last button. A release is built by `release.yml` as a draft, tested from
+# the draft on each platform, and only then published. Run this from the
+# Actions tab after the draft is complete; `environment: release` should have
+# required reviewers, so publishing is a second person or a deliberate second
+# press, never a side effect of a tag (D135).
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "the draft release tag, e.g. v0.2.0"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    environment: release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Refuse anything but a complete draft
+        run: |
+          case "$TAG" in
+            v[0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "::error::$TAG is not a version tag"; exit 1 ;;
+          esac
+          draft=$(gh release view "$TAG" --json isDraft --jq .isDraft)
+          test "$draft" = "true" || { echo "::error::$TAG is not a draft"; exit 1; }
+          # `finalize` writes release.json last; its absence means a platform
+          # did not finish, and publishing a partial release is the failure this
+          # whole workflow exists to prevent (N208).
+          gh release view "$TAG" --json assets --jq '.assets[].name' \
+            | grep -qx release.json || {
+              echo "::error::$TAG has no release.json; a platform build did not finish"
+              exit 1
+            }
+
+      - name: Publish
+        run: gh release edit "$TAG" --draft=false

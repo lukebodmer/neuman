@@ -20,10 +20,10 @@ OUT=${OUT:-$HERE}
 VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('$ROOT/neuman-server/pyproject.toml','rb'))['project']['version'])")
 # The Python package version and the Debian package version are not the same
 # number. A package-only change (a unit, a maintainer script) is a Debian
-# revision: `0.1.1+deb1` upgrades the un-revisioned `0.1.1` without moving the
-# server's `__version__` or the client's floor. The `+deb` form rather than
-# `0.1.1-1`: nfpm reads a hyphen as a prerelease and writes `0.1.1~1`, which
-# sorts *below* the version it is meant to replace. The wheels below stay
+# revision: `0.2.0+deb1` upgrades the un-revisioned `0.2.0` without changing what
+# `/versions` reports. The `+deb` form rather than `0.2.0-1`: nfpm reads a hyphen
+# as a prerelease and writes `0.2.0~1`, which sorts *below* the version it is
+# meant to replace. The wheels below stay
 # pinned to `$VERSION`; only the package and its build id carry the revision.
 PACKAGE_VERSION="$VERSION+deb${DEB_REVISION:-1}"
 

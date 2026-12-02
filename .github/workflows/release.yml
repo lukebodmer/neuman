@@ -1,0 +1,196 @@
+name: release
+
+# A tag creates a **draft** release and attaches every platform's artifact to
+# it. Nothing is published here: `publish.yml` (or `gh release edit --draft=false`)
+# is the human step, so a release is never half-built and a tag is never a
+# button that ships without a person looking at the bytes (D135).
+#
+# The macOS job signs and notarises on an Apple-silicon runner. It needs these
+# repository secrets and variables — `docs/releases/README.md` has how to make
+# them:
+#
+#   secrets:   MACOS_SIGNING_P12, MACOS_SIGNING_P12_PASSWORD,
+#              APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD
+#   variables: MACOS_CODESIGN_ID, MACOS_INSTALLER_ID
+
+on:
+  push:
+    tags: ["v*"]
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  # A tag must be a green commit. CI runs on `main` and pull requests, not on a
+  # tag, so the release repeats the fast checks before it builds anything —
+  # the VM tests stay on the maintainer's machine because hosted runners have
+  # no KVM (D135).
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: cachix/install-nix-action@v30
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: The same checks CI runs on main
+        run: |
+          nix build --no-link --print-build-logs \
+            .#checks.x86_64-linux.contracts-test \
+            .#checks.x86_64-linux.server-test \
+            .#checks.x86_64-linux.client-test \
+            .#checks.x86_64-linux.admin-test \
+            .#checks.x86_64-linux.python-lint \
+            .#checks.x86_64-linux.nix-lint \
+            .#checks.x86_64-linux.vm-testscripts \
+            .#checks.x86_64-linux.release-version \
+            .#checks.x86_64-linux.workflow-lint \
+            .#neuman-server \
+            .#neuman-admin \
+            .#neuman-client \
+            .#neuman-tools \
+            .#neuman-registry
+
+  draft:
+    needs: gate
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: The tag, the version and the notes agree
+        run: |
+          version=$(cat VERSION)
+          test "$GITHUB_REF_NAME" = "v$version" || {
+            echo "::error::tag $GITHUB_REF_NAME does not name VERSION $version"
+            exit 1
+          }
+          python3 deploy/release/check_version.py
+          test -f "docs/releases/$version.md" || {
+            echo "::error::docs/releases/$version.md is the release notes and is missing"
+            exit 1
+          }
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(cat VERSION)
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "$GITHUB_REF_NAME already has a release; reusing it"
+          else
+            gh release create "$GITHUB_REF_NAME" --draft \
+              --title "Neuman $version" \
+              --notes-file "docs/releases/$version.md"
+          fi
+
+  linux:
+    needs: draft
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-go@v5
+        with:
+          # nfpm 2.48 builds with a recent toolchain; `stable` is the runner's
+          # current Go, which is newer than the module's minimum.
+          go-version: "stable"
+
+      - name: Install nfpm
+        run: |
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Build the server and client packages
+        run: |
+          OUT=dist DEB_REVISION=1 deploy/ubuntu/build.sh
+          OUT=dist deploy/ubuntu/build-client.sh
+
+      - name: Attach them to the draft
+        run: gh release upload "$GITHUB_REF_NAME" --clobber dist/*.deb
+
+  macos:
+    needs: draft
+    runs-on: macos-14
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Import the identities and store the notary credentials
+        uses: ./.github/actions/macos-signing
+        with:
+          p12: ${{ secrets.MACOS_SIGNING_P12 }}
+          p12_password: ${{ secrets.MACOS_SIGNING_P12_PASSWORD }}
+          apple_id: ${{ secrets.APPLE_ID }}
+          team_id: ${{ secrets.APPLE_TEAM_ID }}
+          app_password: ${{ secrets.APPLE_APP_PASSWORD }}
+
+      - name: Build, sign, notarise and staple
+        env:
+          CODESIGN_ID: ${{ vars.MACOS_CODESIGN_ID }}
+          INSTALLER_ID: ${{ vars.MACOS_INSTALLER_ID }}
+          NOTARY_PROFILE: neuman-notary
+        run: |
+          test -n "$CODESIGN_ID" || {
+            echo "::error::variable MACOS_CODESIGN_ID is unset"
+            exit 1
+          }
+          test -n "$INSTALLER_ID" || {
+            echo "::error::variable MACOS_INSTALLER_ID is unset"
+            exit 1
+          }
+          OUT=dist deploy/macos/build.sh
+
+      - name: Attach it to the draft
+        run: gh release upload "$GITHUB_REF_NAME" --clobber dist/*.pkg
+
+  finalize:
+    needs: [linux, macos]
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Checksums and the machine-readable manifest
+        run: |
+          mkdir -p dist
+          gh release download "$GITHUB_REF_NAME" --dir dist --clobber
+          cd dist
+          sha256sum -- *.deb *.pkg > SHA256SUMS
+          python3 ../deploy/release/manifest.py \
+            --version "$(cat ../VERSION)" \
+            --tag "$GITHUB_REF_NAME" \
+            --assets . \
+            --out release.json
+          gh release upload "$GITHUB_REF_NAME" --clobber SHA256SUMS release.json
+
+      - name: What is in the draft
+        run: gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name'

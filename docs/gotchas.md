@@ -5119,3 +5119,23 @@ alternative on a machine with no third-party apt source is no browser at all.
 - **The cost:** a node the application hides from its own editors is not listed
   either. `slicer_scene` with a `node` still describes it by name, and `exec`
   can reach anything.
+
+### N208 — A tag meant “the last platform that released”, not a release
+- **What:** `v0.1.1` was a macOS client and `v0.1.2` an Ubuntu server. The
+  repository's tags did not name a release of the product; they named whichever
+  platform's README had run `gh release create` most recently. A user asking
+  “what is the newest version and what do I download” had no answer the
+  repository could give.
+- **Cause:** the release step lived in each platform's document — the macOS
+  README created a tag for its `.pkg`, and the Ubuntu package had no release
+  step at all — so the tag was a side effect of one artifact's build. The site
+  then repeated the split by hard-coding `macVersion`.
+- **Fix:** one `VERSION`, one tag, one workflow that builds every artifact into
+  a **draft** release, and a separate publish action (D135). The platform
+  documents point at `docs/releases/README.md`; none of them creates a tag.
+- **The lesson:** a release is a product event, not a build's side effect. If
+  the command that publishes lives beside one artifact, that artifact will
+  define the release.
+- **The cost:** publishing takes two deliberate steps (tag, then publish) and a
+  complete draft needs the macOS signing secrets. The alternative was a tag that
+  tells a user nothing, which is more expensive.

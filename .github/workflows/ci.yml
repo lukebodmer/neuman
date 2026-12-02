@@ -1,0 +1,50 @@
+name: ci
+
+# What runs on every push and pull request. The release gate's VM tests are not
+# here: hosted runners have no KVM, so `vm-appliance`, `vm-tls`, `vm-restart`
+# and `vm-gateway` run on the maintainer's machine before a tag. A green run
+# here means the unit suites, the contracts and every package build; it does
+# not mean the appliance booted.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: cachix/install-nix-action@v30
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Contracts, style, unit suites, packages
+        run: |
+          nix build --no-link --print-build-logs \
+            .#checks.x86_64-linux.contracts-test \
+            .#checks.x86_64-linux.server-test \
+            .#checks.x86_64-linux.client-test \
+            .#checks.x86_64-linux.admin-test \
+            .#checks.x86_64-linux.python-lint \
+            .#checks.x86_64-linux.nix-lint \
+            .#checks.x86_64-linux.vm-testscripts \
+            .#checks.x86_64-linux.release-version \
+            .#checks.x86_64-linux.workflow-lint \
+            .#neuman-server \
+            .#neuman-admin \
+            .#neuman-client \
+            .#neuman-tools \
+            .#neuman-registry

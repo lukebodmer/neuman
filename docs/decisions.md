@@ -4422,6 +4422,64 @@ Final until explicitly reversed here, with a new entry.
   Linux only, for now, for Blender's reason: on macOS Slicer is an app bundle
   rather than a name on the PATH.
 
+- **D135 — A release is one version, one tag, every platform's artifact, and a
+  draft until a person publishes it.** `VERSION` at the repository root is the
+  only product version; every package, Nix derivation and `__version__` carries
+  it, and `deploy/release/check_version.py` refuses a tree where they disagree.
+  A tag `vX.Y.Z` starts a workflow that builds the Ubuntu packages on Linux and
+  signs and notarises the macOS package on an Apple-silicon runner, attaches
+  them to a **draft** release, then writes `SHA256SUMS` and `release.json`.
+  Publishing is a separate, human action. `main` remains the development line;
+  users pin the tag.
+
+  **Why one version.** The parts share one wire contract, one schema and a
+  client floor; a release that moves one part and not another is a compatibility
+  statement nobody wrote down. It is also the question a user actually asks —
+  “what version do I have, is it newest, what do I download” — and one number
+  answers it for the site, the client's `/versions` card and the audit record.
+  Per-part versions only pay when parts ship independently under a matrix.
+
+  **Why a draft.** The alternative was per-platform release scripts, and it
+  failed exactly as expected: `v0.1.1` was the macOS client and `v0.1.2` the
+  Ubuntu server, because each README ran `gh release create` for its own file
+  (N208). A draft is invisible to everyone but the maintainer, so a missing
+  platform is an incomplete draft rather than a release; it also removes the
+  prerelease-version problem, because the candidate is the draft and the bytes
+  tested are the bytes published.
+
+  **Why the macOS build can be in CI.** Signing and notarisation are commands
+  — `codesign`, `productsign`, `notarytool` — not a property of a particular
+  Mac. An Apple-silicon runner has all three; the Developer ID certificate and
+  the notary credentials are the only things that must be supplied, as repository
+  secrets. This removes the “release needs the maintainer's laptop” step without
+  moving the trust: the keys live in secrets, and publishing still needs a
+  person.
+
+  **Why not automatic publication.** A tag should start a build, not a ship. The
+  apt repository and the Developer ID are the trust root; a workflow that
+  publishes on a tag turns any compromised token or mistaken tag into an update
+  under the project's name. `publish.yml` names an environment that should have
+  required reviewers, so the last step is deliberate.
+
+  **What it costs.** The macOS signing secrets live in GitHub, which is a real
+  expansion of where a compromise matters; they are scoped to one repository and
+  used only on tags. Every release rebuilds every artifact even when one part
+  did not change, which is the point but costs minutes. The hosted CI cannot run
+  the VM tests — no KVM — so green CI means the unit suites and packages, not
+  that the appliance booted; `nix flake check` on a real machine remains the
+  gate before a tag. And a tag is still movable before publication: that is a
+  deliberate freedom (delete the draft, fix, re-tag) whose cost is that “tagged”
+  does not mean “released” until the publish step.
+
+  **Rejected: per-component versions and a compatibility matrix.** It is the
+  Kubernetes shape and it is correct for independently shipped parts; here the
+  server and client are one product with one contract, and the matrix would be
+  a second document to keep true for no independence. **Rejected: `-rc`
+  versions.** Debian's `~`, PEP 440's `rc` and Nix's string comparison would all
+  need mapping for a release that the draft already represents. **Rejected:
+  publishing from `main`.** A branch is not a release; it is where the next one
+  is written.
+
 ## Platform ground truth
 
 Facts about Linux, Postgres, Python, and Nix that the design must assume.

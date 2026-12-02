@@ -33,6 +33,25 @@ It is a demonstration image, not a deployment: the password is public, there is
 no TLS, and the whole system runs in RAM, so nothing survives a reboot. The
 console says so at every login.
 
+## Releases
+
+A release is one version for the whole appliance — the server, the client, the
+admin CLI and the contracts — with every platform's artifact published together
+(D135). `main` is the development line; install a tag.
+
+| What you are installing | Where |
+|---|---|
+| Server on NixOS | `github:lukebodmer/neuman/v0.2.0`, `services.neuman` |
+| Server on Ubuntu 24.04 | the `.deb` from the release, or the apt repository |
+| Client on NixOS | the same tag, `homeModules.neuman-client` |
+| Client on Ubuntu 24.04 | `neuman-client_<version>_amd64.deb` |
+| Client on macOS 14+ | the signed, notarised `.pkg` |
+
+The [latest release](https://github.com/lukebodmer/neuman/releases/latest) has
+the artifacts, `SHA256SUMS`, and `release.json` — the version, schema and wire
+shape the site and `release.json`-aware tools read. `docs/releases/README.md`
+is the process; `docs/setup.md` is the install.
+
 ## Models
 
 Neuman runs open-weight models on the appliance's own GPU (D78) and speaks to
@@ -233,9 +252,9 @@ public URL.
 
 ## Status
 
-`0.1.0`, the first release, and in daily use on real hardware. The schema and the
-wire contracts are frozen from here: a change is a new migration (D103) or a new
-contract version. Today the appliance:
+`0.2.0`, the first unified release, and in daily use on real hardware. The
+schema and the wire contracts are frozen from 0.1.0: a change is a new migration
+(D103) or a new contract version. Today the appliance:
 
 - authenticates people against its own account store and governs each one's
   agent by role: tools, paths, models and how much it asks;

@@ -1,0 +1,169 @@
+# Releases
+
+One version for the whole appliance, one tag, every platform's artifact attached
+to one release (D135). `main` is the development line; a release is a tag, and a
+tag is not published until a person has installed from its draft.
+
+## What a release contains
+
+| Component | NixOS | Ubuntu 24.04 | macOS |
+|---|---|---|---|
+| Server | the flake tag | `neuman_<version>+deb<N>_amd64.deb` | — |
+| Client | the flake tag | `neuman-client_<version>_amd64.deb` | `Neuman-<version>.pkg` |
+
+Plus `SHA256SUMS` and `release.json`. The NixOS artifact is the tag itself — no
+binary is attached, because the flake is the distribution. `+deb<N>` is a Debian
+revision for rebuilding the package of one release, not a product version.
+
+`release.json` is the website's input. It is attached to every release and is
+also available at the stable URL
+`https://github.com/lukebodmer/neuman/releases/latest/download/release.json`:
+
+```json
+{
+  "version": "0.2.0",
+  "tag": "v0.2.0",
+  "generated_at": "2026-12-02T10:00:00+00:00",
+  "schema": 7,
+  "rpc": 2,
+  "min_client": "0.1.1",
+  "notes": "https://github.com/lukebodmer/neuman/releases/tag/v0.2.0",
+  "assets": [{"name": "neuman_0.2.0+deb1_amd64.deb", "sha256": "…", "size": 7864320}]
+}
+```
+
+A download page can use `releases/latest/download/<asset>` for the artifacts and
+read `release.json` for the version and compatibility line; no API key and no
+hand-edited version.
+
+## Cutting a release
+
+1. **Set the version.** Edit `VERSION`, then every value
+   `deploy/release/check_version.py` names, and run it:
+
+   ```bash
+   python3 deploy/release/check_version.py
+   ```
+
+   The check is in `nix flake check` and in CI; a half-finished bump fails the
+   release workflow before anything is built.
+
+2. **Write the notes.** `docs/releases/<version>.md` is required: the workflow
+   uses it as the release body. It should say what changed, the compatibility
+   line (schema, RPC, minimum client), whether the release migrates, and the
+   per-platform install commands.
+
+3. **Run the release gate on a machine that can boot the appliance.** CI runs
+   contracts, the unit suites, lint and every package build, but not the VM
+   tests — hosted runners have no KVM. Before tagging:
+
+   ```bash
+   nix flake check            # includes the VM tests; slow, worth it
+   ```
+
+4. **Commit and tag.**
+
+   ```bash
+   git add -A && git commit -m "Release 0.2.0"
+   git tag -s v0.2.0 -m "Neuman 0.2.0"
+   git push origin main v0.2.0
+   ```
+
+   The tag starts `release.yml`. It repeats the fast checks as a `gate` job,
+   then creates a **draft** release, builds the debs on Linux, and
+   builds/signs/notarises the `.pkg` on an Apple-silicon runner. A red gate
+   means no draft and nothing to publish. Nothing is public yet.
+
+5. **Test from the draft.** The assets are attached to a draft but are not
+   visible to anyone else; `gh release download v0.2.0` works with your token.
+
+   ```bash
+   gh release download v0.2.0 -R lukebodmer/neuman --dir /tmp/0.2.0
+   ```
+
+   Install on the Ubuntu machine, the Mac and a NixOS host (`github:…/v0.2.0`),
+   and run `deploy/ubuntu/smoke.sh`, `neuman-client doctor`, and a login. The
+   draft is the release candidate; the bytes you test are the bytes published.
+
+6. **Publish.** Run the **publish** workflow from the Actions tab, or:
+
+   ```bash
+   gh release edit v0.2.0 --draft=false
+   ```
+
+   Then build and publish the apt repository from the same artifacts:
+
+   ```bash
+   mkdir -p /tmp/neuman-repo
+   deploy/ubuntu/repo.sh /tmp/neuman-repo \
+     /tmp/0.2.0/neuman_0.2.0+deb1_amd64.deb \
+     /tmp/0.2.0/neuman-client_0.2.0_amd64.deb
+   # with NEUMAN_REPO_KEY set, InRelease and Release.gpg are written; host the
+   # tree and keep every older version in pool/ for rollback
+   ```
+
+   The site reads `release.json`; nothing there needs a version typed by hand.
+
+## If a build fails before publication
+
+Delete the draft and the tag, fix, and tag again. Before publication a tag is
+still a proposal:
+
+```bash
+gh release delete v0.2.0 --yes
+git tag -d v0.2.0
+git push origin :refs/tags/v0.2.0
+```
+
+After publication, never move a tag. A fix is a new patch version.
+
+## GitHub configuration
+
+The macOS job needs these in **Settings → Secrets and variables → Actions**:
+
+| Name | Kind | What |
+|---|---|---|
+| `MACOS_SIGNING_P12` | secret | base64 of a `.p12` holding **Developer ID Application** and **Developer ID Installer** with their private keys |
+| `MACOS_SIGNING_P12_PASSWORD` | secret | the `.p12` export password |
+| `APPLE_ID` | secret | the Apple Developer account's email |
+| `APPLE_TEAM_ID` | secret | the team identifier |
+| `APPLE_APP_PASSWORD` | secret | an app-specific password for `notarytool` |
+| `MACOS_CODESIGN_ID` | variable | `Developer ID Application: Name (TEAMID)` |
+| `MACOS_INSTALLER_ID` | variable | `Developer ID Installer: Name (TEAMID)` |
+
+Exporting the `.p12`: in Keychain Access, select both Developer ID identities
+and their private keys, **Export**, choose `.p12`, set a password, then
+`base64 -i cert.p12 | pbcopy`. The identities are visible with
+`security find-identity -v -p codesigning`.
+
+Create an **environment** named `release` under **Settings → Environments** and
+add yourself as a required reviewer. `publish.yml` names it, so publishing asks
+for that second press. If the environment does not exist, the publish workflow
+runs without protection — create it before the first release.
+
+The five secrets and the two variables are **repository-level**, not environment
+secrets: `release.yml`'s macOS job builds the draft and does not run in the
+`release` environment. Putting them under the environment would leave the
+macOS job unable to see them. The environment protects only the publish step.
+
+After setting them, run the **verify-signing** workflow from the Actions tab.
+It imports the identities, checks both are present, and calls
+`xcrun notarytool history`; a green run means the `.p12`, its password and the
+app-specific password all work before a tag exists. It builds and signs
+nothing.
+
+Tag protection is worth enabling for `v*` so a tag cannot be moved without
+noticing. The release workflow does not need a personal token; the repository's
+`GITHUB_TOKEN` has `contents: write` for releases.
+
+## What this deliberately does not do
+
+- **No VM tests in CI.** Hosted runners have no KVM; the appliance tests run on
+  the maintainer's machine (`nix flake check`) and must pass before a tag. A
+  future self-hosted runner can take them, with the same command.
+- **No automatic publication.** The signing keys and the apt repository are the
+  trust root; a tag starts a build, not a ship. The cost is one manual step per
+  release; the benefit is that a compromised token cannot publish an update.
+- **No per-platform versions.** The client and server share a wire contract and
+  a floor, so they release together. A component that needs an independent line
+  is a decision to argue, not a default (D135).
