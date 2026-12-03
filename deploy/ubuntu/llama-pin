@@ -1,0 +1,30 @@
+# The llama.cpp build the Ubuntu packages carry (D137).
+#
+# A pin is a Neuman release: bumping it changes the package version, the
+# SHA-256s below and the release notes. The tag is an upstream `b####`
+# prerelease, not a stable `vX.Y.Z` asset; llama.cpp's release workflow builds
+# these on Ubuntu 24.04 from every master commit. Repackaging that build is what
+# keeps a CUDA toolkit and a compiler matrix out of Neuman's CI. The cost is
+# stated in D137: Neuman owns the pin, the mirror-or-vanish risk and the
+# security-update cadence.
+#
+# The asset names are assembled from LLAMA_BUILD so the three tarballs cannot
+# name different builds. `LLAMA_CUDA_PTX` and `LLAMA_CUDA_SASS` are the promise
+# the package test checks with cuobjdump: Volta is PTX (`70`), not a cubin, so
+# a V100 runs it through the driver's JIT; Ampere, Ada and Blackwell 120 have
+# SASS. The upstream default architecture list is in
+# ggml/src/ggml-cuda/CMakeLists.txt at this tag.
+LLAMA_BUILD=b12939
+LLAMA_CUDA_FLAVOUR=cuda-12.8
+
+LLAMA_CPU_ASSET="llama-${LLAMA_BUILD}-bin-ubuntu-x64.tar.gz"
+LLAMA_CPU_SHA256=eebe8be35ecdb31d4c34ee1c80bcc3e8b197c5373874a37818e170d60679cdd6
+
+LLAMA_CUDA_ASSET="llama-${LLAMA_BUILD}-bin-ubuntu-${LLAMA_CUDA_FLAVOUR}-x64.tar.gz"
+LLAMA_CUDA_SHA256=7daafb3c353abf1405e33dbe4ab47a6d076bbea456ebfebece91d7b11c9e5a7e
+
+LLAMA_CUDART_ASSET="cudart-llama-${LLAMA_BUILD}-bin-ubuntu-${LLAMA_CUDA_FLAVOUR}-x64.tar.gz"
+LLAMA_CUDART_SHA256=5027503ef963accdd2957c8c1cef4ab64bd9c64dc7db2f41f5071a8dd6763cd2
+
+LLAMA_CUDA_PTX="50 61 70 75 80 90"
+LLAMA_CUDA_SASS="86 89 120a"

@@ -6,12 +6,16 @@
 # an operator who already has sudo does not need a daemon to do it for them.
 # It writes /etc/neuman/server.env, generates a self-signed certificate when
 # asked, opens the port in ufw when ufw is active, and restarts the unit.
+# `--local-models` is the second job: it installs the optional neuman-llama-*
+# package, writes /etc/neuman/runtime.env and enables the runtime (D137). It is
+# the one path in this command that runs apt.
 #
 # It is deliberately idempotent: run it again with different values to change
 # them. It never touches the database, the state directory or the audit log.
 set -euo pipefail
 
 ENV_FILE=${NEUMAN_ENV_FILE:-/etc/neuman/server.env}
+RUNTIME_ENV=${NEUMAN_RUNTIME_ENV:-/etc/neuman/runtime.env}
 TLS_DIR=${NEUMAN_TLS_DIR:-/etc/neuman/tls}
 CERT=$TLS_DIR/cert.pem
 KEY=$TLS_DIR/key.pem
@@ -26,6 +30,8 @@ NO_TLS=0
 DRY_RUN=0
 RESTART=1
 ALLOW=()
+LOCAL_MODELS=0
+LOCAL_VARIANT=""
 
 say() { printf '%s\n' "$*"; }
 warn() { printf 'neuman-setup: %s\n' "$*" >&2; }
@@ -49,6 +55,11 @@ Usage: sudo neuman-setup [options]
   --tls-cert PATH      use an existing certificate (with --tls-key)
   --tls-key PATH       use an existing private key (with --tls-cert)
   --no-tls             serve plain HTTP; clients off this machine refuse it
+  --local-models[=V]   choose and install the llama-server this machine can
+                       run (cpu or cuda12), write its path to
+                       /etc/neuman/runtime.env and enable the runtime unit.
+                       Without =V the GPU is detected. Needs the Neuman apt
+                       repository; a machine with no NVIDIA GPU gets cpu.
   --dry-run            print what would change and change nothing
   --no-restart         write the files and leave the unit alone
   -h, --help           this text
@@ -67,6 +78,8 @@ while [ $# -gt 0 ]; do
         --tls-cert) TLS_CERT=${2:?--tls-cert needs a value}; shift 2 ;;
         --tls-key) TLS_KEY=${2:?--tls-key needs a value}; shift 2 ;;
         --no-tls) NO_TLS=1; shift ;;
+        --local-models) LOCAL_MODELS=1; shift ;;
+        --local-models=*) LOCAL_MODELS=1; LOCAL_VARIANT=${1#*=}; shift ;;
         --dry-run) DRY_RUN=1; shift ;;
         --no-restart) RESTART=0; shift ;;
         -h|--help) usage; exit 0 ;;
@@ -88,6 +101,10 @@ fi
 if [ "$NO_TLS" -eq 1 ] && { [ "$SELF_SIGNED" -eq 1 ] || [ -n "$TLS_CERT" ]; }; then
     die "--no-tls contradicts --self-signed/--tls-cert"
 fi
+case "$LOCAL_VARIANT" in
+    "" | cpu | cuda12) ;;
+    *) die "--local-models variant must be cpu or cuda12, not '$LOCAL_VARIANT'" ;;
+esac
 if [ -n "$PORT" ] && ! [[ "$PORT" =~ ^[0-9]+$ ]]; then
     die "--port is not a number: $PORT"
 fi
@@ -212,14 +229,18 @@ sed_escape() {
     printf '%s' "$1" | sed -e 's/[\\&|]/\\&/g'
 }
 
-set_env() {
-    local key=$1 value=$2 escaped
+set_env_in() {
+    local file=$1 key=$2 value=$3 escaped
     escaped=$(sed_escape "$value")
-    if grep -qE "^[[:space:]]*#?[[:space:]]*$key=" "$ENV_FILE"; then
-        sed -i -E "s|^[[:space:]]*#?[[:space:]]*$key=.*|$key=$escaped|" "$ENV_FILE"
+    if grep -qE "^[[:space:]]*#?[[:space:]]*$key=" "$file"; then
+        sed -i -E "s|^[[:space:]]*#?[[:space:]]*$key=.*|$key=$escaped|" "$file"
     else
-        printf '%s=%s\n' "$key" "$value" >>"$ENV_FILE"
+        printf '%s=%s\n' "$key" "$value" >>"$file"
     fi
+}
+
+set_env() {
+    set_env_in "$ENV_FILE" "$1" "$2"
 }
 
 if [ "$DRY_RUN" -eq 1 ]; then
@@ -275,6 +296,99 @@ if [ "${#ALLOW[@]}" -gt 0 ]; then
             warn "  iptables -A INPUT -p tcp --dport $PORT -s $source -j ACCEPT"
         done
     fi
+fi
+
+# -- local models ----------------------------------------------------------------
+
+# The variant is a reading of the hardware, not an install-order accident
+# (D137). `--local-models=cpu` or `=cuda12` overrides it for a card the
+# package's promised arches do not cover.
+detect_local_variant() {
+    if [ -n "$LOCAL_VARIANT" ]; then
+        printf '%s' "$LOCAL_VARIANT"
+        return
+    fi
+    if ! command -v nvidia-smi >/dev/null 2>&1; then
+        printf 'cpu'
+        return
+    fi
+    local compute
+    compute=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null \
+        | head -1 | tr -d '[:space:]')
+    case "$compute" in
+        7.* | 8.* | 9.* | 12.*) printf 'cuda12' ;;
+        *) printf 'cpu' ;;
+    esac
+}
+
+gpu_summary() {
+    if ! command -v nvidia-smi >/dev/null 2>&1; then
+        printf 'no nvidia-smi on PATH'
+        return
+    fi
+    local line
+    line=$(nvidia-smi --query-gpu=name,memory.total,compute_cap,driver_version \
+        --format=csv,noheader 2>/dev/null | head -1)
+    if [ -n "$line" ]; then
+        printf '%s' "$line"
+    else
+        printf 'nvidia-smi named no GPU'
+    fi
+}
+
+install_local_models() {
+    local variant package manifest path backup
+    variant=$(detect_local_variant)
+    package=neuman-llama-$variant
+    manifest=/usr/share/neuman/llama-$variant.json
+
+    say "local models: $(gpu_summary)"
+    case "$variant" in
+        cuda12) say "using $package (CUDA 12.8); hosted providers work without it" ;;
+        cpu) say "using $package (CPU, slower); hosted providers work without it" ;;
+    esac
+
+    if [ "$DRY_RUN" -eq 1 ]; then
+        say "would install $package from apt"
+        say "would write NEUMAN_LLAMA_SERVER to $RUNTIME_ENV and enable neuman-runtime"
+        return
+    fi
+
+    [ -r "$RUNTIME_ENV" ] || die "$RUNTIME_ENV is missing; is the neuman package installed?"
+    if ! dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -q "install ok installed"; then
+        say "installing $package"
+        if ! DEBIAN_FRONTEND=noninteractive apt-get install -y "$package"; then
+            die "could not install $package; is the Neuman apt repository configured? docs/platforms.md#ubuntu-2404 names it"
+        fi
+    else
+        say "$package is already installed"
+    fi
+
+    [ -r "$manifest" ] || die "$manifest is missing; $package installed without its manifest"
+    path=$(sed -n 's/.*"path": "\(.*\)".*/\1/p' "$manifest" | head -1)
+    [ -n "$path" ] || die "$manifest does not name a path"
+    [ -x "$path" ] || die "$path is not executable"
+
+    backup="$RUNTIME_ENV.bak"
+    cp -a "$RUNTIME_ENV" "$backup"
+    set_env_in "$RUNTIME_ENV" NEUMAN_LLAMA_SERVER "$path"
+    say "wrote NEUMAN_LLAMA_SERVER=$path to $RUNTIME_ENV (previous copy at $backup)"
+
+    if [ "$RESTART" -eq 1 ] && [ -d /run/systemd/system ]; then
+        systemctl enable neuman-runtime.service >/dev/null 2>&1 || true
+        if ! systemctl restart neuman-runtime.service; then
+            warn "neuman-runtime did not start; journalctl -u neuman-runtime -n 50 names why"
+            exit 1
+        fi
+        say "enabled and restarted neuman-runtime"
+    else
+        say "left neuman-runtime alone; enable it with: systemctl enable --now neuman-runtime"
+    fi
+    say "download a model from Models → On this machine in the administration page"
+}
+
+if [ "$LOCAL_MODELS" -eq 1 ]; then
+    install_local_models
 fi
 
 # -- restart ---------------------------------------------------------------------

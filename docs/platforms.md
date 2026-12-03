@@ -76,20 +76,37 @@ file to find.
 - The weights fetcher is in the package and runs as its own unit
   (`neuman-fetch.service`), because the administration page downloads model
   files through it. The local-model host (`neuman-runtime.service`) is also in
-  the package but is not enabled: it needs `NEUMAN_LLAMA_SERVER`, which means a
-  `llama-server` the distribution supplies. Install one, name it in
-  `/etc/neuman/runtime.env`, then `systemctl enable --now
-  neuman-runtime.service`.
+  the package. From 0.3.0 the engine is a package too:
+
+  ```bash
+  sudo neuman-setup --local-models
+  ```
+
+  The command reads the NVIDIA device and its compute capability, explains
+  which build it is choosing, installs `neuman-llama-cuda12` (CUDA 12.8) or
+  `neuman-llama-cpu` from the same apt repository, writes
+  `NEUMAN_LLAMA_SERVER` in `/etc/neuman/runtime.env` and enables the unit. It
+  is idempotent and `--dry-run` prints the package and path without changing
+  anything. **No GPU is a supported answer:** the command installs the CPU
+  build, which is slower but needs nothing beyond the package. The two
+  packages conflict, because the runtime starts one engine; the variant is a
+  reading of the hardware or an explicit `--local-models=cpu`/`=cuda12`, never
+  an accident of install order (D137). `neuman-admin doctor` names the installed
+  engine, its upstream build and path, and warns when a CUDA engine has no
+  sampled GPU or a card below the package's Volta floor; the GPU sampler records
+  the driver version and compute capability for that check.
 - GPU telemetry is a oneshot sampler on a 15-second timer
   (`neuman-gpu-sample.timer`), so the administration page shows the cards
   before a model is loaded; the runtime host also runs the sampler when a
-  model loads or unloads. A machine with no NVIDIA device skips the service.
-- **Building `llama-server`.** Ubuntu 24.04 packages no llama.cpp, so the
-  local-model host needs one built for the card. Read the compute capability
-  (`nvidia-smi --query-gpu=name,compute_cap --format=csv`) and use that number
-  in `CMake`; a V100 is compute 7.0, which CUDA 13 no longer targets, so use
-  CUDA 12.9 for it. Install the result where the `neuman` user can execute it
-  — `/usr/local/bin`, not a home directory, because the unit has
+  model loads or unloads. A machine with no NVIDIA device skips the service,
+  and `smoke.sh` treats that as information rather than a failed install.
+- **Fallback: a card the packages do not cover.** The packages promise Volta
+  (sm_70) through Blackwell 120, with Volta as PTX rather than native SASS.
+  An older or unusual card can still build llama.cpp itself; read the compute
+  capability (`nvidia-smi --query-gpu=name,compute_cap --format=csv`) and use
+  that number in `CMake`. A V100 is compute 7.0, which CUDA 13 no longer
+  targets, so use CUDA 12.9 for it. Install the result where the `neuman` user
+  can execute it — `/usr/local/bin`, not a home directory, because the unit has
   `ProtectHome=true`:
 
   ```bash
@@ -121,11 +138,27 @@ neuman-admin status
 ```
 
 With the repository configured, the same step is `sudo apt update && sudo apt
-install --only-upgrade neuman`. The package version is the release version plus
-a Debian revision (`0.2.1+deb1`), and that revision moves only when the package
-is rebuilt without a source change; `/versions` and the client's floor compare
-the release version, which every part of a release shares (D135). A packaging
-revision upgrades the un-revisioned package of the same release.
+install --only-upgrade neuman`. **If a `neuman-llama-*` package is installed,
+upgrade it in the same step** — `sudo apt install --only-upgrade neuman
+neuman-llama-cuda12`, or simply `sudo apt upgrade`. The llama package depends
+on the exact server release, so upgrading the server alone leaves that
+dependency unsatisfied; the server package's apt blacklist also keeps both out
+of unattended-upgrades (D111, D137). The package version is the release version
+plus a Debian revision (`0.3.0+deb1`), and that revision moves only when the
+package is rebuilt without a source change; `/versions` and the client's floor
+compare the release version, which every part of a release shares (D135). A
+packaging revision upgrades the un-revisioned package of the same release. The
+llama package's version carries the upstream build too
+(`0.3.0+llama.b12939+deb1`), so a new pin is a new package even when the
+product version has not moved.
+
+**`/etc/neuman/runtime.env` is a conffile.** An upgrade that changes its
+comments prompts; keeping the current file (the default) preserves the
+`NEUMAN_LLAMA_SERVER` path `neuman-setup` wrote. Accepting the package's new
+version resets that path to the commented default, so run
+`sudo neuman-setup --local-models` again afterwards. The same is true of
+`server.env`: keeping the current file is the safe answer for a configured
+appliance.
 
 **From 0.1.0 with conversations or tasks.** `0004_machine_required.sql` stops
 the server once and prints the SQL that names the computer for rows written

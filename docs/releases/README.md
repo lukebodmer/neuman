@@ -10,25 +10,32 @@ tag is not published until a person has installed from its draft.
 |---|---|---|---|
 | Server | the flake tag | `neuman_<version>+deb<N>_amd64.deb` | — |
 | Client | the flake tag | `neuman-client_<version>_amd64.deb` | `Neuman-<version>.pkg` |
+| Local models | the flake's `llama-cpp` | `neuman-llama-cpu_<version>+llama.<build>+deb<N>_amd64.deb` and `neuman-llama-cuda12_…` | — |
+
+The llama packages carry the pinned upstream build in their version and are
+Ubuntu-only; the NixOS module builds `pkgs.llama-cpp` instead. They are
+optional artifacts, but they are part of the same release and the same
+`release.json`/`SHA256SUMS` (D135, D137).
 
 Plus `SHA256SUMS` and `release.json`. The NixOS artifact is the tag itself — no
 binary is attached, because the flake is the distribution. `+deb<N>` is a Debian
 revision for rebuilding the package of one release, not a product version.
 
-`release.json` is the website's input. It is attached to every release and is
-also available at the stable URL
+`release.json` is the website's input. It lists every asset, including the
+llama packages when they ship. It is attached to every release and is also
+available at the stable URL
 `https://github.com/lukebodmer/neuman/releases/latest/download/release.json`:
 
 ```json
 {
-  "version": "0.2.1",
-  "tag": "v0.2.1",
+  "version": "0.3.0",
+  "tag": "v0.3.0",
   "generated_at": "2026-12-02T10:00:00+00:00",
   "schema": 7,
   "rpc": 2,
   "min_client": "0.1.1",
-  "notes": "https://github.com/lukebodmer/neuman/releases/tag/v0.2.1",
-  "assets": [{"name": "neuman_0.2.1+deb1_amd64.deb", "sha256": "…", "size": 7864320}]
+  "notes": "https://github.com/lukebodmer/neuman/releases/tag/v0.3.0",
+  "assets": [{"name": "neuman_0.3.0+deb1_amd64.deb", "sha256": "…", "size": 7864320}]
 }
 ```
 
@@ -64,9 +71,9 @@ hand-edited version.
 4. **Commit and tag.**
 
    ```bash
-   git add -A && git commit -m "Release 0.2.1"
-   git tag -a v0.2.1 -m "Neuman 0.2.1"
-   git push origin main v0.2.1
+   git add -A && git commit -m "Release 0.3.0"
+   git tag -a v0.3.0 -m "Neuman 0.3.0"
+   git push origin main v0.3.0
    ```
 
    **The tag is annotated, not signed.** There is no release signing key in
@@ -88,20 +95,20 @@ hand-edited version.
    schedule: when the label goes, change the label, not the product's minimum.
 
 5. **Test from the draft.** The assets are attached to a draft but are not
-   visible to anyone else; `gh release download v0.2.1` works with your token.
+   visible to anyone else; `gh release download v0.3.0` works with your token.
 
    ```bash
-   gh release download v0.2.1 -R lukebodmer/neuman --dir /tmp/0.2.1
+   gh release download v0.3.0 -R lukebodmer/neuman --dir /tmp/0.3.0
    ```
 
-   Install on the Ubuntu machine, the Mac and a NixOS host (`github:…/v0.2.1`),
+   Install on the Ubuntu machine, the Mac and a NixOS host (`github:…/v0.3.0`),
    and run `deploy/ubuntu/smoke.sh`, `neuman-client doctor`, and a login. The
    draft is the release candidate; the bytes you test are the bytes published.
 
 6. **Publish.** Run the **publish** workflow from the Actions tab, or:
 
    ```bash
-   gh release edit v0.2.1 --draft=false
+   gh release edit v0.3.0 --draft=false
    ```
 
    Then build and publish the apt repository from the same artifacts:
@@ -109,11 +116,18 @@ hand-edited version.
    ```bash
    mkdir -p /tmp/neuman-repo
    deploy/ubuntu/repo.sh /tmp/neuman-repo \
-     /tmp/0.2.1/neuman_0.2.1+deb1_amd64.deb \
-     /tmp/0.2.1/neuman-client_0.2.1_amd64.deb
+     /tmp/0.3.0/neuman_0.3.0+deb1_amd64.deb \
+     /tmp/0.3.0/neuman-client_0.3.0_amd64.deb \
+     /tmp/0.3.0/neuman-llama-cpu_0.3.0+llama.b12939+deb1_amd64.deb \
+     /tmp/0.3.0/neuman-llama-cuda12_0.3.0+llama.b12939+deb1_amd64.deb
    # with NEUMAN_REPO_KEY set, InRelease and Release.gpg are written; host the
    # tree and keep every older version in pool/ for rollback
    ```
+
+   The CUDA package is ~790 MB, so `pool/` now grows by most of a gigabyte per
+   release. Keep the versions an operator may roll back to and prune older ones;
+   a rollback is a restore from backup anyway, and the apt pool is not a backup
+   (D111, D137).
 
    The site reads `release.json`; nothing there needs a version typed by hand.
 
@@ -123,9 +137,9 @@ Delete the draft and the tag, fix, and tag again. Before publication a tag is
 still a proposal:
 
 ```bash
-gh release delete v0.2.1 --yes
-git tag -d v0.2.1
-git push origin :refs/tags/v0.2.1
+gh release delete v0.3.0 --yes
+git tag -d v0.3.0
+git push origin :refs/tags/v0.3.0
 ```
 
 After publication, never move a tag. A fix is a new patch version.

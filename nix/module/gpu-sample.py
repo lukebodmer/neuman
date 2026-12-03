@@ -27,7 +27,14 @@ import subprocess
 import sys
 import time
 
+# The fields every driver understands. `driver_version` and `compute_cap` are
+# extra: the doctor needs them to say whether an installed CUDA engine can run
+# on this card (D137), but an older driver rejects `compute_cap` outright. A
+# sampler that reported no GPU at all because one optional field was unknown
+# would regress every panel on that driver, so the query is retried without
+# them and the device is still reported with what it could answer.
 GPU_FIELDS = ("index", "name", "memory.used", "memory.total", "utilization.gpu")
+EXTRA_FIELDS = ("driver_version", "compute_cap")
 
 
 def _run(args: list[str]) -> tuple[str | None, str]:
@@ -63,36 +70,47 @@ def _run(args: list[str]) -> tuple[str | None, str]:
     return done.stdout.decode("utf-8", "replace"), ""
 
 
+def _query(smi: str, fields: tuple[str, ...]) -> tuple[str | None, str]:
+    return _run([smi, f"--query-gpu={','.join(fields)}", "--format=csv,noheader,nounits"])
+
+
 def _devices(smi: str) -> tuple[list[dict[str, object]], str]:
-    out, why = _run(
-        [
-            smi,
-            f"--query-gpu={','.join(GPU_FIELDS)}",
-            "--format=csv,noheader,nounits",
-        ]
-    )
+    fields = (*GPU_FIELDS, *EXTRA_FIELDS)
+    out, why = _query(smi, fields)
+    if out is None:
+        # A driver that does not know `compute_cap` still knows the driver
+        # version; the doctor can say the capability is unsampled rather than
+        # the whole sample being missing.
+        fields = (*GPU_FIELDS, "driver_version")
+        out, why = _query(smi, fields)
+    if out is None:
+        fields = GPU_FIELDS
+        out, why = _query(smi, fields)
     if out is None:
         return [], why
 
     devices: list[dict[str, object]] = []
     for line in out.splitlines():
         parts = [part.strip() for part in line.split(",")]
-        if len(parts) != len(GPU_FIELDS):
+        if len(parts) != len(fields):
             continue
         try:
-            devices.append(
-                {
-                    "index": int(parts[0]),
-                    "name": parts[1],
-                    "memory_used_mb": int(parts[2]),
-                    "memory_total_mb": int(parts[3]),
-                    "utilization_pct": int(parts[4]),
-                }
-            )
+            device: dict[str, object] = {
+                "index": int(parts[0]),
+                "name": parts[1],
+                "memory_used_mb": int(parts[2]),
+                "memory_total_mb": int(parts[3]),
+                "utilization_pct": int(parts[4]),
+            }
         except ValueError:
             # A field that is not a number — `[N/A]` on some drivers — makes that
             # one device unreportable rather than the whole sample.
             continue
+        if "driver_version" in fields:
+            device["driver_version"] = parts[fields.index("driver_version")]
+        if "compute_cap" in fields:
+            device["compute_cap"] = parts[fields.index("compute_cap")]
+        devices.append(device)
     return devices, ""
 
 

@@ -23,7 +23,7 @@ document is the NixOS path.
 # A release is a tag. `main` is development and moves under you; a deployment
 # should pin the version it was tested with (D135). Use a `path:` input only
 # while working on Neuman itself.
-neuman.url = "github:lukebodmer/neuman/v0.2.1";
+neuman.url = "github:lukebodmer/neuman/v0.3.0";
 neuman.inputs.nixpkgs.follows = "nixpkgs";
 ```
 
@@ -117,6 +117,12 @@ changes nothing. `--tls-cert`/`--tls-key` use a certificate you manage instead
 of generating one. It is a root command an administrator invokes, not a daemon
 on the appliance (D132), and it never touches the database or the state
 directory.
+
+For local models on Ubuntu, `sudo neuman-setup --local-models` is the same
+command's second job: it detects the GPU, installs one of the optional
+`neuman-llama-*` packages, writes `/etc/neuman/runtime.env` and enables the
+runtime. `platforms.md#ubuntu-2404` has the variant rules and the source-build
+fallback for a card the packages do not cover.
 
 Whichever you chose, the administration page's **Network → Connections** page
 reports what is actually in force — loopback or network, the port, whether TLS

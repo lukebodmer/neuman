@@ -19,6 +19,10 @@ parses for one and not the other is a dispatch that fails on the far side.
 
 from __future__ import annotations
 
+import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -985,6 +989,60 @@ def test_the_sampler_reports_why_it_found_nothing():
         "the failure reason does not read stdout; nvidia-smi prints the version "
         f"mismatch there, so this reports a useless `exit 18`: {body.strip()[:200]}"
     )
+
+
+def _fake_smi(tmp_path: Path, body: str) -> Path:
+    script = tmp_path / "nvidia-smi"
+    script.write_text("#!/bin/sh\n" + body, encoding="utf-8")
+    script.chmod(0o755)
+    return script
+
+
+def _sample_with(tmp_path: Path, script: Path) -> dict:
+    sampler = Path(__file__).parent.parent.parent / "nix" / "module" / "gpu-sample.py"
+    output = tmp_path / "state.json"
+    subprocess.run(
+        [sys.executable, str(sampler), str(output)],
+        env={**os.environ, "NEUMAN_NVIDIA_SMI": str(script)},
+        check=True,
+    )
+    return json.loads(output.read_text(encoding="utf-8"))
+
+
+def test_the_sampler_records_the_driver_and_compute_capability(tmp_path):
+    """The doctor needs the card's capability to judge an installed engine."""
+
+    script = _fake_smi(
+        tmp_path,
+        """case "$*" in
+  *--query-gpu=*compute_cap*) printf '0, Fake GPU, 1024, 24576, 5, 535.0, 7.0\\n' ;;
+  *--query-gpu=*) printf '0, Fake GPU, 1024, 24576, 5, 535.0\\n' ;;
+  *) exit 0 ;;
+esac
+""",
+    )
+    report = _sample_with(tmp_path, script)
+    device = report["devices"][0]
+    assert device["driver_version"] == "535.0"
+    assert device["compute_cap"] == "7.0"
+
+
+def test_the_sampler_still_reports_a_gpu_when_compute_capability_is_unknown(tmp_path):
+    """An older driver rejects `compute_cap`; that must not hide the GPU."""
+
+    script = _fake_smi(
+        tmp_path,
+        """case "$*" in
+  *compute_cap*) exit 1 ;;
+  *--query-gpu=*) printf '0, Fake GPU, 1024, 24576, 5, 535.0\\n' ;;
+  *) exit 0 ;;
+esac
+""",
+    )
+    report = _sample_with(tmp_path, script)
+    device = report["devices"][0]
+    assert device["driver_version"] == "535.0"
+    assert "compute_cap" not in device
 
 
 def _resolver():

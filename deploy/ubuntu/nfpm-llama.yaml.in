@@ -1,0 +1,48 @@
+# nfpm's description of a Neuman llama-server package (D137).
+#
+# `build-llama-deb.sh` substitutes the placeholders and runs `nfpm package`
+# once per variant. There are two packages, and they conflict: the runtime
+# starts one llama-server, so two variants installed at once would make "which
+# binary ran" an accident of install order. `neuman-setup --local-models`
+# chooses the variant and writes its path; this package does not edit
+# /etc/neuman/runtime.env, enable the unit or switch a symlink. Installing it
+# is a file install, and the operator's next command is the decision.
+name: "@PACKAGE@"
+arch: amd64
+platform: linux
+version: "@PACKAGE_VERSION@"
+section: misc
+priority: optional
+maintainer: Luke Bodmer <lukejbodmer@gmail.com>
+vendor: Private AI Solutions
+homepage: https://privateai.solutions
+description: |
+  @DESCRIPTION@
+
+  The package carries the whole llama.cpp build tree, not a single binary:
+  the release build uses GGML_BACKEND_DL and GGML_CPU_ALL_VARIANTS, so
+  llama-server resolves libggml-* from its own directory. The CUDA variant
+  also carries libcudart, libcublas and libcublasLt from upstream's cudart
+  bundle.
+  Install neuman-llama-cpu or neuman-llama-cuda12, not both; they conflict.
+depends:
+  # The package is tied to the release that introduced it, so an appliance
+  # cannot end up with a runtime from one release and a server from another.
+  - neuman (= @NEUMAN_VERSION@)
+  # The upstream binary links libgomp.so.1 (OpenMP) and a minimal Ubuntu cloud
+  # image does not install it; the VM test found the missing library before the
+  # package could reach an appliance.
+  - libgomp1
+conflicts:
+  - "@CONFLICT@"
+license: MIT
+contents:
+  - src: "@STAGE@/usr/lib/neuman/@DIR@"
+    dst: "/usr/lib/neuman/@DIR@"
+  # The variant, upstream build and architecture promise, for doctor and
+  # neuman-setup to read without executing the binary (D136).
+  - src: "@STAGE@/usr/share/neuman/@DIR@.json"
+    dst: "/usr/share/neuman/@DIR@.json"
+  # llama.cpp's MIT notice, and NVIDIA's terms for the CUDA variant.
+  - src: "@STAGE@/usr/share/doc/@PACKAGE@/copyright"
+    dst: "/usr/share/doc/@PACKAGE@/copyright"

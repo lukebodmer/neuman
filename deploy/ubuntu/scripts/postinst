@@ -85,10 +85,10 @@ Until a client connects, administer the appliance over the socket:
   sudo usermod -aG neuman "$USER"     # then log out and back in
   neuman-admin bootstrap --name you
 
-Local models additionally need a CUDA `llama-server`, which Ubuntu does not
-package. After installing one, set its path in /etc/neuman/runtime.env and run:
-
-  sudo systemctl enable --now neuman-runtime.service
+Local models are a package too. `sudo neuman-setup --local-models` detects the
+GPU, installs `neuman-llama-cpu` or `neuman-llama-cuda12`, writes the path in
+/etc/neuman/runtime.env and enables the runtime. A card the packages do not
+cover still has the source-build fallback in `docs/platforms.md`.
 
 NOTE
 exit 0

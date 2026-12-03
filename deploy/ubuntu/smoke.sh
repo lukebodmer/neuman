@@ -51,13 +51,36 @@ else
     bad "GPU sampler timer is not enabled"
 fi
 
-if [ -f /run/neuman/gpu/state.json ]; then
-    pass "GPU sample present"
+# The sampler's unit has ConditionPathExists=/dev/nvidia0: an appliance with no
+# NVIDIA device is an ordinary appliance, and the service is skipped rather than
+# failing. A missing sample on such a host is the design, not a fault; only a
+# host with the device is expected to have written one (D30, N79).
+if [ -e /dev/nvidia0 ]; then
+    if [ -f /run/neuman/gpu/state.json ]; then
+        pass "GPU sample present"
+    else
+        bad "no GPU sample yet (the timer runs 30s after boot, then every 15s)"
+    fi
 else
-    bad "no GPU sample yet (the timer runs 30s after boot, then every 15s)"
+    printf 'info no NVIDIA device; the GPU sampler is skipped\n'
 fi
 
-if systemctl is-enabled --quiet neuman-runtime.service 2>/dev/null; then
+# Local models are optional. No llama package is a complete appliance with
+# hosted providers only; a llama package installed but not enabled is a setup
+# step the operator has not finished, which is what the check should say.
+llama_package=$(dpkg-query -W -f='${Package}\n' 'neuman-llama-*' 2>/dev/null | head -1)
+if [ -n "$llama_package" ]; then
+    variant=${llama_package#neuman-llama-}
+    if [ -r "/usr/share/neuman/llama-$variant.json" ]; then
+        pass "$llama_package manifest"
+    else
+        bad "$llama_package installed but /usr/share/neuman/llama-$variant.json is missing"
+    fi
+    if systemctl is-enabled --quiet neuman-runtime.service 2>/dev/null; then
+        pass "neuman-runtime enabled"
+    else
+        bad "$llama_package installed but neuman-runtime is not enabled (run: sudo neuman-setup --local-models)"
+    fi
     if systemctl is-active --quiet neuman-runtime.service 2>/dev/null; then
         pass "neuman-runtime active"
     else
@@ -70,7 +93,7 @@ if systemctl is-enabled --quiet neuman-runtime.service 2>/dev/null; then
         bad "NEUMAN_LLAMA_SERVER is unset or not executable in /etc/neuman/runtime.env"
     fi
 else
-    printf 'info neuman-runtime not enabled; local models are not configured\n'
+    printf 'info no llama package; hosted providers only\n'
 fi
 
 if command -v neuman-setup >/dev/null 2>&1; then

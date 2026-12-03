@@ -3174,6 +3174,10 @@ Final until explicitly reversed here, with a new entry.
   is one installation step beyond the package on Ubuntu, and that step is a
   C++ runtime built for the machine's accelerator.
 
+  **Reversed in part by D137:** the engine is now a Neuman package too. The
+  operator still has to choose a variant, but no longer has to build one; the
+  sentence above is kept as the reason the package did not carry it at first.
+
 - **D108 — The client also installs on Ubuntu 24.04, and the browser is the
   person's.** A `neuman-client` `.deb`, per user, with no root component: the
   client wheel, the tools (standard library only, one wrapper per manifest
@@ -4553,6 +4557,103 @@ Final until explicitly reversed here, with a new entry.
   second origin and a second place for the core's cookie to go. **Rejected:
   putting host checks in the live process.** The server unit has no device and
   no firewall access; a check that guessed would be the N73 failure again.
+
+- **D137 — Ubuntu local models are a package, and the operator chooses the
+  engine rather than building it.** D107 left `llama-server` out of the Ubuntu
+  package because Ubuntu 24.04 packages no `llama.cpp`; the runtime unit and the
+  GPU sampler shipped anyway (N200), so the one remaining step was a C++ build
+  on the appliance. That is the step that made "local models" a different
+  product on Ubuntu. From 0.3.0, Neuman publishes `neuman-llama-cpu` and
+  `neuman-llama-cuda12` from its own apt repository, and
+  `neuman-setup --local-models` detects the GPU, explains the choice, installs
+  the variant and names its path. The source build survives as the escape hatch
+  for a card the packages do not cover.
+
+  **The payload is a pinned upstream build, not a Neuman compile.** The first
+  packages carry the official `llama.cpp` Linux x64 CPU and CUDA 12.8 tarballs
+  from a pinned build tag, together with the CUDA runtime bundle upstream ships
+  beside them. Upstream's release job builds on Ubuntu 24.04, leaves
+  `CMAKE_CUDA_ARCHITECTURES` at the project's broad default, and packs the
+  whole `build/bin` tree: `llama-server`, the `libggml-*` shared libraries and
+  the backend plugins, because the build uses `GGML_BACKEND_DL=ON`. The
+  `cudart` bundle adds `libcudart`, `libcublas` and `libcublasLt`, which the
+  CUDA backend links against. Repackaging that tree avoids a CUDA toolkit and a
+  compiler matrix in Neuman's CI while proving the package, the unit and the
+  doctor path. A source build is the fallback when the static architecture
+  check or the DGX load says the pinned build is not enough; it is not the
+  default, because it makes Neuman own a CUDA build for every release.
+
+  **The whole tree, one directory, and an explicit path.** The package installs
+  under `/usr/lib/neuman/llama-<variant>/`, with the CUDA runtime libraries
+  beside the binary so the upstream `$ORIGIN` rpath resolves them. It is not a
+  single binary and it must not be installed as one. The variants
+  `Conflicts:` each other — one host, one GPU set, one runtime process — and no
+  package switches a symlink on install. `neuman-setup --local-models` writes
+  `NEUMAN_LLAMA_SERVER` into `/etc/neuman/runtime.env` and enables the unit;
+  installing a package without that command leaves the unit disabled, as
+  D107's design intended. **Why not `update-alternatives`:** its priority is a
+  static number, not a reading of the hardware. Installing a CUDA 13 package
+  after a CUDA 12 one would silently move `/usr/bin/llama-server` to a binary
+  that cannot run on a V100, and the failure would look like a broken feature
+  rather than a package choice (N98). The path in `runtime.env` is one line a
+  support call can read.
+
+  **`neuman-setup` now runs apt.** The command that used to write files now
+  installs a package, which is a real expansion of what a root command on this
+  machine does. It is still the operator's own authority, invoked and over when
+  it returns (D132), and `--dry-run` prints the package it would install and
+  the path it would write. The cost is that a setup command can now reach the
+  network and fail on a repository that is down; the benefit is that "local
+  models" is one command rather than a build.
+
+  **The architecture check is static and part of the package test.** A CUDA
+  12.8 build covers Volta as `70-virtual` — PTX, JIT-compiled on first use — and
+  Ampere/Ada/Blackwell as `86-real`, `89-real`, `120a-real`; it does not cover
+  `sm_103` or `sm_121a`. `cuobjdump --list-ptx` must show `sm_70` and
+  `--list-elf` the SASS arches, run against `libggml-cuda.so` in the CUDA
+  container. The check is evidence, not a promise: a build whose arch list was
+  never read is a build nobody can support. **The cost of PTX on a V100:** the
+  first kernel launch JITs, and the runtime's deliberately empty `HOME` makes
+  the default CUDA cache ephemeral; where that load matters, set
+  `CUDA_CACHE_PATH` to a persistent directory or build `70-real` yourself.
+
+  **The doctor names the engine, not the file.** `neuman-admin doctor` reads
+  `/usr/share/neuman/llama-<variant>.json` and the GPU sampler's file; the
+  server has no device (D30) and cannot run `nvidia-smi` or the binary itself.
+  It reports the package, upstream build and path, warns when a CUDA engine has
+  no sampled GPU, and warns when the card's compute capability is below the
+  package's Volta floor. The sampler now records the driver version and compute
+  capability additively, falling back to the old query on a driver that rejects
+  `compute_cap`, so the panel keeps working either way.
+
+  **The costs, named.** Each CUDA package is roughly 700–800 MB because cuBLAS
+  is most of it; the apt pool keeps every release, so the host and the
+  retention policy grow with it. The pinned artifact is an upstream
+  **prerelease** build (`b####`), not a stable `vX.Y.Z` asset, so Neuman owns
+  the pin, the mirror-or-vanish risk and the security-update cadence: a new pin
+  is a Neuman release. NVIDIA's CUDA runtime libraries are redistributable
+  under their EULA, not MIT, so the package carries their notices. The NixOS
+  module builds nixpkgs' `llama.cpp` while Ubuntu builds the pin, so the two
+  platforms can run different engines; a permanent flag-compatibility test
+  asserts that every option the runtime writes exists in the packaged binary.
+  And CUDA 13 is deferred until a Blackwell or newer host can test it: shipping
+  a variant with no machine to run it is the failure D107's "unproven on its
+  target" warning exists to prevent.
+
+  **Rejected: requiring the operator to build**, which is D107's current state
+  and the reason local models are a different product on Ubuntu. **Rejected:
+  a `curl | sh` that unpacks a tarball**, which has no signed update channel and
+  no `apt` rollback (D111). **Rejected: bundling the CUDA toolkit**, which is
+  gigabytes of compiler the appliance does not need. **Rejected:
+  `update-alternatives`**, for the reason above. **Rejected: CUDA 13 at 0.3.0**,
+  because no host here can test it.
+
+  **What would reverse it.** A distribution that packages a `llama.cpp` new
+  enough for the runtime's router mode would make the package unnecessary. A
+  pinned upstream build that fails the architecture check, or whose V100 JIT
+  load is unacceptable, moves the payload to a Neuman build. A CUDA EULA
+  reading that forbids redistributing the runtime moves it to a dependency on
+  NVIDIA's own apt repository.
 
 ## Platform ground truth
 

@@ -37,7 +37,7 @@ The deb installs:
 | `/usr/share/neuman/registry` | tool manifests and packages (D3) |
 | `/usr/lib/systemd/system/neuman-server.service` | the unit, with the module's sandbox |
 | `/usr/lib/systemd/system/neuman-fetch.service` | the weights fetcher the administration page's download uses |
-| `/usr/lib/systemd/system/neuman-runtime.service` | the local-model host, shipped but not enabled until `NEUMAN_LLAMA_SERVER` is set |
+| `/usr/lib/systemd/system/neuman-runtime.service` | the local-model host, shipped disabled until `neuman-setup --local-models` chooses an engine |
 | `/usr/lib/systemd/system/neuman-gpu-sample.{service,timer}` | the GPU sampler, every 15 seconds and on the runtime's own changes |
 | `/usr/lib/neuman/gpu-sample.py` | the sampler script |
 | `/usr/lib/tmpfiles.d/neuman.conf` | `/run/neuman`, its GPU directory, and the backup directory |
@@ -49,6 +49,37 @@ Postgres role and database; it enables and starts both the server and the
 fetcher, and is idempotent and repeated by `dpkg-reconfigure neuman` when
 Postgres was not running at install time.
 
+### The llama packages
+
+`ubuntu/build-llama-deb.sh` produces two optional packages from the pinned
+upstream build:
+
+    OUT=dist deploy/ubuntu/build-llama-deb.sh
+
+| Package | Payload | Size |
+|---|---|---|
+| `neuman-llama-cpu` | the CPU `build/bin` tree | ~24 MB |
+| `neuman-llama-cuda12` | the CUDA 12.8 tree, plus `libcudart`/`libcublas`/`libcublasLt` from upstream's `cudart` bundle | ~790 MB |
+
+It does not compile. `ubuntu/llama-pin` names one upstream `b####` build and
+the SHA-256 of each tarball; the script verifies every download and repackages
+the **whole** tree, because the release build uses `GGML_BACKEND_DL` and
+`GGML_CPU_ALL_VARIANTS` and `llama-server` resolves `libggml-*` from its own
+directory. The two packages conflict — one host, one runtime, one engine — and
+depend on the exact `neuman` package of the same release. Neither edits
+`/etc/neuman/runtime.env`, enables a unit or switches a symlink;
+`neuman-setup --local-models` chooses the variant and writes its path.
+
+`llama-pin` also records the CUDA architecture promise: Volta is PTX (`70`),
+not native SASS; Ampere/Ada/Blackwell-120 have SASS. `build-llama-deb.sh`
+checks it with `cuobjdump` when that tool is present. The release runner has no
+CUDA toolkit, so the DGX acceptance run is the check that always happens; a
+build whose arch list nobody read is a build nobody can support.
+
+The build host needs `curl`, `tar`, `sha256sum` and `nfpm`, and about 2 GB free
+for the extracted trees plus the cached tarballs (`NEUMAN_LLAMA_CACHE`, default
+`~/.cache/neuman/llama`).
+
 After the install has settled — the GPU timer fires 30 seconds after boot,
 then every 15 — run `ubuntu/smoke.sh` as an account in the `neuman` group. It
 checks the package version, the enabled and active units, the admin and fetch
@@ -58,8 +89,8 @@ names each failure rather than leaving it to the first model download.
 The Debian version is the release version in the root `VERSION` file plus a
 Debian revision: `build.sh` produces `neuman_<version>+deb<revision>_amd64.deb`,
 defaulting to revision `1`. A packaging-only change — a unit, a maintainer
-script — bumps `DEB_REVISION` rather than the product version, so `0.2.1+deb1`
-upgrades an un-revisioned `0.2.1` without changing what `/versions` reports. The
+script — bumps `DEB_REVISION` rather than the product version, so `0.3.0+deb1`
+upgrades an un-revisioned `0.3.0` without changing what `/versions` reports. The
 `+deb` form is deliberate: nfpm converts a hyphen to `~`, which sorts below the
 version it is meant to replace. The one version across every artifact, and the
 draft-then-publish workflow, are D135 and `docs/releases/README.md`.
@@ -67,20 +98,104 @@ draft-then-publish workflow, are D135 and `docs/releases/README.md`.
 **Proven on one target, not in CI.** The package has been installed on a DGX
 Station V100 running Ubuntu 24.04, including the fetcher, the local-model host
 and the GPU sampler. `ubuntu/smoke.sh` is the post-install acceptance check. The
-release workflow builds both packages on an `ubuntu-24.04` runner, but a build is
-not an install; nothing in `nix flake check` exercises this path either, because
-it runs on NixOS. Treat a new Ubuntu release as unproven until the smoke script
-has run on the first host that installs it.
+release workflow builds the server, client and llama packages on an
+`ubuntu-24.04` runner, but a build is not an install; nothing in `nix flake
+check` exercises this path either, because it runs on NixOS. Treat a new Ubuntu
+release as unproven until the smoke script has run on the first host that
+installs it.
+
+### Testing on a real Ubuntu VM
+
+`ubuntu/vm.sh` boots a disposable Ubuntu 24.04 cloud image under KVM so the
+install path can be exercised on its target. It is test infrastructure, not a
+shipped part: it fetches the image once, verifies it against the `SHA256SUMS`
+beside it, keeps an ephemeral SSH key, and puts the VM's disk on a qcow2 overlay
+so `reset` is a delete.
+
+```bash
+nix shell nixpkgs#qemu nixpkgs#cloud-utils \
+    --command deploy/ubuntu/vm.sh up
+
+deploy/ubuntu/vm.sh status      # running, port, paths
+deploy/ubuntu/vm.sh ssh         # a shell as the VM's `ubuntu` user
+deploy/ubuntu/vm.sh push dist/neuman_0.3.0+deb1_amd64.deb
+deploy/ubuntu/vm.sh down        # keeps the disk
+deploy/ubuntu/vm.sh reset       # deletes the disk, boots clean
+```
+
+The harness needs `/dev/kvm`, about 16 GiB of free RAM and 20 GiB of disk. On a
+host without KVM, `NEUMAN_VM_ACCEL=tcg` boots, but a TCG guest is too slow to
+test Postgres and the units meaningfully.
+
+The baseline install, which every later phase has to keep passing:
+
+```bash
+OUT=dist-vm deploy/ubuntu/build.sh
+OUT=dist-vm deploy/ubuntu/build-client.sh
+
+deploy/ubuntu/vm.sh push dist-vm/neuman_*.deb
+deploy/ubuntu/vm.sh push dist-vm/neuman-client_*.deb
+
+deploy/ubuntu/vm.sh ssh
+```
+
+Inside the VM:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y /tmp/neuman_*.deb
+sudo apt-get install -y --no-install-recommends /tmp/neuman-client_*.deb
+sudo usermod -aG neuman ubuntu
+# The group is fixed at login; the next SSH session has it.
+exit
+```
+
+Back in a new session, create the first administrator and run the checks:
+
+```bash
+umask 077
+printf 'neuman-vm-password\n' > /tmp/pw
+sg neuman -c 'neuman-admin bootstrap --name ubuntu --password-file /tmp/pw'
+rm /tmp/pw
+sg neuman -c 'neuman-admin status'
+sg neuman -c 'neuman-admin doctor'
+```
+
+`ubuntu/smoke.sh` is the other half of the acceptance check. On a host with an
+NVIDIA device, wait for the GPU timer's first sample (30 seconds after boot,
+then every 15) before expecting `/run/neuman/gpu/state.json`. A CPU-only VM has
+no `/dev/nvidia0`, so the sampler's unit is skipped by design and the script
+prints `info`, not `FAIL`; that is the no-GPU appliance, not a broken install.
+Copy it in and run it under the same group:
+
+```bash
+deploy/ubuntu/vm.sh push deploy/ubuntu/smoke.sh
+deploy/ubuntu/vm.sh ssh 'chmod +x /tmp/smoke.sh && sg neuman -c /tmp/smoke.sh'
+```
+
+The client install in the baseline deliberately keeps its `Recommends` out of the
+first run: `apt-get install -y --no-install-recommends ./neuman-client_*.deb`
+avoids pulling Ubuntu's Chromium snap, whose display and `network-bind` steps a
+headless VM cannot exercise. The client process, the login and the server side
+of the link can still be tested; `neuman-client doctor` names the browser as the
+missing piece. `browse` belongs in a desktop VM or with Xvfb and a real
+Chromium, not in this harness.
 
 The client is not in this package. The administration page is served by a
 client, so until one connects the server is administered with `neuman-admin`
 over the socket. The weights fetcher is packaged and enabled. The local-model
-host is packaged too, but not enabled: `neuman-runtime` executes a
-`llama-server` that Ubuntu 24.04 does not supply. Install a CUDA build, set
-`NEUMAN_LLAMA_SERVER` in `/etc/neuman/runtime.env`, then
-`systemctl enable --now neuman-runtime.service`. `docs/platforms.md#ubuntu-2404`
-has the build commands and the compute-capability/CUDA-version warning (a V100
-is 7.0 and needs CUDA 12.9, because CUDA 13 dropped it).
+host is packaged too:
+
+```bash
+sudo neuman-setup --local-models
+```
+
+That detects the GPU and installs `neuman-llama-cpu` or `neuman-llama-cuda12`
+from the same repository, writes `NEUMAN_LLAMA_SERVER` in
+`/etc/neuman/runtime.env` and enables `neuman-runtime.service`. A card the
+packages do not cover still has the source-build fallback in
+`docs/platforms.md#ubuntu-2404`, with the compute-capability/CUDA-version
+warning (a V100 is 7.0 and needs CUDA 12.x, because CUDA 13 dropped it).
 
 The GPU sampler is a oneshot service on a 15-second timer, and the runtime
 host also runs it when a model loads or unloads. A machine without NVIDIA

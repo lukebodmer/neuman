@@ -120,10 +120,15 @@ jobs:
           go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
-      - name: Build the server and client packages
+      - name: Build the server, client and llama packages
+        # The llama packages are a repackage, not a compile: the script fetches
+        # the pinned upstream tarballs named in deploy/ubuntu/llama-pin,
+        # verifies their SHA-256s and writes the .debs. That keeps a CUDA
+        # toolkit and an arch matrix off the runner (D137).
         run: |
           OUT=dist DEB_REVISION=1 deploy/ubuntu/build.sh
           OUT=dist deploy/ubuntu/build-client.sh
+          OUT=dist DEB_REVISION=1 deploy/ubuntu/build-llama-deb.sh
 
       - name: Attach them to the draft
         run: gh release upload "$GITHUB_REF_NAME" --clobber dist/*.deb

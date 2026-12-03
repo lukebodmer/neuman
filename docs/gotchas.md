@@ -4959,6 +4959,11 @@ alternative on a machine with no third-party apt source is no browser at all.
   means CUDA 12.9, because CUDA 13 dropped compute 7.0, and the runtime is one
   installation step beyond the package. The package now owns a second unit that
   can hold the GPU, so an upgrade stops the runtime and any loaded model.
+- **Later (D137):** the engine is now `neuman-llama-cpu` or
+  `neuman-llama-cuda12`, and `neuman-setup --local-models` chooses it. The unit
+  still ships disabled until that command runs, so this entry's lesson — ship
+  the unit, name the dependency, refuse with a sentence — is unchanged; what
+  changed is that the dependency is now a package instead of a build.
 
 ### N201 — A 0.1.0 client served the 0.1.2 page from the old process
 - **What:** after installing client 0.1.2 over 0.1.0, the chat model chooser
@@ -5252,3 +5257,88 @@ alternative on a machine with no third-party apt source is no browser at all.
 - **The cost:** a person may end up with the UI in one browser and the
   `browse` browser in another; `neuman-client open` deliberately uses the
   default browser, and the `browse` host keeps Chromium and its own profile.
+
+### N214 — The CPU package carried the CUDA binary because both tarballs unpack to one name
+- **What:** the first `build-llama-deb.sh` produced a 220 MB `neuman-llama-cpu`
+  package whose `llama-server` was the CUDA build and whose tree had no CUDA
+  runtime libraries. The CPU tarball is 23 MB; the size was the only visible
+  symptom before the binary failed to leave the ground.
+- **Cause:** both upstream Ubuntu tarballs unpack to a top-level
+  `llama-b<build>/` directory. The script extracted the CPU, CUDA and cudart
+  tarballs into one work directory, so the second extraction merged into the
+  first and the CPU stage copied the CUDA tree. The cudart libraries were
+  extracted into a differently-named directory and never reached that merged
+  tree.
+- **Found:** by installing the package in the Ubuntu VM and watching the
+  package size and `llama-server --version` disagree with the variant.
+- **Fix:** one extraction directory per tarball (`cpu/`, `cuda/`, `cudart/`),
+  and an assertion that each tree has an executable `llama-server` before it is
+  staged. The script's comments name the shared top-level name so the next
+  reader does not merge them again.
+- **The lesson:** two archives with the same top-level directory are not two
+  trees. A package's size is evidence: 220 MB where 24 MB was expected is a
+  build that put the wrong binary in the wrong variant.
+- **The cost:** the work tree now holds two extracted copies and needs about
+  2 GB free, and the script has three source paths where it had one.
+
+### N215 — `llama-server` wanted `libgomp.so.1`, which a minimal Ubuntu does not install
+- **What:** `neuman-llama-cpu` installed cleanly in the VM, then
+  `/usr/lib/neuman/llama-cpu/llama-server --version` failed with
+  `error while loading shared libraries: libgomp.so.1: cannot open shared
+  object file`. The upstream binary's `$ORIGIN` libraries were all found; the
+  missing one was an OpenMP runtime the build host had.
+- **Cause:** llama.cpp's CPU and CUDA builds link `libgomp.so.1`. The upstream
+  release runner installs `libgomp1`; the .deb declared only its Neuman
+  dependency and inherited the build host's library as an accident of testing
+  there. A minimal Ubuntu cloud image does not carry it.
+- **Found:** by running the binary in the clean VM, not by inspecting the
+  package's file list. `dpkg -c` showed a complete tree; the tree did not name
+  the library it needed.
+- **Fix:** both llama packages `Depends: libgomp1`. The VM install pulls it and
+  the binary runs. The CUDA package's `libcudart`, `libcublas` and `libcublasLt`
+  are bundled, because those are NVIDIA's and versioned with the build; OpenMP
+  is the distribution's.
+- **The lesson:** a prebuilt binary's build host is not its target. The
+  dependency check is `ldd`/run in a clean image, not the presence of files in
+  the archive.
+- **The cost:** one more Ubuntu runtime dependency to track, and any future
+  library upstream links dynamically is a package change, not a rebuild of the
+  appliance.
+
+### N216 — `smoke.sh` called a skipped GPU sampler a failed install
+- **What:** on the CPU-only Ubuntu VM, `smoke.sh` printed
+  `FAIL no GPU sample yet`, although the server, fetcher and runtime were all
+  healthy. The sampler unit had been skipped on every timer tick.
+- **Cause:** `neuman-gpu-sample.service` has
+  `ConditionPathExists=/dev/nvidia0`; a machine with no NVIDIA device skips it
+  by design (N79), and no `state.json` is written. `smoke.sh` treated the
+  absence as a failure, which turned a complete no-GPU appliance into a red
+  acceptance check.
+- **Found:** the first Phase 0 VM run, before any llama package existed.
+- **Fix:** `smoke.sh` checks `/dev/nvidia0` first. With the device it expects
+  the sample and fails if it is late; without it, it prints
+  `info no NVIDIA device; the GPU sampler is skipped`.
+- **The lesson:** an acceptance check has to distinguish “not applicable” from
+  “broken”. A unit's condition is part of the design, and a test that ignores
+  it reports the design as a defect.
+- **The cost:** a no-GPU appliance gets an information line instead of a check
+  that proves the sampler works, so the sampler's own coverage comes from a
+  machine that has the device.
+
+### N217 — The VM harness returned before the boot transaction finished
+- **What:** after `vm.sh up`, the first `smoke.sh` run found
+  `neuman-server.service` inactive and `/run/neuman/admin/admin.sock` missing;
+  seconds later the same checks were green. The image and package were fine;
+  the harness had returned too early.
+- **Cause:** `up` waited for SSH, and sshd answers before systemd's boot jobs
+  have finished. `neuman-server` starts after Postgres and the migration, so a
+  test that runs at the first successful SSH connection catches it mid-boot.
+- **Fix:** after SSH answers, `up` runs `cloud-init status --wait` and
+  `systemctl is-system-running --wait` in the guest before returning. A
+  degraded unit still returns; deciding whether it is a failure is the test's
+  job, not the harness's.
+- **The lesson:** “SSH is up” is not “the guest is ready”. A harness that
+  returns early makes a healthy install look broken and sends the next person
+  looking in the package for a boot-ordering bug.
+- **The cost:** `up` takes a few seconds longer, and a genuinely failed boot
+  still needs the console log (`vm.sh log`) to explain itself.

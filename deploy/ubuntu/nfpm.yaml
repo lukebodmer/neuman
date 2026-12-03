@@ -61,9 +61,11 @@ contents:
   # process with egress and write access to the weights (D79).
   - src: "@STAGE@/usr/lib/systemd/system/neuman-fetch.service"
     dst: /usr/lib/systemd/system/neuman-fetch.service
-  # The local-model host is shipped but not enabled: it needs a `llama-server`
-  # Ubuntu does not package (D107). The unit is still the package's, so the
-  # sandbox and the server's expectations are one implementation.
+  # The local-model host is shipped but not enabled: the engine is an optional
+  # `neuman-llama-cpu`/`neuman-llama-cuda12` package (D137), and
+  # `neuman-setup --local-models` chooses it and writes its path. The unit is
+  # still this package's, so the sandbox and the server's expectations are one
+  # implementation.
   - src: "@STAGE@/usr/lib/systemd/system/neuman-runtime.service"
     dst: /usr/lib/systemd/system/neuman-runtime.service
   - src: "@STAGE@/usr/lib/systemd/system/neuman-gpu-sample.service"

@@ -41,8 +41,9 @@ admin CLI and the contracts — with every platform's artifact published togethe
 
 | What you are installing | Where |
 |---|---|
-| Server on NixOS | `github:lukebodmer/neuman/v0.2.1`, `services.neuman` |
+| Server on NixOS | `github:lukebodmer/neuman/v0.3.0`, `services.neuman` |
 | Server on Ubuntu 24.04 | the `.deb` from the release, or the apt repository |
+| Local models on Ubuntu 24.04 | `neuman-llama-cpu` or `neuman-llama-cuda12`; `sudo neuman-setup --local-models` chooses and installs one |
 | Client on NixOS | the same tag, `homeModules.neuman-client` |
 | Client on Ubuntu 24.04 | `neuman-client_<version>_amd64.deb` |
 | Client on macOS 14+ | the signed, notarised `.pkg` |
@@ -252,9 +253,9 @@ public URL.
 
 ## Status
 
-`0.2.1`, the first patch release, and in daily use on real hardware. The
-schema and the wire contracts are frozen from 0.1.0: a change is a new migration
-(D103) or a new contract version. Today the appliance:
+`0.3.0`, and in daily use on real hardware. The schema and the wire contracts
+are frozen from 0.1.0: a change is a new migration (D103) or a new contract
+version. Today the appliance:
 
 - authenticates people against its own account store and governs each one's
   agent by role: tools, paths, models and how much it asks;
@@ -264,7 +265,9 @@ schema and the wire contracts are frozen from 0.1.0: a change is a new migration
   silicon macOS as a signed `.pkg` with a bundled interpreter and two
   LaunchAgents — no Python, Nix or terminal on the Mac (D75);
 - serves open-weight models from its own GPU, downloaded at a pinned,
-  hash-checked version, beside any hosted provider an operator adds;
+  hash-checked version, beside any hosted provider an operator adds; on the
+  Ubuntu package, `neuman-setup --local-models` installs the CPU or CUDA 12
+  engine from the same apt repository (D137);
 - holds conversations with forks, a **machine they run on** (chosen when a
   conversation starts, or by a fork later), a working directory,
   files dropped on the window and images for vision models, and keeps long-running

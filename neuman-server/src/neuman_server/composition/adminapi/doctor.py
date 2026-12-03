@@ -26,6 +26,7 @@ acts is one an operator cannot read without changing the thing they are reading.
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -54,6 +55,13 @@ CANNOT = "cannot"
 
 # A backup older than this is worth a line, the same week the Overview uses.
 _BACKUP_STALE = timedelta(days=7)
+
+# The Ubuntu llama packages install a manifest beside the server's registry. It
+# is the only way the live process can describe the engine: the server has
+# `PrivateDevices=yes` and cannot run `nvidia-smi` or the binary itself (D30,
+# D137). A NixOS appliance has no such manifest; the module's engine is part of
+# the store path and has nothing to report here.
+_LLAMA_MANIFEST_DIR = Path("/usr/share/neuman")
 
 
 def admin_doctor_routes() -> list[Any]:
@@ -117,6 +125,166 @@ def _install_channel(build: str) -> str:
             else "deb-file"
         )
     return "unknown"
+
+
+def _capability(value: Any) -> float | None:
+    try:
+        return float(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def _llama_manifests(directory: Path | None = None) -> list[dict[str, Any]]:
+    """The installed llama engines, from the manifests their packages write.
+
+    A malformed or unreadable manifest is carried as an entry with `error`
+    rather than raised: the doctor reports, it does not crash (D136).
+    """
+
+    directory = directory or _LLAMA_MANIFEST_DIR
+    manifests: list[dict[str, Any]] = []
+    try:
+        paths = sorted(directory.glob("llama-*.json"))
+    except OSError:
+        return []
+    for path in paths:
+        try:
+            parsed = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            manifests.append({"manifest": str(path), "error": str(error)})
+            continue
+        if isinstance(parsed, dict):
+            parsed["manifest"] = str(path)
+            manifests.append(parsed)
+        else:
+            manifests.append({"manifest": str(path), "error": "not a JSON object"})
+    return manifests
+
+
+def _engine_check(
+    manifests: list[dict[str, Any]], gpu: dict[str, Any]
+) -> dict[str, str] | None:
+    """Which llama.cpp is installed, and whether this machine can run it."""
+
+    if not manifests:
+        return None
+    if len(manifests) > 1:
+        names = ", ".join(
+            str(engine.get("package") or engine.get("manifest")) for engine in manifests
+        )
+        return _check(
+            "engine",
+            ERROR,
+            "more than one llama engine is installed",
+            detail=names,
+            fix="apt remove one; the variant packages conflict",
+        )
+
+    engine = manifests[0]
+    if engine.get("error"):
+        return _check(
+            "engine",
+            ERROR,
+            "the llama engine manifest is unreadable",
+            detail=str(engine.get("error")),
+            fix="reinstall the package",
+        )
+
+    package = str(engine.get("package") or "llama package")
+    variant = str(engine.get("variant") or "unknown")
+    upstream = str(engine.get("upstream") or "unknown")
+    path = str(engine.get("path") or "")
+    if not path or not Path(path).is_file():
+        return _check(
+            "engine",
+            ERROR,
+            f"{package} names a missing llama-server",
+            detail=path or "its manifest has no path",
+            fix="reinstall the package",
+        )
+
+    devices = gpu.get("devices") if isinstance(gpu, dict) else None
+    devices = devices if isinstance(devices, list) else []
+
+    if variant == "cuda12":
+        if not devices:
+            reason = (
+                str(gpu.get("unavailable_because") or "no GPU sample")
+                if isinstance(gpu, dict)
+                else "no GPU sample"
+            )
+            return _check(
+                "engine",
+                WARN,
+                f"{package} is installed but no GPU is sampled",
+                detail=reason,
+                fix=(
+                    "check the NVIDIA driver and `neuman-gpu-sample.timer`; or use "
+                    "`neuman-setup --local-models=cpu`"
+                ),
+            )
+        capabilities = [
+            capability
+            for capability in (_capability(device.get("compute_cap")) for device in devices)
+            if capability is not None
+        ]
+        if not capabilities:
+            return _check(
+                "engine",
+                INFO,
+                f"{package} (CUDA 12.8, build {upstream}) is installed; "
+                "the GPU's compute capability is not sampled",
+                detail=path,
+                fix=(
+                    "`nvidia-smi --query-gpu=compute_cap` on the host says whether "
+                    "this driver reports it"
+                ),
+            )
+        low = [capability for capability in capabilities if capability < 7.0]
+        if low:
+            return _check(
+                "engine",
+                WARN,
+                f"{package} is installed, but this GPU is compute capability "
+                f"{low[0]:g}; the package promises Volta (7.0) and newer",
+                detail=path,
+                fix=(
+                    "use `neuman-setup --local-models=cpu`, or build llama.cpp for "
+                    "this card (docs/platforms.md)"
+                ),
+            )
+        return _check(
+            "engine",
+            OK,
+            f"{package} (CUDA 12.8, build {upstream})",
+            detail=path,
+        )
+
+    if variant == "cpu":
+        if devices:
+            return _check(
+                "engine",
+                INFO,
+                f"{package} (CPU, build {upstream}) is installed; the GPU is not used",
+                detail=path,
+                fix=(
+                    "`sudo neuman-setup --local-models` chooses the CUDA engine on a "
+                    "supported card"
+                ),
+            )
+        return _check(
+            "engine",
+            OK,
+            f"{package} (CPU, build {upstream})",
+            detail=path,
+        )
+
+    return _check(
+        "engine",
+        INFO,
+        f"{package} is installed with unknown variant '{variant}'",
+        detail=path,
+    )
 
 
 def _update_check(build: str) -> dict[str, str]:
@@ -459,6 +627,15 @@ async def doctor_report(services: Any) -> dict[str, Any]:
         (name, model.get("preset")) for name, model in models.items() if "local" in model
     ]
 
+    # The engine is a package fact, not a model fact: it can be installed and
+    # idle before anyone adds a model, and its variant has to match the card.
+    # The GPU sample is the only device fact this process can read (D30).
+    engines = _llama_manifests()
+    gpu = services.gpu.gpu() if services.gpu is not None else {}
+    engine = _engine_check(engines, gpu)
+    if engine is not None:
+        checks.append(engine)
+
     runtime = await services.runtime.status() if services.runtime is not None else None
     if local_uses:
         if runtime is None:
@@ -488,12 +665,12 @@ async def doctor_report(services: Any) -> dict[str, Any]:
             _check(
                 "runtime",
                 INFO,
-                "no local models configured; hosted providers only",
+                "no local models configured; "
+                + ("the engine is installed and idle" if engines else "hosted providers only"),
             )
         )
 
     if local_uses:
-        gpu = services.gpu.gpu() if services.gpu is not None else {}
         devices = gpu.get("devices") if isinstance(gpu, dict) else None
         if devices:
             checks.append(

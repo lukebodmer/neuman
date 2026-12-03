@@ -2,9 +2,11 @@
 Description=Neuman local-model host
 Documentation=https://privateai.solutions/docs/platforms
 After=network.target
-# Not enabled by the package: it runs a `llama-server` that Ubuntu 24.04 does
-# not supply (D107). Set NEUMAN_LLAMA_SERVER in /etc/neuman/runtime.env, then
-# `systemctl enable --now neuman-runtime.service`.
+# Not enabled by the package: the engine is an optional neuman-llama-* package
+# (D137). `sudo neuman-setup --local-models` chooses the variant this machine
+# can run, writes NEUMAN_LLAMA_SERVER in /etc/neuman/runtime.env and enables
+# this unit. A build you made yourself is the fallback for a card the packages
+# do not cover; point the same variable at it.
 
 [Service]
 Type=simple
