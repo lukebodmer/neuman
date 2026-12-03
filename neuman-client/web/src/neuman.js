@@ -5952,7 +5952,7 @@ async function switchMachine(label) {
     if (session) session.branches = [...(session.branches || []), branch];
     await switchBranch(branch.id);
     note(
-      `Continued on ${label} in a new branch. What was said before is here; the other computer's directories are not.`
+      `Continued on ${label} in a new branch.`
     );
   } catch (error) {
     note(error.message);
