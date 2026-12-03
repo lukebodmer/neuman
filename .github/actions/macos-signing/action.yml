@@ -51,8 +51,15 @@ runs:
         # does not fail. Keep it unlocked for the job's lifetime; the runner is
         # destroyed afterwards.
         security set-keychain-settings -lut 21600 "$keychain"
-        security import cert.p12 -k "$keychain" -P "$P12_PASSWORD" \
-          -T /usr/bin/codesign -T /usr/bin/productsign
+        # `-A` lets any process in this job use the imported key without a
+        # prompt. `-T` approves one path, but `productbuild` may exec the Xcode
+        # toolchain's `productsign` rather than /usr/bin/productsign, and an
+        # unapproved key on a headless runner is a SecurityAgent prompt that
+        # never returns. This is the failure that made productbuild hang for an
+        # hour twice (N211, N212). The keychain is created for this job and
+        # destroyed with the runner; the cost is that another step in the same
+        # job could use the key, which is the release workflow and nothing else.
+        security import cert.p12 -k "$keychain" -P "$P12_PASSWORD" -A
         security set-key-partition-list \
           -S apple-tool:,apple: -s -k "$password" "$keychain"
         security find-identity -v -p codesigning

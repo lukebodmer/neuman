@@ -51,6 +51,29 @@ die() {
     exit 2
 }
 
+# macOS has no `timeout(1)`. A signing tool waiting on a SecurityAgent prompt
+# has to be killed rather than allowed to occupy the job for hours; this is the
+# shape CI needs and a shell function keeps it portable to the runner's bash.
+run_with_timeout() {
+    local seconds=$1
+    shift
+    "$@" &
+    local pid=$!
+    (
+        sleep "$seconds"
+        echo "build.sh: $1 did not finish in ${seconds}s; killing it" >&2
+        kill -TERM "$pid" 2>/dev/null
+        sleep 5
+        kill -KILL "$pid" 2>/dev/null
+    ) &
+    local watchdog=$!
+    local status=0
+    wait "$pid" || status=$?
+    kill "$watchdog" 2>/dev/null || true
+    wait "$watchdog" 2>/dev/null || true
+    return "$status"
+}
+
 [ "$(uname -s)" = "Darwin" ] || die "this builds a .pkg; run it on macOS"
 [ "$(uname -m)" = "arm64" ] || die "the macOS client is Apple silicon only (D75)"
 os_major=$(sw_vers -productVersion | cut -d. -f1)
@@ -206,12 +229,15 @@ sed "s/@VERSION@/$VERSION/g" "$HERE/Distribution.xml.in" >"$WORK/Distribution.xm
 rm -f "$OUT/Neuman-$VERSION.pkg"
 if [ -n "${INSTALLER_ID:-}" ]; then
     echo "build.sh: signing the package (productbuild)"
-    productbuild --distribution "$WORK/Distribution.xml" \
+    # `productbuild --sign` can block on a SecurityAgent prompt when the key's
+    # ACL does not include the tool it execs. A hang here should fail in
+    # minutes, not occupy the job until its timeout (N211, N212).
+    run_with_timeout 600 productbuild --distribution "$WORK/Distribution.xml" \
         --package-path "$WORK" --sign "$INSTALLER_ID" \
         "$OUT/Neuman-$VERSION.pkg"
 else
     echo "build.sh: INSTALLER_ID is unset; the .pkg is unsigned" >&2
-    productbuild --distribution "$WORK/Distribution.xml" \
+    run_with_timeout 600 productbuild --distribution "$WORK/Distribution.xml" \
         --package-path "$WORK" "$OUT/Neuman-$VERSION.pkg"
 fi
 

@@ -5192,10 +5192,36 @@ alternative on a machine with no third-party apt source is no browser at all.
 - **Fix:** `security set-keychain-settings -lut 21600` right after unlocking the
   keychain in the signing action, and a `build.sh: signing the package` line so
   the log names the step. The progress lines from N210 are what made the point
-  of the stall visible at all.
+  of the stall visible at all. **This was necessary but not sufficient:** the
+  same stall returned, and the remaining half was the key's ACL (N212).
 - **The lesson:** an ephemeral keychain is a session resource with a timeout. A
   CI job that outlives it stalls at the first signature after the lock, and
   “no output for an hour” on a headless runner is the shape of a GUI prompt, not
   a slow build. Log each phase and set the keychain's lifetime to the job's.
 - **The cost:** the keychain stays unlocked for six hours inside the ephemeral
   runner; it is destroyed with the job, and the certificate exists nowhere else.
+
+### N212 — `productbuild` was waiting on a keychain ACL prompt, not working
+- **What:** after N211's keychain-lock fix, `productbuild --sign` still sat at
+  the same line for over an hour with no output. The log proved the app was
+  signed and `pkgbuild` had written the component; the next command never
+  returned.
+- **Cause:** the key's ACL. `security import -T /usr/bin/productsign` approves
+  that path, but `productbuild` may exec the `productsign` from the Xcode
+  toolchain rather than `/usr/bin/productsign`, so the tool that actually
+  touches the key is not approved. A headless runner then gets
+  `CSSMERR_CSP_NO_USER_INTERACTION` or a SecurityAgent prompt that waits
+  forever. This is a known GitHub Actions failure —
+  `Apple-Actions/import-codesign-certs#131`, “productsign does not work with
+  v5”, whose fix adds `productsign` to the approved list.
+- **Fix:** import with `security import -A`, which lets any process in the job
+  use the key without a prompt, and put a ten-minute watchdog around
+  `productbuild` so a prompt blocks for minutes, not an hour. The keychain is
+  created for this job and destroyed with the runner.
+- **The lesson:** “works locally, hangs in CI” at a signing step is an ACL or
+  keychain prompt, not a slow tool. Approving a *path* is not approving the
+  tool that runs; and a timeout is what turns a silent hang into a diagnosis.
+- **The cost:** `-A` is broader than `-T` — any step in the release job can use
+  the key without a prompt for the job's lifetime. The keychain and the key
+  exist only in that job; a stricter arrangement would put signing in a job of
+  its own with nothing else running.
