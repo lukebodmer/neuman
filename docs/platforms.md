@@ -276,8 +276,8 @@ itself; a client older than 0.1.1 needs the user-unit restart above once.
 
 - Apple silicon only. Minimum macOS 14 (Sonoma). Built and signed with
   `deploy/macos/build.sh`; the customer needs no Python, Nix or terminal. The
-  release workflow — version, build, notarise, verify, publish — and the
-  clean-Mac checklist are in `deploy/macos/README.md`; nothing in
+  release workflow is `docs/releases/README.md`; `deploy/macos/README.md` has
+  the local build, signing and clean-Mac checklist, and nothing in
   `nix flake check` substitutes for the latter.
 - State: `~/Library/Application Support/Neuman/client`. Logs:
   `~/Library/Logs/Neuman`.

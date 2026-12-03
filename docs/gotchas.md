@@ -4807,8 +4807,9 @@ alternative on a machine with no third-party apt source is no browser at all.
   so take the release checksum afterwards.
 - **The check:** `pkgutil --check-signature` now also says
   `Notarization: trusted by the Apple notary service`, and the installed package
-  passes the Gatekeeper check on a clean download. The release workflow in
-  `deploy/macos/README.md` carries the commands.
+  passes the Gatekeeper check on a clean download. `deploy/macos/README.md`
+  carries the verification commands; `docs/releases/README.md` is the release
+  workflow.
 
 ### N196 — The directory chooser offered the other computer's folders
 - **What:** on a MacBook, the working-directory chooser listed

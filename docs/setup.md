@@ -102,6 +102,14 @@ sudo neuman-setup --public-name nemo.lan --bind :: \
     --self-signed --allow 192.168.1.0/24 --allow fd00::/8
 ```
 
+`--public-name` is the name clients dial; it must resolve to this machine from
+their network, and the generated certificate carries that name and loopback,
+not every address the machine has. With no DNS name, pass the LAN address as
+the public name: the setup writes it as an IP SAN and clients use that address.
+`--allow` is the source network, repeatable. It is applied through ufw only when
+ufw is active; otherwise the command prints the rule it would have added and
+leaves the host's firewall alone.
+
 It writes `/etc/neuman/server.env`, generates `/etc/neuman/tls/{cert,key}.pem`,
 opens the port in ufw when ufw is active, and restarts `neuman-server`. Run it
 again with different values to change them; `--dry-run` prints the same and
@@ -164,8 +172,9 @@ password — there is no `login` command to run and no Python or Nix to install.
 The package puts `Neuman.app` in `/Applications`, two LaunchAgents in
 `/Library/LaunchAgents` and `neuman-client`/`neuman-browser` in
 `/usr/local/bin`; the running client is never root. `deploy/macos/README.md`
-has the build, signing, release/publish workflow, TCC and real-Mac checklist,
-and `docs/platforms.md` states what the platform does and does not support. A
+has the local build, signing, TCC and real-Mac checklist; the release workflow
+is `docs/releases/README.md`, and `docs/platforms.md` states what the platform
+does and does not support. A
 self-signed appliance certificate is shown in the login card for the person to
 compare and trust, or
 an administrator can pre-seed `ca.pem`; an MDM can also set the appliance

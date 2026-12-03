@@ -74,6 +74,11 @@ hand-edited version.
    builds/signs/notarises the `.pkg` on an Apple-silicon runner. A red gate
    means no draft and nothing to publish. Nothing is public yet.
 
+   The macOS job runs on `macos-15`; the launcher is compiled with
+   `-mmacosx-version-min=14.0`, so the package still supports macOS 14 even
+   though the build host is newer (N209). A hosted image is retired on GitHub's
+   schedule: when the label goes, change the label, not the product's minimum.
+
 5. **Test from the draft.** The assets are attached to a draft but are not
    visible to anyone else; `gh release download v0.2.0` works with your token.
 
@@ -139,17 +144,15 @@ and their private keys, **Export**, choose `.p12`, set a password, then
 
 Environment scope is deliberate: `release.yml`'s macOS job and `verify-signing`
 declare `environment: release`, so a workflow on another branch cannot read the
-signing keys. `publish.yml` names the same environment, so one approval
-configuration covers both the signing and the publish step. Add yourself as a
-**required reviewer** on the environment; with none, the jobs run without a
-pause, which is why an environment secret can look present but unusable.
+signing keys. `publish.yml` names the same environment, so one configuration
+covers signing and publishing. Add yourself as a **required reviewer** on the
+environment if you want a pause before the key is used and before publishing;
+with none, the jobs run when triggered.
 
-A secret saved under **Settings → Secrets and variables → Actions** instead is
-repository-level and visible to every workflow, but a job that reads it through
-`secrets.` must not name an environment — the two scopes are not merged. If the
-secrets are at repository level, remove `environment: release` from the macOS
-and verify jobs, or move the values to the environment. Do not keep one copy in
-each.
+A value saved under **Settings → Secrets and variables → Actions** instead is
+repository-level and visible to every workflow. If you keep the signing
+material there, remove `environment: release` from the macOS and verify jobs;
+the two scopes are not merged. Do not keep a copy in both.
 
 After setting them, run the **verify-signing** workflow from the Actions tab.
 It imports the identities, checks both are present, and calls

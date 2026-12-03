@@ -201,9 +201,9 @@ is `127.0.0.1`, and the card says which is which. When the link is down, the
 card says *Can't reach the appliance*, or the version sentence, instead of the
 page blaming an older appliance for every failure.
 
-The page is read-only, and that is the design rather than a missing form
-(D129). These are the settings a *restart* changes, so they live in the
-deployment and the page names it:
+The page does not write any of it, and that is the design rather than a
+missing form (D129). These are the settings a *restart* changes, so they live
+in the deployment and the page names it:
 
 | Installation | What to edit |
 |---|---|

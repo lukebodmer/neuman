@@ -3711,9 +3711,11 @@ Final until explicitly reversed here, with a new entry.
 
   **The costs:** the download depends on GitHub's availability and the release
   staying published, so the page and the release have to be deployed together;
-  a deleted release is a dead link. The site's `macVersion` and the release tag
-  must name the same version, and a package cannot be replaced under a release
-  tag without changing what users verify.
+  a deleted release is a dead link. A package cannot be replaced under a release
+  tag without changing what users verify. *Amended by D135:* the page reads
+  `release.json` from the latest release rather than a hand-set `macVersion`, so
+  the version is produced once by the release; the package and the tag must
+  still name the same version.
 
 - **D118 — A window may start a session on any machine its role grants, and
   the chooser offers only the paths that machine has.** D112 made the branch the

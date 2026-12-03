@@ -7,9 +7,10 @@ states the security model and what enforces it.
 
 ## The rule that overrides tidiness: this is released
 
-`0.1.0` is the first release. Behaviour that shipped is a promise, so the freedom
-that the pre-release rule gave — delete it and rewrite the callers — ends at the
-shipped surface:
+`0.1.0` is the first release, and `0.2.0` is the first under one version for
+every part (D135). Behaviour that shipped is a promise, so the freedom that the
+pre-release rule gave — delete it and rewrite the callers — ends at the shipped
+surface:
 
 - **The schema is frozen (D103).** `0001_initial.sql` is the initial schema and
   is never edited. A change is the next numbered file in `migrations/`, applied
@@ -23,6 +24,10 @@ shipped surface:
   keeps working or the contract gains a version — every dispatch frame already
   carries `rpc_version` for exactly this. The cost: two shapes to carry while
   one is deprecated.
+- **A release is one version, one tag, every artifact (D135).** `main` is the
+  development line; a release is cut from a tag with `docs/releases/README.md`,
+  and no platform creates its own release. The cost: publishing is two
+  deliberate steps — a tag, then a publish — rather than a build's side effect.
 - **"Starting over" is recovery, not upgrade.** `docs/setup.md` keeps it,
   because a wipe is sometimes the honest answer, but it is no longer how an
   appliance reaches a new schema.

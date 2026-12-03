@@ -66,10 +66,11 @@ draft-then-publish workflow, are D135 and `docs/releases/README.md`.
 
 **Proven on one target, not in CI.** The package has been installed on a DGX
 Station V100 running Ubuntu 24.04, including the fetcher, the local-model host
-and the GPU sampler. `ubuntu/smoke.sh` is the post-install acceptance check.
-Nothing in `nix flake check` exercises this path: it runs on NixOS. Until a
-container or VM test exists, treat a new Ubuntu release as unproven, and run
-the smoke script on the first host that installs it.
+and the GPU sampler. `ubuntu/smoke.sh` is the post-install acceptance check. The
+release workflow builds both packages on an `ubuntu-24.04` runner, but a build is
+not an install; nothing in `nix flake check` exercises this path either, because
+it runs on NixOS. Treat a new Ubuntu release as unproven until the smoke script
+has run on the first host that installs it.
 
 The client is not in this package. The administration page is served by a
 client, so until one connects the server is administered with `neuman-admin`
