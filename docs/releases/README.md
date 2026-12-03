@@ -65,9 +65,17 @@ hand-edited version.
 
    ```bash
    git add -A && git commit -m "Release 0.2.1"
-   git tag -s v0.2.1 -m "Neuman 0.2.1"
+   git tag -a v0.2.1 -m "Neuman 0.2.1"
    git push origin main v0.2.1
    ```
+
+   **The tag is annotated, not signed.** There is no release signing key in
+   the project's trust root, and a `-s` tag without one either fails or implies
+   a verification nobody performs. The controls that are real are GitHub's tag
+   protection for `v*`, the signed apt repository and the Developer ID
+   certificate on the macOS package. A signed-tag policy would need a published
+   key, a backup, and a verification step in the workflow; it is a decision, not
+   a flag on this command.
 
    The tag starts `release.yml`. It repeats the fast checks as a `gate` job,
    then creates a **draft** release, builds the debs on Linux, and

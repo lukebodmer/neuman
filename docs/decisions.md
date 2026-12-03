@@ -4458,6 +4458,14 @@ Final until explicitly reversed here, with a new entry.
   prerelease-version problem, because the candidate is the draft and the bytes
   tested are the bytes published.
 
+  **Tags are annotated, not signed.** `git tag -a` records the tagger and the
+  message, which is what a release needs. `-s` would need a release signing key
+  that the project does not hold, and a signature nobody verifies is not a
+  control. The real controls are GitHub's tag protection for `v*`, the signed
+  apt repository and the Developer ID certificate on the macOS package. A
+  signed-tag policy is a decision with a published key and a `git verify-tag`
+  step in the workflow; until then, `-a` is the consistent command.
+
   **Why the macOS build can be in CI.** Signing and notarisation are commands
   — `codesign`, `productsign`, `notarytool` — not a property of a particular
   Mac. An Apple-silicon runner has all three; the Developer ID certificate and
