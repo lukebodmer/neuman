@@ -12,11 +12,17 @@ import shutil
 import subprocess
 from pathlib import Path
 
+# Unconfined browsers first. Ubuntu's `chromium` is the snap, which has two
+# extra steps (a profile under ~/snap, and `network-bind` before its DevTools
+# port opens) and a single instance that can hand a URL to the wrong profile.
+# When Chrome is also installed, preferring the snap makes the more fragile
+# browser the default; D110 noted the ordering and this is the cost of it
+# turning up in the field (N213).
 _CHROMIUM_NAMES = (
+    "google-chrome-stable",
+    "google-chrome",
     "chromium",
     "chromium-browser",
-    "google-chrome",
-    "google-chrome-stable",
 )
 
 
@@ -192,6 +198,29 @@ def open_url(url: str) -> bool:
     except (OSError, subprocess.SubprocessError):
         return False
     return True
+
+
+def start_service() -> bool:
+    """Ask the user's service manager to start the client, or say it could not.
+
+    `neuman-client open` is the repair for a window opened in the wrong browser
+    profile, so it has to be usable when the client is not running yet. The
+    unit name is the package's; a Nix home-manager install uses the same one.
+    """
+
+    systemctl = shutil.which("systemctl")
+    if systemctl is None:
+        return False
+    try:
+        completed = subprocess.run(
+            [systemctl, "--user", "start", "neuman-client.service"],
+            check=False,
+            capture_output=True,
+            timeout=15,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return completed.returncode == 0
 
 
 def service_status_hint() -> str:

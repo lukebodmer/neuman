@@ -5226,3 +5226,29 @@ alternative on a machine with no third-party apt source is no browser at all.
   the key without a prompt for the job's lifetime. The keychain and the key
   exist only in that job; a stricter arrangement would put signing in a job of
   its own with nothing else running.
+
+### N213 — A tab opened without the UI token reads as "not signed in to the local client"
+- **What:** on Ubuntu, a Chromium window opened around the client showed the
+  login page but every request returned `401 not_this_client`, with the sentence
+  "close this window and open Neuman from its launcher". The appliance was
+  healthy and the session was valid; the tab was the problem.
+- **Cause:** the client serves static files without a credential, but every
+  `/api` request needs the cookie set by opening `ui-url` — the URL with
+  `?token=`. A tab opened by typing `127.0.0.1:8642`, from a bookmark, or in a
+  browser profile that never saw that URL loads the page and cannot call the
+  client. Snap Chromium makes that easier to hit: it is a single-instance snap,
+  its profile lives under `~/snap/chromium/common`, and the UI is opened by the
+  same process that hosts `browse`. If the URL is handed to another instance or
+  another profile, the cookie is in the wrong place.
+- **Fix:** `neuman-client open` reads `ui-url` and opens it in the default
+  browser; `neuman-client doctor` now tests the token bootstrap itself (the
+  `303` and then `/api/local` with the cookie), reports the UI, link, session and
+  browse browser separately, and names snap confinement and `network-bind`.
+  If the bootstrap passes and the page still says "not signed in", the tab is in
+  the wrong profile and the launcher — not the password — is the fix.
+- **The lesson:** a `401` from the client's own proxy is not a rejection by the
+  core. The page and the doctor have to say which one it is, or a token
+  bootstrap failure reads as "my account is broken" (N183).
+- **The cost:** a person may end up with the UI in one browser and the
+  `browse` browser in another; `neuman-client open` deliberately uses the
+  default browser, and the `browse` host keeps Chromium and its own profile.

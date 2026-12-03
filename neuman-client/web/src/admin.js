@@ -480,6 +480,14 @@ async function loadOverview() {
   overviewUI.watch += 1;
   const watch = overviewUI.watch;
   await loadCatalogs();
+  // One extra read for the checklist. It is not part of the overview's held
+  // request because it does not depend on the GPU sample, and a page from a
+  // server older than this route simply has no card (D111).
+  try {
+    paintDoctor(await api("GET", "/api/admin/doctor"));
+  } catch {
+    paintDoctor(null);
+  }
   let sampled = paintOverview(await api("GET", "/api/admin/overview"));
   while (watch === overviewUI.watch) {
     try {
@@ -581,6 +589,68 @@ function paintAttention(items) {
     list.append(row);
   }
   card.append(list);
+}
+
+// The readiness checklist, from the same route `neuman-admin doctor` prints.
+// It is the one surface that says what is left after an install; the attention
+// card below it says what is wrong now, and the two deliberately overlap only
+// where a `todo` is also a current problem.
+function paintDoctor(payload) {
+  const card = $("overview-doctor");
+  const checks = payload && Array.isArray(payload.checks) ? payload.checks : [];
+  if (!checks.length) {
+    card.classList.add("hidden");
+    card.replaceChildren();
+    return;
+  }
+  card.classList.remove("hidden");
+  card.replaceChildren(element("h2", null, "Setup"));
+
+  const counts = new Map();
+  for (const check of checks) {
+    counts.set(check.status, (counts.get(check.status) || 0) + 1);
+  }
+  const failing = (counts.get("error") || 0) + (counts.get("todo") || 0);
+  const warnings = counts.get("warn") || 0;
+  card.append(
+    element(
+      "p",
+      "dim",
+      failing
+        ? "What this appliance still needs before it is fully working."
+        : warnings
+          ? "Working, with warnings worth reading."
+          : "Every check this appliance can make passed. `cannot` lines name what " +
+              "only another computer can see."
+    )
+  );
+
+  const list = element("ul", "admin-doctor");
+  for (const check of checks) {
+    const row = element("li", check.status);
+    row.append(element("span", "admin-doctor-status", check.status));
+    const body = element("div", "admin-doctor-body");
+    const line = element("div", "admin-doctor-line");
+    line.append(element("strong", null, check.id), document.createTextNode(`  ${check.summary}`));
+    body.append(line);
+    if (check.detail) {
+      body.append(element("p", "dim admin-doctor-detail", check.detail));
+    }
+    if (check.fix) {
+      const fix = element("p", "admin-doctor-fix");
+      fix.append(document.createTextNode("fix: "), element("code", null, check.fix));
+      body.append(fix);
+    }
+    row.append(body);
+    list.append(row);
+  }
+  card.append(list);
+
+  const summary = [];
+  for (const status of ["error", "todo", "warn", "cannot", "ok", "info"]) {
+    if (counts.has(status)) summary.push(`${counts.get(status)} ${status}`);
+  }
+  card.append(element("p", "dim admin-doctor-summary", summary.join(" · ")));
 }
 
 function paintNow(now) {  const card = $("overview-now");

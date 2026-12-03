@@ -14,6 +14,7 @@ import asyncio
 import errno
 import getpass
 import http.client
+import json
 import os
 import secrets
 import signal
@@ -22,26 +23,21 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import __version__
-from .build import installed_build_id, running_build_id
-from .daemon import RPC_VERSION, ClientDaemon
+from . import doctor
+from .daemon import ClientDaemon
 from .drops import DropStore
 from .executor import Executor
 from .hosts import HostManager
 from .jobs import JobRegistry
-from .link import update_command
 from .machine import MachineError
 from .machine import label as machine_label
 from .platform import (
     browse_socket,
-    browser_profile_dir,
-    browser_profile_refusal,
     find_chromium,
     home_dir,
-    runtime_hint,
     service_status_hint,
+    start_service,
     state_dir,
-    tcc_status,
 )
 from .session import Session, SessionError, secure_scheme
 from .tools import ToolHost, ToolHostError
@@ -166,7 +162,26 @@ def _build_parser() -> argparse.ArgumentParser:
         help="what this computer is called on the appliance (default: the hostname)",
     )
 
-    sub.add_parser("doctor", help="report what this host can and cannot do")
+    report = sub.add_parser("doctor", help="report what this host can and cannot do")
+    report.add_argument(
+        "--server",
+        default=None,
+        help="check this address instead of the stored one",
+    )
+    report.add_argument(
+        "--json",
+        action="store_true",
+        dest="as_json",
+        help="print the checks as JSON",
+    )
+    report.add_argument(
+        "--strict",
+        action="store_true",
+        help="fail on warnings as well as on todo and error",
+    )
+
+    opening = sub.add_parser("open", help="open the UI from its token URL")
+    opening.add_argument("--timeout", type=float, default=10.0)
 
     wait = sub.add_parser(
         "wait-for-ui",
@@ -296,6 +311,43 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         (state / "ui-url").unlink(missing_ok=True)
 
     restart = asyncio.Event()
+    process_file = state / "client.json"
+
+    def _write_process() -> None:
+        """Say a client is running, for a machine that has no `ui-url`.
+
+        A headless executor serves no window, so `doctor` had no way to tell it
+        from a client that never started (D118). This file carries the pid,
+        whether this process serves a UI, the address it dials and the machine
+        name; it holds no secret and is checked by pid before it is removed.
+        """
+
+        _private_write(
+            process_file,
+            json.dumps(
+                {
+                    "pid": os.getpid(),
+                    "ui": serves_ui,
+                    "server": server or "",
+                    "machine": machine,
+                }
+            ),
+        )
+
+    def _clear_process() -> None:
+        """Remove the file only when it describes this process.
+
+        A second client failing to bind must not erase the running client's
+        state on its way out; that would make `doctor` call a live headless
+        executor missing.
+        """
+
+        try:
+            data = json.loads(process_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if isinstance(data, dict) and data.get("pid") == os.getpid():
+            process_file.unlink(missing_ok=True)
 
     async def both() -> int:
         try:
@@ -307,6 +359,7 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
                 # UI is actually answering — the browser's ExecStartPre waits on
                 # that URL, not on the file alone (N183).
                 _private_write(state / "ui-url", ui.url)
+            _write_process()
             served = asyncio.create_task(daemon.run())
             watched = asyncio.create_task(daemon.watch_build(restart))
             try:
@@ -344,6 +397,7 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         finally:
             if ui is not None:
                 await ui.stop()
+            _clear_process()
 
     def _terminate(_signum: int, _frame: object) -> None:
         """Turn SIGTERM into the same path Ctrl-C takes.
@@ -379,140 +433,51 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         )
         print("  or serve this one elsewhere: --ui-port <port>", file=sys.stderr)
         return 1
-    return 0
-
-
-def _appliance_versions(server: str | None) -> dict[str, object] | None:
-    """What the appliance's `/versions` says, or None when it cannot be read.
-
-    Unauthenticated on purpose (D111): this is the one question `doctor` asks
-    when the session is exactly what is broken. A certificate that does not
-    verify is reported as unreachable rather than papered over with an
-    unverified context — a doctor that trusts any certificate could not report
-    the one thing that matters.
-    """
-
-    if not server:
-        return None
-
-    import json
-    import urllib.error
-    import urllib.request
-
-    try:
-        with urllib.request.urlopen(f"{server.rstrip('/')}/versions", timeout=5) as response:
-            payload = json.loads(response.read())
-    except (OSError, ValueError, urllib.error.URLError):
-        return None
-    return payload if isinstance(payload, dict) else None
 
 
 def _doctor(args: argparse.Namespace) -> int:
-    """The facts a support conversation starts by asking for, on any host.
+    """The checklist a person reads, and the same checks as JSON.
 
-    No secret is printed: the session file's server is useful, its cookie is
-    not. The socket length check is here because macOS's AF_UNIX limit is small
-    and a path that is a few bytes too long fails at bind time with an error
-    that does not name the constraint. The browser and its profile are reported
-    together and checked together, because a profile the browser it names
-    cannot open is a pair that looks healthy fact by fact (N184).
-
-    "Which version is it" is three facts, so three lines: the client's release,
-    the build this process started from, and the installed build when it is not
-    the same one. The appliance's release is the fourth and the only one that
-    has to be asked for (D111) — a client speaking a shape the appliance no
-    longer does fails this check rather than warning, because a warning is a
-    line people stop reading.
+    The checks live in `doctor.py`; this command only decides how to draw them.
+    Every secret the checks use — the session cookie, the UI token, the
+    certificate — is used and never printed. `--server` checks an address
+    before a login, which is the moment a person most needs to know whether the
+    address, the certificate or the version is the problem.
     """
 
     state = Path(args.state_dir).expanduser()
-    session = Session(state / "session.json")
-    socket = browse_socket()
-    browser = find_chromium()
-    profile = browser_profile_dir(browser)
-    refusal = browser_profile_refusal(browser, profile)
-    running = running_build_id()
-    installed = installed_build_id()
-
-    print(f"python: {sys.version.split()[0]} ({sys.executable})")
-    print(f"host: {sys.platform} {os.uname().machine}")
-    print(f"state: {state}")
-    print(f"machine: {_machine_name(state)}")
-    print(f"client: {__version__} ({running or 'no build id'})")
-    if installed and installed != running:
-        # The package has replaced the files and this process has not restarted yet.
-        # Two facts, so two lines: an update that did not take effect looks
-        # exactly like one that did until something says which is running.
-        print(f"installed: {installed} (not started yet — the client restarts when idle)")
-    print(f"session: {'present' if session.cookie() else 'absent'}")
-    print(f"server: {session.server() or 'none stored'}")
-    appliance = _appliance_versions(session.server())
-    mismatch = False
-    if appliance is None:
-        print("appliance: not reachable")
-    elif appliance.get("product") != "neuman":
-        print(f"appliance: not a Neuman appliance ({appliance!r})")
+    found = doctor.checks(state, server=args.server)
+    machine = _machine_name(state)
+    if args.as_json:
+        print(doctor.to_json(found, host=machine))
     else:
-        release = appliance.get("release", "unknown")
-        speaks = appliance.get("rpc_versions")
-        print(f"appliance: {release} (speaks {speaks})")
-        if isinstance(speaks, list) and speaks and RPC_VERSION not in speaks:
-            mismatch = True
-            if RPC_VERSION < min(speaks):
-                command = update_command()
-                if command:
-                    print(f"appliance is newer than this client: update it with `{command}`")
-                else:
-                    print(
-                        "appliance is newer than this client: install the new Neuman "
-                        "package on this Mac"
-                    )
-            else:
-                print(
-                    "this client is newer than the appliance: ask whoever administers "
-                    "the appliance to update it"
-                )
-    print(f"browser profile: {profile}")
-    print(f"browser: {browser or 'not found'}")
-    if refusal:
-        print(f"browser profile unreachable: {refusal}")
+        print(doctor.render(found, host=machine))
+    return 1 if doctor.failed(found, strict=args.strict) else 0
 
-    limit = 104 if sys.platform == "darwin" else 108
-    length = 0
-    if socket is None:
-        print(f"browse socket: none ({runtime_hint()})")
-    else:
-        length = len(os.fsencode(str(socket)))
-        print(f"browse socket: {socket}")
-        print(f"socket path length: {length} of {limit} bytes")
 
-    tcc_denied = False
-    if sys.platform == "darwin":
-        print(
-            "macOS TCC: Desktop, Documents and Downloads can prompt; a "
-            "LaunchAgent may need Full Disk Access for the same paths"
-        )
-        # A note is not a check. Each folder is read with the platform layer's
-        # own function, so the terminal cannot claim a consent the process does
-        # not have; the failure on the other side of TCC is a plain
-        # `Permission denied` that names no policy (D75, D121).
-        for name, state in tcc_status().items():
-            if state == "denied":
-                tcc_denied = True
-                print(f"macOS TCC: ~/{name} is not readable by this process")
-            elif state == "error":
-                print(f"macOS TCC: ~/{name} cannot be read")
+def _open(args: argparse.Namespace) -> int:
+    """Open the UI's token URL in the default browser.
 
-    if (
-        browser is None
-        or socket is None
-        or length >= limit
-        or refusal
-        or mismatch
-        or tcc_denied
-    ):
-        return 1
-    return 0
+    The client's UI is ordinary HTTP; it does not need Chromium. The URL is the
+    one thing a tab opened by hand does not have, so a person who sees "not
+    signed in to the local client" can run this instead of waiting for the
+    browser host to open a window in its own profile (N183).
+    """
+
+    state = Path(args.state_dir).expanduser()
+    ok, message = doctor.open_ui(state, timeout=min(args.timeout, 1.0))
+    if not ok:
+        # The common failure is "the window is not up yet", not "the URL is
+        # wrong". Start the user unit and wait the rest of the timeout; the
+        # command exists so a person does not have to know which unit that is.
+        start_service()
+        ok, message = doctor.open_ui(state, timeout=args.timeout)
+    if ok:
+        print(f"neuman-client: {message}")
+        return 0
+    print(f"neuman-client: {message}", file=sys.stderr)
+    print(f"neuman-client: {service_status_hint()}", file=sys.stderr)
+    return 1
 
 
 def _wait_for_ui(args: argparse.Namespace) -> int:
@@ -612,6 +577,8 @@ def main(argv: list[str] | None = None) -> int:
         return _login(args)
     if args.command == "doctor":
         return _doctor(args)
+    if args.command == "open":
+        return _open(args)
     if args.command == "wait-for-ui":
         return _wait_for_ui(args)
     if args.command in (None, "run"):

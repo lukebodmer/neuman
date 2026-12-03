@@ -28,6 +28,7 @@ __all__ = [
     "adopt_display",
     "browse_socket",
     "browser_copy_source",
+    "browser_is_confined",
     "browser_profile_dir",
     "browser_profile_refusal",
     "build_id_file",
@@ -38,6 +39,7 @@ __all__ = [
     "open_url",
     "runtime_hint",
     "service_status_hint",
+    "start_service",
     "state_dir",
     "tcc_status",
 ]
@@ -140,6 +142,17 @@ def host_socket(package: str) -> Path | None:
     return runtime / f"neuman-{package}.sock" if runtime else None
 
 
+def browser_is_confined(chromium: str | None) -> bool:
+    """Whether this browser runs under snap confinement.
+
+    The profile path follows the browser because a confined browser cannot open
+    every path its unconfined twin can (N184). `doctor` says which kind it
+    found, so "the UI opened in another profile" has a name.
+    """
+
+    return _host.browser_is_confined(chromium)
+
+
 def browser_profile_dir(chromium: str | None = None) -> Path:
     """The Chromium profile Neuman owns (`--profile own`).
 
@@ -224,6 +237,12 @@ def open_url(url: str) -> bool:
     """
 
     return _host.open_url(url)
+
+
+def start_service() -> bool:
+    """Start this account's client service, for `neuman-client open`."""
+
+    return _host.start_service()
 
 
 def service_status_hint() -> str:

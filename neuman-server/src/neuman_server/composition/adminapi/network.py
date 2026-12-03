@@ -61,7 +61,7 @@ if TYPE_CHECKING:  # pragma: no cover
     from starlette.requests import Request
     from starlette.responses import Response
 
-__all__ = ["admin_network_routes"]
+__all__ = ["admin_network_routes", "network_report"]
 
 
 def admin_network_routes() -> list[Any]:
@@ -673,18 +673,19 @@ def _problems(
     return problems
 
 
-async def _network(request: Request) -> Response:
+def network_report(services: Any) -> dict[str, Any]:
     """The session surface, the host's addresses, and where the settings live.
 
     Read-only by design (D68, D104). Everything here is derived from the running
     process's `Settings` or read from the host at request time; nothing is stored
     and nothing is written, so the answer is never stale and cannot disagree with
     what the server actually bound.
+
+    A function rather than the route body because `doctor` composes the same
+    facts. One implementation means the page and the checklist cannot describe
+    two different listeners.
     """
 
-    from starlette.responses import JSONResponse
-
-    services = services_of(request)
     settings = services.settings
     public_name = settings.public_name or None
     tls = settings.tls_enabled
@@ -698,65 +699,69 @@ async def _network(request: Request) -> Response:
         else None
     )
 
-    return JSONResponse(
-        {
-            # D69: a value with no time on it is a rumour. This one is read now,
-            # and the page draws the stamp so a tab left open says how old it is.
-            "read_at": datetime.now(UTC).isoformat(),
-            "hostname": socket.gethostname(),
-            "release": __version__,
-            "minimum_client": {
-                "release": MIN_CLIENT_RELEASE,
-                "rpc": MIN_CLIENT_RPC_VERSION,
-            },
-            "surface": {
-                "bind": settings.bind,
-                "port": settings.port,
-                "tls": tls,
-                # "loopback", "every-address" or "one-address": the page turns
-                # this into the sentence `bind` alone cannot be.
-                "reach": reach,
-                # Which family that reach is in. `0.0.0.0` and `::` both mean
-                # "every address" and neither means the other's family (N203).
-                "family": family,
-            },
-            # What this deployment says clients call it, or null when it has
-            # not said. The page recommends this one URL and checks the
-            # certificate against it; it does not stop offering the others,
-            # because a name is a claim this process cannot resolve (D130).
-            "public_name": public_name,
-            "urls": _candidate_urls(
-                settings.bind, settings.port, tls, reach, addresses, names, public_name
+    return {
+        # D69: a value with no time on it is a rumour. This one is read now,
+        # and the page draws the stamp so a tab left open says how old it is.
+        "read_at": datetime.now(UTC).isoformat(),
+        "hostname": socket.gethostname(),
+        "release": __version__,
+        "minimum_client": {
+            "release": MIN_CLIENT_RELEASE,
+            "rpc": MIN_CLIENT_RPC_VERSION,
+        },
+        "surface": {
+            "bind": settings.bind,
+            "port": settings.port,
+            "tls": tls,
+            # "loopback", "every-address" or "one-address": the page turns
+            # this into the sentence `bind` alone cannot be.
+            "reach": reach,
+            # Which family that reach is in. `0.0.0.0` and `::` both mean
+            # "every address" and neither means the other's family (N203).
+            "family": family,
+        },
+        # What this deployment says clients call it, or null when it has
+        # not said. The page recommends this one URL and checks the
+        # certificate against it; it does not stop offering the others,
+        # because a name is a claim this process cannot resolve (D130).
+        "public_name": public_name,
+        "urls": _candidate_urls(
+            settings.bind, settings.port, tls, reach, addresses, names, public_name
+        ),
+        "interfaces": addresses,
+        "certificate": certificate,
+        "host": _host_facts(),
+        "problems": _problems(
+            tls,
+            reach,
+            addresses,
+            family=family,
+            certificate=certificate,
+            public_name=public_name,
+        ),
+        # Where these values come from, so the section can name the file
+        # instead of implying it can change them. Two spellings because the
+        # server must not know which installation it is on (D104), and the
+        # restart because no change here takes effect without one.
+        "deployment": {
+            "restart": "systemctl restart neuman-server",
+            "nixos": "services.neuman.publicName / bind / port / tls",
+            "package": (
+                "NEUMAN_PUBLIC_NAME / NEUMAN_BIND / NEUMAN_PORT / NEUMAN_TLS_CERT / "
+                "NEUMAN_TLS_KEY in /etc/neuman/server.env"
             ),
-            "interfaces": addresses,
-            "certificate": certificate,
-            "host": _host_facts(),
-            "problems": _problems(
-                tls,
-                reach,
-                addresses,
-                family=family,
-                certificate=certificate,
-                public_name=public_name,
-            ),
-            # Where these values come from, so the section can name the file
-            # instead of implying it can change them. Two spellings because the
-            # server must not know which installation it is on (D104), and the
-            # restart because no change here takes effect without one.
-            "deployment": {
-                "restart": "systemctl restart neuman-server",
-                "nixos": "services.neuman.publicName / bind / port / tls",
+            "firewall": {
+                "nixos": "services.neuman.firewall.enable / allowedSources",
                 "package": (
-                    "NEUMAN_PUBLIC_NAME / NEUMAN_BIND / NEUMAN_PORT / NEUMAN_TLS_CERT / "
-                    "NEUMAN_TLS_KEY in /etc/neuman/server.env"
+                    f"sudo neuman-setup --allow <source>, or open TCP {settings.port} "
+                    "in this host's firewall"
                 ),
-                "firewall": {
-                    "nixos": "services.neuman.firewall.enable / allowedSources",
-                    "package": (
-                        f"sudo neuman-setup --allow <source>, or open TCP {settings.port} "
-                        "in this host's firewall"
-                    ),
-                },
             },
-        }
-    )
+        },
+    }
+
+
+async def _network(request: Request) -> Response:
+    from starlette.responses import JSONResponse
+
+    return JSONResponse(network_report(services_of(request)))

@@ -197,6 +197,41 @@ def _restore(payload: Any) -> str:
     return "\n".join(lines)
 
 
+def _doctor(payload: Any) -> str:
+    """The readiness checklist, with the fix under the line it belongs to.
+
+    A table cannot carry a two-line fix without making the status column do
+    double duty, so this is one block per check. It is the same vocabulary the
+    client's doctor prints (D136): a person who has read one can read the other.
+    """
+
+    checks = payload.get("checks") or []
+    title = f"Neuman {payload.get('release', 'unknown')} · appliance"
+    if payload.get("host"):
+        title += f" · {payload['host']}"
+    lines = [title, ""]
+    width = max((len(str(check.get("id", ""))) for check in checks), default=4)
+    for check in checks:
+        status = str(check.get("status", "?"))
+        ident = str(check.get("id", ""))
+        lines.append(f"  {status:<7} {ident:<{width}}  {check.get('summary', '')}")
+        detail = str(check.get("detail") or "")
+        for line in detail.splitlines():
+            lines.append(" " * (11 + width) + line)
+        fix = str(check.get("fix") or "")
+        if fix:
+            lines.append(" " * (11 + width) + f"fix: {fix}")
+    counts: dict[str, int] = {}
+    for check in checks:
+        status = str(check.get("status", "?"))
+        counts[status] = counts.get(status, 0) + 1
+    order = ("error", "todo", "warn", "cannot", "ok", "info")
+    summary = ", ".join(f"{counts[status]} {status}" for status in order if status in counts)
+    lines.append("")
+    lines.append(summary or "no checks")
+    return "\n".join(lines)
+
+
 def _export(payload: Any) -> str:
     # The Nix fragment is the product; the account list is context. Printing
     # the fragment alone makes `> policy.nix` do the right thing.
@@ -223,5 +258,6 @@ _FORMATTERS = {
     ("session", "purge"): _purge_result,
     ("account", "list"): _accounts,
     ("model", "list"): _models,
+    ("doctor", None): _doctor,
     ("restore", None): _restore,
 }

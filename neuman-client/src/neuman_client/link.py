@@ -22,8 +22,11 @@ from __future__ import annotations
 
 import sys
 from dataclasses import dataclass, field
+from pathlib import Path
 from time import monotonic
 from typing import Any
+
+from .build import running_build_id
 
 __all__ = [
     "CONNECTED",
@@ -34,8 +37,11 @@ __all__ = [
     "UNREACHABLE",
     "UPDATING",
     "Link",
+    "install_channel",
     "rpc_versions",
     "update_command",
+    "update_hint",
+    "update_url",
 ]
 
 CONNECTING = "connecting"
@@ -57,19 +63,53 @@ QUIET_S = 15.0
 # say a newer one exists: without it a person whose machine had not fetched for a
 # week is told they are already current.
 UPDATE_COMMAND = "sudo apt update && sudo apt install --only-upgrade neuman-client"
+DOWNLOAD_URL = "https://privateai.solutions/download"
+_APT_SOURCE = Path("/etc/apt/sources.list.d/neuman.sources")
+
+
+def install_channel() -> str:
+    """How this client was installed, because the update path is not one path.
+
+    The old sentence assumed Linux meant Ubuntu from the Neuman repository. A
+    Nix client was told to run `apt`, and a `.deb` installed from the download
+    page was told to use a repository it does not have. The channel is a fact
+    about this installation, not about the kernel, so it is read from the build
+    id and the apt source rather than guessed from `sys.platform` (D111).
+    """
+
+    if sys.platform == "darwin":
+        return "pkg"
+    build = running_build_id()
+    if build.startswith("/nix/store/") or sys.prefix.startswith("/nix/store/"):
+        return "nix"
+    if build.startswith("deb "):
+        return "deb-repo" if _APT_SOURCE.is_file() else "deb-file"
+    # A hand-run client from a source tree has no build id. It may still sit on
+    # a host whose package repository is configured, which is the useful answer
+    # for the update sentence.
+    if _APT_SOURCE.is_file() and Path("/usr/bin/neuman-client").exists():
+        return "deb-repo"
+    return "unknown"
 
 
 def update_command() -> str:
     """The command that updates this installation, or empty when there is none.
 
-    Ubuntu's client updates itself through apt and has one command. The macOS
-    client is a signed `.pkg` installed with an administrator's consent; there
-    is no per-user command that replaces it, and inventing one would be a button
-    that cannot do what it says (D75, D111). The page draws no copy button when
-    this is empty, and `doctor` says to install the new package instead.
+    Only a repository-backed Ubuntu package has a command. A `.deb` from the
+    download page, a Nix install and a macOS `.pkg` all need a different act,
+    and naming the wrong one is worse than naming none (D75, D111).
     """
 
-    return "" if sys.platform == "darwin" else UPDATE_COMMAND
+    return UPDATE_COMMAND if install_channel() == "deb-repo" else ""
+
+
+def update_url() -> str:
+    """Where to get a newer client when no command can install it."""
+
+    channel = install_channel()
+    if channel in ("pkg", "deb-file", "unknown"):
+        return DOWNLOAD_URL
+    return ""
 
 
 @dataclass(slots=True)
@@ -184,10 +224,12 @@ class Link:
             appliance = self.appliance_release or "a different version"
             client = self.client_release or "this version"
             if direction == "client":
-                return (
+                sentence = (
                     f"The appliance runs {appliance} and this computer's Neuman runs "
                     f"{client}. They can't work together until the client is updated."
                 )
+                hint = update_hint()
+                return f"{sentence} {hint}" if hint else sentence
             if direction == "appliance":
                 return (
                     f"This computer's Neuman runs {client} and the appliance runs "
@@ -223,8 +265,8 @@ class Link:
         (D75, D111). The page draws this as a link beside the sentence.
         """
 
-        if sys.platform == "darwin" and self.state == REFUSED and self.direction() == "client":
-            return "https://privateai.solutions/download"
+        if self.state == REFUSED and self.direction() == "client":
+            return update_url()
         return ""
 
     def direction(self) -> str | None:
@@ -262,6 +304,24 @@ class Link:
             "appliance_rpc": self.appliance_rpc,
             "accepted": list(self.accepted),
         }
+
+
+def update_hint() -> str:
+    """The sentence for an update whose fix is not a command or a download.
+
+    A Nix install is a deployment that pins a tag: the person moves the input
+    and rebuilds, and a copy button would be a lie. Empty when the command or
+    the URL already says it.
+    """
+
+    channel = install_channel()
+    if channel == "nix":
+        return "This computer's Neuman is a Nix install; move the flake input and rebuild."
+    if channel == "deb-file":
+        return "This installation has no Neuman apt source; install the newer .deb."
+    if channel == "pkg":
+        return "Install the newer signed Neuman package."
+    return ""
 
 
 def _text(value: Any) -> str | None:

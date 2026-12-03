@@ -122,7 +122,7 @@ neuman-admin status
 
 With the repository configured, the same step is `sudo apt update && sudo apt
 install --only-upgrade neuman`. The package version is the release version plus
-a Debian revision (`0.2.0+deb1`), and that revision moves only when the package
+a Debian revision (`0.2.1+deb1`), and that revision moves only when the package
 is rebuilt without a source change; `/versions` and the client's floor compare
 the release version, which every part of a release shares (D135). A packaging
 revision upgrades the un-revisioned package of the same release.
@@ -135,7 +135,11 @@ migration will not guess. A fresh appliance has no such rows and never sees
 this.
 
 `status` prints the build and the schema pair, and `applied == expected` is the
-check. The new release applies the migrations it carries as the server starts —
+check. `neuman-admin doctor` is the readiness checklist after an install or an
+upgrade: the listener and the URL clients should dial, TLS and the certificate's
+names, the runtime and weights, the models and grants, the connected clients
+and their shapes, and the last backup (D136). The new release applies the
+migrations it carries as the server starts —
 one transaction each, forward-only (D103) — so a migration that fails leaves the
 schema exactly as it was and the previous package starts again with nothing to
 restore. A release that *did* migrate is a different case: install the old
@@ -198,9 +202,21 @@ systemctl --user enable --now neuman-browser.service
 - The DevTools endpoint is loopback TCP with no authentication. The `0600`
   socket gates the tool, not the machine's other local accounts, so this
   assumes every account on the machine is trusted as the user is.
-- `neuman-client doctor` reports the interpreter, the client's release and
-  build id, the appliance's release, the session, the browser, the profile and
-  the socket length; a clean exit is the first acceptance check.
+- `neuman-client doctor` is the readiness checklist: the client process, the
+  session (and the account the appliance names), the appliance and the shape it
+  speaks, the live link, the UI token bootstrap, the browser and profile for
+  `browse`, the socket length, and the install channel. A clean exit is the
+  first acceptance check; `--json` is the same checks for a script (D136).
+- **The UI is not the browse browser.** The chat window is ordinary loopback
+  HTTP and carries a per-install token; `browse` needs Chromium and its own
+  profile. If a tab says it is not signed in to the local client, it was opened
+  without the token — `neuman-client open` opens the token URL in the default
+  browser. Ubuntu's `chromium` is the snap: it needs
+  `sudo snap connect chromium:network-bind` before `browse` can reach it, and
+  its single-instance profile is why the doctor reports the browser, its
+  confinement and the profile together (N184, N213). Google Chrome's `.deb`
+  needs neither step, and when both are installed Chrome is preferred: the
+  snap is the more fragile `browse` engine, not the default.
 
 #### A machine work happens on, not a place to sit
 

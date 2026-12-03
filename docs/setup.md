@@ -23,7 +23,7 @@ document is the NixOS path.
 # A release is a tag. `main` is development and moves under you; a deployment
 # should pin the version it was tested with (D135). Use a `path:` input only
 # while working on Neuman itself.
-neuman.url = "github:lukebodmer/neuman/v0.2.0";
+neuman.url = "github:lukebodmer/neuman/v0.2.1";
 neuman.inputs.nixpkgs.follows = "nixpkgs";
 ```
 
@@ -180,9 +180,10 @@ compare and trust, or
 an administrator can pre-seed `ca.pem`; an MDM can also set the appliance
 address with `defaults write dev.neuman.client server https://…` so the card
 asks only for the account. `neuman-client doctor` is the acceptance check on
-either host. It is the only place the window's own facts — the browser, the
-profile, the browse socket, the session and macOS's TCC reading — are printed
-(D116, D121).
+either host: the checks are the same vocabulary as `neuman-admin doctor`, and
+they cover the client process, the session, the appliance it is connected to,
+the UI token bootstrap, the browser and profile `browse` would use, the browse
+socket and macOS's TCC reading (D116, D121, D136).
 
 **The administration page is the client's.** A server with no client anywhere
 is administered with `neuman-admin` over the socket; everything this document
@@ -579,18 +580,46 @@ role's **write** paths. If Slicer opens and then closes, its output is in
 ## 9. Check it
 
 ```
-$ systemctl status neuman-server
-$ curl -s localhost:8443/healthz
-$ neuman-admin status
-$ neuman-admin account list
-$ neuman-admin model list
+$ neuman-admin doctor
 ```
 
-`account list` is who may use the appliance — accounts are created, not observed
-(D16), and `disabled` is the revocation. `model list` is what each catalog name
-actually resolves to: the endpoint, the provider's id, the window and whether it
-sees. An entry that resolves wrongly looks exactly like one that works until a
-turn spends tokens on it.
+That is the readiness checklist, not a status line: one check per thing the
+appliance needs, one status (`ok`, `todo`, `warn`, `error`, `info` or `cannot`),
+and the command that changes a `todo`. A loopback-only appliance is `info`, not
+`todo` — it is a complete configuration for a client on the same computer. A
+`cannot` is an honest answer: the live server cannot see the host firewall or
+whether another network can reach it, and names the command that can.
+
+The same checks are the Overview's **Setup** card. The client has the other
+half, and it is the one to run on the computer a person uses:
+
+```
+$ neuman-client doctor
+```
+
+It says whether the client process is running, what its UI is serving, whether
+the stored session still works, which appliance it is connected to and as
+which account and machine, whether the UI token bootstrap answers, and what
+`browse` would need — the browser, the profile, the socket and, on Ubuntu, the
+snap's `network-bind`. `neuman-client doctor --json` is the same checks for a
+script.
+
+If the window says **"This tab is not signed in to the local client"**, the
+client is running but that tab never carried the per-install token. Run
+
+```
+$ neuman-client open
+```
+
+and it opens the token URL in your default browser. Typing `127.0.0.1:8642` or
+using a bookmark cannot carry the token; that is what the launcher and this
+command are for.
+
+`neuman-admin account list` is who may use the appliance — accounts are created,
+not observed (D16), and `disabled` is the revocation. `neuman-admin model list`
+is what each catalog name actually resolves to: the endpoint, the provider's id,
+the window and whether it sees. An entry that resolves wrongly looks exactly
+like one that works until a turn spends tokens on it.
 
 ## Upgrading
 

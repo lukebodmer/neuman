@@ -45,6 +45,11 @@ def browser_profile_dir(browser: str | None = None) -> Path:
     return home_dir() / "Library" / "Application Support" / "Neuman" / "browser"
 
 
+def browser_is_confined(browser: str | None) -> bool:
+    # TCC is a consent on a folder, not a confinement of a browser's profile.
+    return False
+
+
 def browser_profile_refusal(browser: str | None, profile: Path) -> str | None:
     # No path is unopenable here for a packaging reason; see browser_profile_dir.
     return None
@@ -115,6 +120,24 @@ def open_url(url: str) -> bool:
     except (OSError, subprocess.SubprocessError):
         return False
     return True
+
+
+def start_service() -> bool:
+    """Kickstart the LaunchAgent that runs this client."""
+
+    launchctl = shutil.which("launchctl")
+    if launchctl is None:
+        return False
+    try:
+        completed = subprocess.run(
+            [launchctl, "kickstart", "-k", f"gui/{os.getuid()}/dev.neuman.client"],
+            check=False,
+            capture_output=True,
+            timeout=15,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return completed.returncode == 0
 
 
 def service_status_hint() -> str:

@@ -3293,6 +3293,15 @@ Final until explicitly reversed here, with a new entry.
   free-software browser is the one with an extra step, which the postinst and
   `platforms.md` say rather than hide.
 
+  **Amended after N213: prefer the unconfined browser when both are installed.**
+  `find_chromium()` used to try `chromium` before `google-chrome-stable`, which
+  on Ubuntu meant the snap won even on a machine with Chrome's `.deb` — the one
+  with none of the snap's profile or `network-bind` steps. The order is now
+  unconfined first, then the snap. The snap is not rejected; it is still the
+  fallback and the doctor still names both of its extra steps. The cost is that
+  a machine with both opens the proprietary browser for `browse`; the benefit
+  is that the more fragile engine is not chosen by default.
+
 - **D111 — The appliance speaks a set and declares a floor; the client updates
   itself.** Two halves are installed on different machines, by different people,
   on different days. A release that can strand a client makes every appliance
@@ -4481,6 +4490,61 @@ Final until explicitly reversed here, with a new entry.
   need mapping for a release that the draft already represents. **Rejected:
   publishing from `main`.** A branch is not a release; it is where the next one
   is written.
+
+- **D136 — Readiness is a checklist, and both halves describe themselves the
+  same way.** An install is not a deployment: a fresh appliance has no accounts,
+  roles, providers or models by design (D68), and the client and server update on
+  different days. "Is it working, and what is left" therefore needs an answer
+  that outlives the installer, and the answer has to be the same whether a person
+  has a terminal or the window.
+
+  **Two commands, one vocabulary.** `neuman-admin doctor` asks the running
+  appliance; `neuman-client doctor` asks this computer. Each check is one of
+  `ok`, `todo`, `warn`, `error`, `info` or `cannot`, with one sentence and, where
+  there is one, the command that changes it. `todo` is not a warning: it is a
+  step the deployment has not taken, and a loopback-only appliance is `info`
+  rather than `todo` because that is a complete configuration for a client on
+  the same machine. `cannot` is an answer too: the live server cannot see the
+  host firewall or the client's network, and the client cannot see the server's
+  database. Each names the command that can.
+
+  **One composition feeds the page and the CLI.** `GET /admin/doctor` returns
+  the same checks `neuman-admin doctor` prints, and the Overview's **Setup** card
+  draws them without a second implementation. The client's checks stay local:
+  they are the facts only that process has — whether the UI token bootstraps,
+  whether the link is connected, which browser can run `browse` — and they do
+  not open a second dispatch socket to learn them.
+
+  **What the server says.** It listens; it does not broadcast. The checklist
+  names the bind and port, whether that is loopback, one address or every
+  address, the URL a client should dial, the certificate and its names, the
+  clients connected by account and machine with the shape each speaks, the
+  models and their keys and weights, the runtime hosts, and the backup. The
+  client says where it is connected, what it is connected as, whether its UI
+  answers its token bootstrap, and what `browse` would need.
+
+  **The client's UI is ordinary HTTP; `browse` is Chromium.** The two are
+  different claims and the checklist keeps them apart. A tab that says it is
+  not signed in to the local client is a tab without the per-install token,
+  not a failed appliance login (N183); `neuman-client open` reopens the token
+  URL in the default browser, and the `browse` browser keeps its own profile and
+  profile checks. The cost is that a person may have two browser windows, and
+  the benefit is that the chat window is not tied to the browser a model drives.
+
+  **The costs.** A new admin route and a second renderer, and a list that every
+  subsystem has to keep true; a check that is wrong is worse than no check.
+  `warn` does not fail the command unless `--strict` is passed, because a missing
+  backup is worth saying and does not stop the appliance. The doctor is
+  read-only: it never restarts, repairs or writes, so reading it cannot change
+  the thing being read.
+
+  **Rejected: an install wizard.** It answers the question once, at the moment
+  the operator already knows the answer, and is gone when the appliance is
+  upgraded or a client is added. **Rejected: a server-hosted dashboard.** The
+  page is the client's for D1's reason; a second UI on the appliance would be a
+  second origin and a second place for the core's cookie to go. **Rejected:
+  putting host checks in the live process.** The server unit has no device and
+  no firewall access; a check that guessed would be the N73 failure again.
 
 ## Platform ground truth
 

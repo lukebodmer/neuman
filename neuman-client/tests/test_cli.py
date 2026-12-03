@@ -12,15 +12,16 @@ from __future__ import annotations
 import asyncio
 import http.server
 import json
+import os
 import socket
-import sys
 import threading
 from pathlib import Path
 
 import pytest
 
-from neuman_client import cli
+from neuman_client import cli, doctor
 from neuman_client.daemon import RPC_VERSION
+from neuman_client.doctor import Check
 from neuman_client.platform import service_status_hint
 
 
@@ -283,6 +284,40 @@ def test_login_refuses_to_send_a_password_in_clear(tmp_path, capsys):
     assert not (tmp_path / "session.json").exists(), "nothing was stored"
 
 
+def _healthy(monkeypatch, tmp_path, *, server: bool = True):
+    """Everything except the subject of a test, so the checklist is not the test."""
+
+    monkeypatch.setattr(
+        doctor,
+        "_ui",
+        lambda _state: {
+            "url": "http://127.0.0.1:8642/?token=SECRET-TOKEN",
+            "host": "127.0.0.1",
+            "port": 8642,
+            "local": {
+                "state": "connected",
+                "machine": "nemo",
+                "client_rpc": RPC_VERSION,
+                "appliance_release": "0.2.0",
+                "accepted": [RPC_VERSION],
+            },
+        },
+    )
+    if server:
+        monkeypatch.setattr(
+            doctor,
+            "_server_check",
+            lambda _state, _server: Check("server", doctor.OK, "https://core.example:8443"),
+        )
+    monkeypatch.setattr(
+        doctor, "_me", lambda _state, _server, _cookie: (200, {"account": "lj"}, "")
+    )
+    monkeypatch.setattr(
+        doctor, "_browse_check", lambda _socket: Check("browse", doctor.OK, "chromium")
+    )
+    monkeypatch.setattr(doctor, "install_channel", lambda: "nix")
+
+
 def test_doctor_reports_the_host_without_printing_the_cookie(tmp_path, capsys, monkeypatch):
     """The report a support conversation starts with, minus the secret."""
 
@@ -290,15 +325,14 @@ def test_doctor_reports_the_host_without_printing_the_cookie(tmp_path, capsys, m
         json.dumps({"server": "https://core.example:8443", "cookie": "SECRET"}),
         encoding="utf-8",
     )
-    monkeypatch.setattr(cli, "browse_socket", lambda: tmp_path / "browse.sock")
-    monkeypatch.setattr(cli, "find_chromium", lambda: "/Applications/Google Chrome")
-    monkeypatch.setattr(cli, "browser_profile_dir", lambda _browser=None: tmp_path / "profile")
+    _healthy(monkeypatch, tmp_path)
 
     code = cli.main(["--state-dir", str(tmp_path), "doctor"])
 
     out = capsys.readouterr().out
     assert code == 0, out
-    assert "https://core.example:8443" in out, out
+    assert "present (lj)" in out, out
+    assert "connected as lj@nemo" in out, out
     assert "SECRET" not in out, "doctor printed the session cookie"
 
 
@@ -310,55 +344,83 @@ def test_doctor_fails_on_a_profile_the_browser_cannot_open(tmp_path, capsys, mon
     install to a chat instead of to an error message.
     """
 
-    monkeypatch.setattr(cli, "browse_socket", lambda: tmp_path / "browse.sock")
-    monkeypatch.setattr(cli, "find_chromium", lambda: "/snap/bin/chromium")
-    monkeypatch.setattr(cli, "browser_profile_dir", lambda _browser=None: tmp_path / "browser")
+    (tmp_path / "session.json").write_text(
+        json.dumps({"server": "https://core.example:8443", "cookie": "SECRET"}),
+        encoding="utf-8",
+    )
+    _healthy(monkeypatch, tmp_path)
     monkeypatch.setattr(
-        cli, "browser_profile_refusal", lambda _browser, _profile: "snap-confined"
+        doctor,
+        "_browse_check",
+        lambda _socket: Check(
+            "browse",
+            doctor.TODO,
+            "the browser cannot open Neuman's profile",
+            detail="the profile is snap-confined",
+            fix="move the profile",
+        ),
     )
 
     code = cli.main(["--state-dir", str(tmp_path), "doctor"])
 
     out = capsys.readouterr().out
     assert code == 1, out
-    assert "browser profile unreachable: snap-confined" in out, out
+    assert "snap-confined" in out, out
 
 
-def test_doctor_fails_when_the_appliance_speaks_a_newer_shape(tmp_path, capsys, monkeypatch):
+def test_doctor_names_the_update_when_the_appliance_is_newer(tmp_path, capsys, monkeypatch):
     """The acceptance check names the command, not the version to look up (D111)."""
 
     (tmp_path / "session.json").write_text(
         json.dumps({"server": "https://core.example:8443", "cookie": "SECRET"}),
         encoding="utf-8",
     )
-    monkeypatch.setattr(cli, "browse_socket", lambda: tmp_path / "browse.sock")
-    monkeypatch.setattr(cli, "find_chromium", lambda: "/usr/bin/google-chrome")
-    monkeypatch.setattr(cli, "browser_profile_dir", lambda _browser=None: tmp_path / "profile")
+    _healthy(monkeypatch, tmp_path, server=False)
+    monkeypatch.setattr(doctor, "_dns", lambda _host, _port: (True, ""))
+    monkeypatch.setattr(doctor, "_tcp", lambda _host, _port: (True, ""))
     monkeypatch.setattr(
-        cli,
-        "_appliance_versions",
-        lambda _server: {
-            "product": "neuman",
-            "release": "0.2.0",
-            # One shape ahead of this client. The fixture states a *newer*
-            # appliance, so it moves with the client's own shape — a number
-            # pinned here would stop testing the refusal the day the client
-            # caught up with the fixture.
-            "rpc_versions": [RPC_VERSION + 1],
-            "minimum_client": {"release": "0.2.0", "rpc": RPC_VERSION + 1},
-        },
+        doctor,
+        "_versions",
+        lambda _state, _server, verify: (
+            200,
+            {
+                "product": "neuman",
+                "release": "0.2.0",
+                # One shape ahead of this client. The fixture states a *newer*
+                # appliance, so it moves with the client's own shape — a number
+                # pinned here would stop testing the refusal the day the client
+                # caught up with the fixture.
+                "rpc_versions": [RPC_VERSION + 1],
+                "minimum_client": {"release": "0.2.0", "rpc": RPC_VERSION + 1},
+            },
+            "",
+        ),
     )
+    monkeypatch.setattr(doctor, "update_command", lambda: "sudo apt update && apt install")
+    monkeypatch.setattr(doctor, "update_url", lambda: "")
 
     code = cli.main(["--state-dir", str(tmp_path), "doctor"])
 
     out = capsys.readouterr().out
     assert code == 1, out
-    assert "appliance: 0.2.0" in out, out
     assert "appliance is newer than this client" in out, out
-    if sys.platform == "darwin":
-        assert "install the new Neuman package" in out, out
-    else:
-        assert "--only-upgrade neuman-client" in out, out
+    assert "apt install" in out, out
+
+
+def test_doctor_json_is_the_same_checks(tmp_path, capsys, monkeypatch):
+    (tmp_path / "session.json").write_text(
+        json.dumps({"server": "https://core.example:8443", "cookie": "SECRET"}),
+        encoding="utf-8",
+    )
+    _healthy(monkeypatch, tmp_path)
+
+    code = cli.main(["--state-dir", str(tmp_path), "doctor", "--json"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert payload["role"] == "client"
+    assert any(check["id"] == "client" for check in payload["checks"])
+    assert "SECRET" not in json.dumps(payload)
 
 
 def test_login_names_the_account_on_the_core(tmp_path, capsys):
@@ -449,3 +511,151 @@ def test_wait_for_ui_says_when_there_is_no_url_yet(tmp_path, capsys):
 
     assert code == 1
     assert "no ui-url" in capsys.readouterr().err
+
+
+def test_a_headless_client_is_running_not_missing(tmp_path, capsys, monkeypatch):
+    """D118: an executor with no window is a complete client, not a failure."""
+
+    (tmp_path / "session.json").write_text(
+        json.dumps({"server": "https://core.example:8443", "cookie": "SECRET"}),
+        encoding="utf-8",
+    )
+    (tmp_path / "client.json").write_text(
+        json.dumps({"pid": os.getpid(), "ui": False, "machine": "dgx"}),
+        encoding="utf-8",
+    )
+    _healthy(monkeypatch, tmp_path)
+
+    code = cli.main(["--state-dir", str(tmp_path), "doctor"])
+
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert "running headless" in out, out
+    assert "headless; this client serves no UI" in out, out
+    assert "not serving its UI" not in out, out
+
+
+def test_open_ui_says_there_is_no_window_on_a_headless_client(tmp_path):
+    (tmp_path / "client.json").write_text(
+        json.dumps({"pid": os.getpid(), "ui": False}), encoding="utf-8"
+    )
+
+    ok, message = doctor.open_ui(tmp_path, timeout=1)
+
+    assert not ok
+    assert "headless" in message
+
+
+def test_open_ui_opens_the_token_url_not_a_bare_port(tmp_path, monkeypatch):
+    """The repair for a tab in the wrong profile: the token must travel."""
+
+    server = _ui_server(303)
+    try:
+        url = f"http://127.0.0.1:{server.server_port}/?token=SECRET"
+        (tmp_path / "ui-url").write_text(url, encoding="utf-8")
+        opened: list[str] = []
+        monkeypatch.setattr(doctor, "open_url", lambda value: opened.append(value) or True)
+
+        ok, message = doctor.open_ui(tmp_path, timeout=2)
+
+        assert ok, message
+        assert opened == [url]
+        assert "127.0.0.1" in message
+    finally:
+        server.shutdown()
+
+
+def test_browse_check_refuses_a_profile_the_browser_cannot_open(tmp_path, monkeypatch):
+    """N184: the browser and the profile are one check, not two healthy lines."""
+
+    monkeypatch.setattr(doctor, "find_chromium", lambda: "/snap/bin/chromium")
+    monkeypatch.setattr(
+        doctor, "browser_profile_dir", lambda _browser=None: tmp_path / "browser"
+    )
+    monkeypatch.setattr(
+        doctor, "browser_profile_refusal", lambda _browser, _profile: "snap-confined"
+    )
+
+    check = doctor._browse_check(tmp_path / "browse.sock")
+
+    assert check.status == doctor.TODO
+    assert "snap-confined" in check.detail
+
+
+def test_doctor_sends_a_newer_client_to_the_appliance_admin(tmp_path, capsys, monkeypatch):
+    """A client ahead of the appliance cannot fix itself; say whose move it is."""
+
+    (tmp_path / "session.json").write_text(
+        json.dumps({"server": "https://core.example:8443", "cookie": "SECRET"}),
+        encoding="utf-8",
+    )
+    _healthy(monkeypatch, tmp_path, server=False)
+    monkeypatch.setattr(doctor, "_dns", lambda _host, _port: (True, ""))
+    monkeypatch.setattr(doctor, "_tcp", lambda _host, _port: (True, ""))
+    monkeypatch.setattr(
+        doctor,
+        "_versions",
+        lambda _state, _server, verify: (
+            200,
+            {
+                "product": "neuman",
+                "release": "0.1.0",
+                "rpc_versions": [RPC_VERSION - 1],
+                "minimum_client": {"release": "0.1.0", "rpc": RPC_VERSION - 1},
+            },
+            "",
+        ),
+    )
+
+    code = cli.main(["--state-dir", str(tmp_path), "doctor"])
+
+    out = capsys.readouterr().out
+    assert code == 1, out
+    assert "this client is newer than the appliance" in out, out
+    assert "ask whoever administers" in out, out
+
+
+def test_doctor_refuses_a_remote_address_over_plain_http(tmp_path):
+    """The password crosses first; a doctor must not call this reachable."""
+
+    check = doctor._server_check(tmp_path, "http://core.example:8443")
+
+    assert check.status == doctor.ERROR
+    assert "not safe to send a password" in check.summary
+
+
+def test_doctor_tests_the_token_bootstrap_and_the_local_route(tmp_path):
+    """N183: static files are not evidence; the 303 and `/api/local` are."""
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            if self.path.startswith("/api/local"):
+                body = json.dumps({"state": "connected", "machine": "nemo"}).encode()
+                self.send_response(200)
+                self.send_header("content-type", "application/json")
+                self.send_header("content-length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self.send_response(303)
+            self.send_header("location", "/")
+            self.end_headers()
+
+        def log_message(self, *_args: object) -> None:
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{server.server_port}/?token=TOKEN"
+        (tmp_path / "ui-url").write_text(url, encoding="utf-8")
+        (tmp_path / "ui-token").write_text("TOKEN", encoding="utf-8")
+
+        state = doctor._ui(tmp_path)
+
+        assert state["local"]["state"] == "connected", state
+        # The URL carries the token because that is what a browser opens; the
+        # doctor's *output* never includes it (the checks only name the host).
+        assert "TOKEN" not in doctor.render(doctor.checks(tmp_path))
+    finally:
+        server.shutdown()

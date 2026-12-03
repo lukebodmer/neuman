@@ -15,7 +15,8 @@ scraping the pretty form is worse than asking for the real one.
 **Exit codes**, so a script can branch without parsing anything:
 
 * `0` — the server answered and the answer was success.
-* `1` — the server refused (bad request, denied, not found). It said why.
+* `1` — the server refused (bad request, denied, not found), or `doctor`
+  found a `todo`/`error`. Both said why.
 * `2` — usage error, from argparse.
 * `69` — `EX_UNAVAILABLE`: the socket is not there. Usually the server is not
   running, or this account is not in the `neuman` group.
@@ -319,6 +320,17 @@ def build_parser() -> argparse.ArgumentParser:
     # -- status, usage, backup ----------------------------------------------
     status = sub.add_parser("status", help="what the appliance reports about itself")
     status.set_defaults(handler=_status)
+
+    doctor = sub.add_parser(
+        "doctor",
+        help="the readiness checklist: what works, what is left, and the fix",
+    )
+    doctor.add_argument(
+        "--strict",
+        action="store_true",
+        help="fail on warnings as well as on todo and error",
+    )
+    doctor.set_defaults(handler=_doctor)
 
     usage = sub.add_parser("usage", help="today's token usage for an account")
     usage.add_argument("account")
@@ -664,6 +676,11 @@ def _status(client: AdminClient, args: Any) -> Any:
     return client.request("GET", "/admin/status")
 
 
+def _doctor(client: AdminClient, args: Any) -> Any:
+    del args
+    return client.request("GET", "/admin/doctor")
+
+
 def _usage(client: AdminClient, args: Any) -> Any:
     return client.request("GET", f"/admin/usage/{args.account}")
 
@@ -729,6 +746,16 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(payload, indent=2, sort_keys=True))
     else:
         print(render(args.command, getattr(args, "subcommand", None), payload))
+
+    # A checklist is also a check: `doctor` exits non-zero while a `todo` or
+    # `error` remains, so a deployment script can call it. A `warn` is a fact
+    # about a working appliance, not a failed check.
+    if args.command == "doctor" and isinstance(payload, dict):
+        failing = {"todo", "error"}
+        if getattr(args, "strict", False):
+            failing.add("warn")
+        if any(check.get("status") in failing for check in payload.get("checks") or []):
+            return EX_FAILURE
     return 0
 
 

@@ -1807,6 +1807,72 @@ body.admin button.admin-tile.warn {
   color: var(--ok);
 }
 /* The only part of the page that may shout, and only about what is wrong now. */
+.admin-doctor {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.admin-doctor li {
+  display: grid;
+  grid-template-columns: 58px 1fr;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  border-left: 3px solid var(--line);
+  background: var(--surface-inset);
+}
+.admin-doctor li.ok {
+  border-left-color: var(--ok);
+}
+.admin-doctor li.todo,
+.admin-doctor li.warn {
+  border-left-color: var(--edge-warn);
+  background: var(--tint-warn);
+}
+.admin-doctor li.error {
+  border-left-color: var(--bad);
+  background: var(--tint-bad);
+}
+.admin-doctor li.cannot,
+.admin-doctor li.info {
+  border-left-color: var(--accent);
+}
+.admin-doctor-status {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--dim);
+  padding-top: 2px;
+}
+.admin-doctor li.ok .admin-doctor-status {
+  color: var(--ok);
+}
+.admin-doctor li.todo .admin-doctor-status,
+.admin-doctor li.warn .admin-doctor-status {
+  color: var(--warn);
+}
+.admin-doctor li.error .admin-doctor-status {
+  color: var(--bad);
+}
+.admin-doctor-line {
+  overflow-wrap: anywhere;
+}
+.admin-doctor-detail,
+.admin-doctor-fix {
+  margin: 4px 0 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.admin-doctor-fix code {
+  white-space: pre-wrap;
+}
+.admin-doctor-summary {
+  margin: 10px 0 0;
+  font-size: 12px;
+}
+
 .admin-attention {
   list-style: none;
   margin: 0;

@@ -8345,3 +8345,17 @@ def test_the_report_inbox_is_an_admin_tab():
         "the report does not open the session it names"
     )
     assert "innerHTML" not in script, "the admin page builds report content as markup"
+
+
+def test_the_overview_draws_the_readiness_checklist():
+    """D136: the page and `neuman-admin doctor` are one list, not two."""
+
+    markup = (WEB / "admin.html").read_text()
+    script = (WEB / "admin.js").read_text()
+    styles = (WEB / "admin.css").read_text()
+
+    assert 'id="overview-doctor"' in markup, "the Setup card has no host"
+    assert 'api("GET", "/api/admin/doctor")' in script, "the page never asks for the list"
+    assert "function paintDoctor(" in script, "the card has no renderer"
+    assert ".admin-doctor" in styles, "the checklist has no styling"
+    assert "check.fix" in script, "a todo would be drawn without its fix"

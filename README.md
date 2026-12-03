@@ -41,7 +41,7 @@ admin CLI and the contracts — with every platform's artifact published togethe
 
 | What you are installing | Where |
 |---|---|
-| Server on NixOS | `github:lukebodmer/neuman/v0.2.0`, `services.neuman` |
+| Server on NixOS | `github:lukebodmer/neuman/v0.2.1`, `services.neuman` |
 | Server on Ubuntu 24.04 | the `.deb` from the release, or the apt repository |
 | Client on NixOS | the same tag, `homeModules.neuman-client` |
 | Client on Ubuntu 24.04 | `neuman-client_<version>_amd64.deb` |
@@ -252,7 +252,7 @@ public URL.
 
 ## Status
 
-`0.2.0`, the first unified release, and in daily use on real hardware. The
+`0.2.1`, the first patch release, and in daily use on real hardware. The
 schema and the wire contracts are frozen from 0.1.0: a change is a new migration
 (D103) or a new contract version. Today the appliance:
 

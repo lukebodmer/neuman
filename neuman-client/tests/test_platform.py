@@ -175,3 +175,14 @@ def test_the_profile_override_wins(monkeypatch, tmp_path):
     monkeypatch.setattr(platform, "_host", _linux)
 
     assert platform.browser_profile_dir("/snap/bin/chromium") == tmp_path / "profile"
+
+
+def test_an_unconfined_browser_is_preferred_to_the_snap(monkeypatch):
+    """N213: the snap is the fallback, not the default when Chrome exists."""
+
+    def which(name):
+        return f"/usr/bin/{name}" if name in ("chromium", "google-chrome-stable") else None
+
+    monkeypatch.setattr(_linux.shutil, "which", which)
+
+    assert _linux.find_chromium() == "/usr/bin/google-chrome-stable"

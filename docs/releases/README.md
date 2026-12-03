@@ -21,14 +21,14 @@ also available at the stable URL
 
 ```json
 {
-  "version": "0.2.0",
-  "tag": "v0.2.0",
+  "version": "0.2.1",
+  "tag": "v0.2.1",
   "generated_at": "2026-12-02T10:00:00+00:00",
   "schema": 7,
   "rpc": 2,
   "min_client": "0.1.1",
-  "notes": "https://github.com/lukebodmer/neuman/releases/tag/v0.2.0",
-  "assets": [{"name": "neuman_0.2.0+deb1_amd64.deb", "sha256": "…", "size": 7864320}]
+  "notes": "https://github.com/lukebodmer/neuman/releases/tag/v0.2.1",
+  "assets": [{"name": "neuman_0.2.1+deb1_amd64.deb", "sha256": "…", "size": 7864320}]
 }
 ```
 
@@ -64,9 +64,9 @@ hand-edited version.
 4. **Commit and tag.**
 
    ```bash
-   git add -A && git commit -m "Release 0.2.0"
-   git tag -s v0.2.0 -m "Neuman 0.2.0"
-   git push origin main v0.2.0
+   git add -A && git commit -m "Release 0.2.1"
+   git tag -s v0.2.1 -m "Neuman 0.2.1"
+   git push origin main v0.2.1
    ```
 
    The tag starts `release.yml`. It repeats the fast checks as a `gate` job,
@@ -80,20 +80,20 @@ hand-edited version.
    schedule: when the label goes, change the label, not the product's minimum.
 
 5. **Test from the draft.** The assets are attached to a draft but are not
-   visible to anyone else; `gh release download v0.2.0` works with your token.
+   visible to anyone else; `gh release download v0.2.1` works with your token.
 
    ```bash
-   gh release download v0.2.0 -R lukebodmer/neuman --dir /tmp/0.2.0
+   gh release download v0.2.1 -R lukebodmer/neuman --dir /tmp/0.2.1
    ```
 
-   Install on the Ubuntu machine, the Mac and a NixOS host (`github:…/v0.2.0`),
+   Install on the Ubuntu machine, the Mac and a NixOS host (`github:…/v0.2.1`),
    and run `deploy/ubuntu/smoke.sh`, `neuman-client doctor`, and a login. The
    draft is the release candidate; the bytes you test are the bytes published.
 
 6. **Publish.** Run the **publish** workflow from the Actions tab, or:
 
    ```bash
-   gh release edit v0.2.0 --draft=false
+   gh release edit v0.2.1 --draft=false
    ```
 
    Then build and publish the apt repository from the same artifacts:
@@ -101,8 +101,8 @@ hand-edited version.
    ```bash
    mkdir -p /tmp/neuman-repo
    deploy/ubuntu/repo.sh /tmp/neuman-repo \
-     /tmp/0.2.0/neuman_0.2.0+deb1_amd64.deb \
-     /tmp/0.2.0/neuman-client_0.2.0_amd64.deb
+     /tmp/0.2.1/neuman_0.2.1+deb1_amd64.deb \
+     /tmp/0.2.1/neuman-client_0.2.1_amd64.deb
    # with NEUMAN_REPO_KEY set, InRelease and Release.gpg are written; host the
    # tree and keep every older version in pool/ for rollback
    ```
@@ -115,9 +115,9 @@ Delete the draft and the tag, fix, and tag again. Before publication a tag is
 still a proposal:
 
 ```bash
-gh release delete v0.2.0 --yes
-git tag -d v0.2.0
-git push origin :refs/tags/v0.2.0
+gh release delete v0.2.1 --yes
+git tag -d v0.2.1
+git push origin :refs/tags/v0.2.1
 ```
 
 After publication, never move a tag. A fix is a new patch version.

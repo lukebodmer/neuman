@@ -103,6 +103,7 @@ def all_commands(fragment: str = "-") -> list[list[str]]:
         ["events"],
         ["model", "list"],
         ["status"],
+        ["doctor"],
         ["usage", "alice"],
         ["backup", "/var/backups/neuman.sql"],
         ["restore", "/var/backups/neuman-2026-09-21"],
@@ -450,6 +451,31 @@ def test_an_intact_chain_says_so():
     assert "BROKEN" not in out
 
 
+def test_doctor_puts_the_fix_under_the_check_it_belongs_to():
+    """A checklist is read top-down; a fix at the bottom is a lookup."""
+
+    out = render(
+        "doctor",
+        None,
+        {
+            "release": "0.2.0",
+            "host": "nemo",
+            "checks": [
+                {
+                    "id": "listen",
+                    "status": "todo",
+                    "summary": "127.0.0.1:8443 — loopback only",
+                    "detail": "clients on other computers cannot connect",
+                    "fix": 'services.neuman.bind = "::"',
+                }
+            ],
+        },
+    )
+    assert "1 todo" in out
+    assert "clients on other computers" in out
+    assert "fix: services.neuman.bind" in out
+
+
 def test_an_empty_table_is_not_a_blank_line():
     assert render("grant", "list", {"grants": []}) == "(none)"
 
@@ -633,3 +659,29 @@ def test_the_dump_commands_wait_for_the_dump(run):
     # exemption above cannot leak into the commands that need it.
     _code, recorder = run(["account", "list"])
     assert recorder.timeouts[-1] == TIMEOUT_S
+
+
+def test_doctor_exits_nonzero_while_a_check_is_todo(run):
+    """A checklist is also a check a deployment script can call."""
+
+    code, _recorder = run(
+        ["doctor"],
+        response={"checks": [{"id": "roles", "status": "todo"}]},
+    )
+    assert code == EX_FAILURE
+
+
+def test_doctor_exits_zero_when_only_warnings_remain(run):
+    code, _recorder = run(
+        ["doctor"],
+        response={"checks": [{"id": "backup", "status": "warn"}]},
+    )
+    assert code == 0
+
+
+def test_doctor_strict_fails_on_a_warning_too(run):
+    code, _recorder = run(
+        ["doctor", "--strict"],
+        response={"checks": [{"id": "backup", "status": "warn"}]},
+    )
+    assert code == EX_FAILURE

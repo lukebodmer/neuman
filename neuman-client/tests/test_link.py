@@ -148,3 +148,31 @@ def test_the_page_is_told_the_versions_its_report_needs():
     assert payload["appliance_release"] == "0.2.0"
     assert payload["appliance_rpc"] == 2
     assert payload["accepted"] == [2]
+
+
+def test_a_nix_install_is_not_told_to_run_apt(monkeypatch):
+    """The update sentence follows the installation, not the kernel (N213)."""
+
+    monkeypatch.setattr(link_module, "install_channel", lambda: "nix")
+    link = _refused(client_rpc=1, accepted=[2])
+
+    assert link.command() == "", "a Nix client has no apt package to upgrade"
+    assert link.url() == ""
+    assert "flake input" in link.body()
+
+
+def test_a_dot_deb_without_the_repository_gets_the_download_not_apt(monkeypatch):
+    monkeypatch.setattr(link_module, "install_channel", lambda: "deb-file")
+    link = _refused(client_rpc=1, accepted=[2])
+
+    assert link.command() == ""
+    assert link.url() == "https://privateai.solutions/download"
+    assert "newer .deb" in link.body()
+
+
+def test_a_repository_install_gets_the_apt_command(monkeypatch):
+    monkeypatch.setattr(link_module, "install_channel", lambda: "deb-repo")
+    link = _refused(client_rpc=1, accepted=[2])
+
+    assert link.command() == update_command()
+    assert "apt" in link.command()
