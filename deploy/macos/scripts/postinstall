@@ -21,7 +21,7 @@ esac
 uid=$(/usr/bin/id -u "$console_user" 2>/dev/null || true)
 [ -n "$uid" ] || exit 0
 
-for label in dev.neuman.client dev.neuman.client.browser; do
+for label in dev.neuman.client dev.neuman.client.browser dev.neuman.client.updater; do
     plist="/Library/LaunchAgents/$label.plist"
     [ -r "$plist" ] || continue
     if /bin/launchctl asuser "$uid" /bin/launchctl print "gui/$uid/$label" >/dev/null 2>&1; then

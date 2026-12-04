@@ -29,8 +29,14 @@ HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$(CDPATH= cd -- "$HERE/../.." && pwd)
 # shellcheck source=python-runtime.env
 . "$HERE/python-runtime.env"
+# shellcheck source=sparkle.env
+. "$HERE/sparkle.env"
 
 VERSION=$(awk -F'"' '/^version = / { print $2; exit }' "$ROOT/neuman-client/pyproject.toml")
+# The two values that turn the updater on. A build without them is a build
+# with no Sparkle framework and no update agent (D141).
+SU_FEED_URL=${SU_FEED_URL:-$NEUMAN_SPARKLE_FEED_URL}
+SU_PUBLIC_ED_KEY=${SU_PUBLIC_ED_KEY:-$NEUMAN_SPARKLE_PUBLIC_KEY}
 [ -n "$VERSION" ] || { echo "build.sh: cannot read the version from pyproject.toml" >&2; exit 2; }
 
 WORK=${WORK:-$(mktemp -d "${TMPDIR:-/tmp}/neuman-pkg.XXXXXX")}
@@ -134,7 +140,10 @@ printf 'pkg %s\n' "$VERSION" >"$RES/build-id"
 # -- the app bundle ----------------------------------------------------------
 
 echo "build.sh: assembling Neuman.app"
-sed "s/@VERSION@/$VERSION/g" "$HERE/Info.plist.in" >"$APP/Contents/Info.plist"
+sed -e "s/@VERSION@/$VERSION/g" \
+    -e "s|@SU_FEED_URL@|$SU_FEED_URL|g" \
+    -e "s|@SU_PUBLIC_ED_KEY@|$SU_PUBLIC_ED_KEY|g" \
+    "$HERE/Info.plist.in" >"$APP/Contents/Info.plist"
 printf 'APPL????' >"$APP/Contents/PkgInfo"
 
 # The launcher is compiled with an explicit 14.0 deployment target. The build
@@ -177,6 +186,50 @@ install -m 0644 "$HERE/launchd/dev.neuman.client.browser.plist" \
     "$STAGE/Library/LaunchAgents/dev.neuman.client.browser.plist"
 chmod 0755 "$HERE/scripts/postinstall"
 
+# -- the update agent (D141) ------------------------------------------------
+#
+# Sparkle updates an application bundle, and this application is a launcher
+# that execs a Python daemon — no run loop to host an updater. So Sparkle
+# lives in a small accessory app inside the bundle, told to update its host
+# by path. A build with no feed URL or public key ships neither.
+SPARKLE_ENABLED=0
+if [ -n "$SU_FEED_URL" ] && [ -n "$SU_PUBLIC_ED_KEY" ]; then
+    SPARKLE_ENABLED=1
+fi
+
+if [ "$SPARKLE_ENABLED" = "1" ]; then
+    SPARKLE_ARCHIVE=${NEUMAN_SPARKLE_ARCHIVE:-$WORK/sparkle.tar.xz}
+    if [ ! -f "$SPARKLE_ARCHIVE" ]; then
+        echo "build.sh: fetching Sparkle $NEUMAN_SPARKLE_VERSION"
+        curl -fL --retry 3 --retry-delay 2 -o "$SPARKLE_ARCHIVE" "$NEUMAN_SPARKLE_URL"
+    fi
+    echo "$NEUMAN_SPARKLE_SHA256  $SPARKLE_ARCHIVE" | shasum -a 256 -c - >/dev/null ||
+        die "$SPARKLE_ARCHIVE does not match the pinned SHA-256 in sparkle.env"
+    rm -rf "$WORK/sparkle"
+    mkdir -p "$WORK/sparkle"
+    tar -xf "$SPARKLE_ARCHIVE" -C "$WORK/sparkle" ./Sparkle.framework ||
+        die "the Sparkle archive has no Sparkle.framework"
+
+    echo "build.sh: embedding Sparkle"
+    install -d "$APP/Contents/Frameworks"
+    rm -rf "$APP/Contents/Frameworks/Sparkle.framework"
+    cp -R "$WORK/sparkle/Sparkle.framework" "$APP/Contents/Frameworks/"
+
+    echo "build.sh: building the update agent"
+    UPDATER="$APP/Contents/Resources/NeumanUpdater.app"
+    rm -rf "$UPDATER"
+    install -d "$UPDATER/Contents/MacOS"
+    sed "s/@VERSION@/$VERSION/g" "$HERE/updater/Info.plist.in" >"$UPDATER/Contents/Info.plist"
+    # From the executable inside the nested bundle, four levels up is the
+    # host application's Contents, where the framework is.
+    xcrun clang -O2 -Wall -Wextra -fobjc-arc -mmacosx-version-min=14.0 \
+        -F "$APP/Contents/Frameworks" -framework Cocoa -framework Sparkle \
+        -Wl,-rpath,@executable_path/../../../../Frameworks \
+        "$HERE/updater/main.m" -o "$UPDATER/Contents/MacOS/NeumanUpdater"
+    install -m 0644 "$HERE/launchd/dev.neuman.client.updater.plist" \
+        "$STAGE/Library/LaunchAgents/dev.neuman.client.updater.plist"
+fi
+
 # -- signing -----------------------------------------------------------------
 
 if [ -n "${CODESIGN_ID:-}" ]; then
@@ -195,8 +248,37 @@ if [ -n "${CODESIGN_ID:-}" ]; then
                 --entitlements "$HERE/entitlements.plist" \
                 --sign "$CODESIGN_ID" "$file"
         fi
-    done < <(find "$APP/Contents" -type f -print0)
+    # The framework is signed as a bundle below, not file by file: signing a
+    # framework's internals then leaving its seal alone is a bundle that will not
+    # verify.
+    done < <(find "$APP/Contents" -type f -not -path "*/Frameworks/*" -print0)
     echo "build.sh: signed $signed Mach-O files"
+
+    if [ "$SPARKLE_ENABLED" = "1" ]; then
+        echo "build.sh: signing Sparkle and the update agent"
+        # Re-signed with this identity so the outer bundle's seal covers them.
+        # `--preserve-metadata` keeps the entitlements Sparkle's own components
+        # ship with: they are the framework's contract with the system.
+        for nested in \
+            "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/Autoupdate" \
+            "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/Updater.app" \
+            "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices/Downloader.xpc" \
+            "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices/Installer.xpc"; do
+            codesign --force --options runtime --timestamp \
+                --preserve-metadata=entitlements,flags --sign "$CODESIGN_ID" "$nested"
+        done
+        codesign --force --options runtime --timestamp \
+            --preserve-metadata=entitlements,flags \
+            --sign "$CODESIGN_ID" "$APP/Contents/Frameworks/Sparkle.framework"
+        # The updater is signed without the client's entitlements: it does not
+        # run Python, and the loop above gave its executable the client's pair
+        # before this replaces that signature.
+        codesign --force --options runtime --timestamp \
+            --sign "$CODESIGN_ID" \
+            "$APP/Contents/Resources/NeumanUpdater.app/Contents/MacOS/NeumanUpdater"
+        codesign --force --options runtime --timestamp \
+            --sign "$CODESIGN_ID" "$APP/Contents/Resources/NeumanUpdater.app"
+    fi
 
     # Only Mach-O files are signed. The shell wrappers under Resources are
     # sealed by the app bundle's signature; signing a script separately makes
@@ -207,6 +289,14 @@ if [ -n "${CODESIGN_ID:-}" ]; then
 else
     echo "build.sh: CODESIGN_ID is unset; the app is unsigned and not distributable" >&2
 fi
+
+# Sparkle installs a zip of the app, not the .pkg: a package would run the
+# installer again, and the bundle is what Sparkle replaces. It is written before
+# the SKIP_PKG return so a local build can exercise the updater too.
+ZIP="$OUT/Neuman-$VERSION.zip"
+rm -f "$ZIP"
+ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+echo "zip: $ZIP"
 
 if [ "${NEUMAN_MACOS_SKIP_PKG:-0}" = "1" ]; then
     echo "app: $APP"

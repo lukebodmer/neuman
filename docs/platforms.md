@@ -365,10 +365,13 @@ itself; a client older than 0.1.1 needs the user-unit restart above once.
   administrator can pre-seed `~/Library/Application Support/Neuman/client/ca.pem`
   with the public roots plus the appliance certificate; the app's launcher sets
   `SSL_CERT_FILE` to it. `deploy/macos/README.md` has both paths.
-- **Updating is a new `.pkg`.** The running client compares its build id with
-  the file in the bundle and exits `75` at its next idle moment, so a long job
-  survives the install; the installer does not kill it (D111). There is no
-  auto-update; a version refusal links to the download page.
+- **Updating is Sparkle; the `.pkg` is the fallback.** A daily
+  `dev.neuman.client.updater` agent reads the appcast attached to the newest
+  release; the person gets Sparkle's standard alert, and Install replaces the
+  app bundle from a signed `.zip`. The running client compares its build id
+  with the file in the bundle and exits `75` at its next idle moment, so a long
+  job survives the update (D111, D141). The `.pkg` remains for a first install,
+  an MDM push or a rollback, and a version refusal links to the download page.
 - macOS TCC applies: Desktop, Documents and Downloads need the user's consent;
   a LaunchAgent may need Full Disk Access for paths a terminal-run process can
   already reach. The app bundle gives the grant a stable identity, and an MDM

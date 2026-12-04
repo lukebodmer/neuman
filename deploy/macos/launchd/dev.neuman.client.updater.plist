@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>dev.neuman.client.updater</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Applications/Neuman.app/Contents/Resources/NeumanUpdater.app/Contents/MacOS/NeumanUpdater</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<!-- launchd is the schedule; Sparkle's own timer is not used. The agent
+	     exits when a check and any alert are finished, so this is a daily
+	     process, not a resident one (D141). -->
+	<key>StartInterval</key>
+	<integer>86400</integer>
+	<key>LimitLoadToSessionType</key>
+	<string>Aqua</string>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+</dict>
+</plist>

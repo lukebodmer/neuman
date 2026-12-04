@@ -14,6 +14,7 @@ machine, and nothing on the customer's machine needs Python, Nix or a terminal.
 | `/Applications/Neuman.app` | The signed bundle: a Mach-O launcher, the bundled CPython, the client, the tools, the manifests and the UI |
 | `/Library/LaunchAgents/dev.neuman.client.plist` | The executor, as the logged-in user |
 | `/Library/LaunchAgents/dev.neuman.client.browser.plist` | The Chrome host `browse` drives |
+| `/Library/LaunchAgents/dev.neuman.client.updater.plist` | The daily Sparkle check, and the only thing that runs it |
 | `/usr/local/bin/neuman-client`, `neuman-browser` | The CLI, for `doctor` and for a person who wants one |
 
 The state is `~/Library/Application Support/Neuman/client`; the browser profile
@@ -25,6 +26,12 @@ is `~/Library/Application Support/Neuman/browser`; logs are
 Requirements: an Apple-silicon Mac on macOS 14+, the Xcode command line tools,
 and a Python 3.12+ to run the builder. The bundled interpreter's own pip
 installs `websockets`; `NEUMAN_PIP_PYTHON` overrides that with another 3.12.
+
+`sparkle.env` pins the Sparkle release the bundle embeds and holds the EdDSA
+public key. A build with no public key ships no updater at all:
+`SU_PUBLIC_ED_KEY` and `SU_FEED_URL` override the two values, and
+`NEUMAN_SPARKLE_ARCHIVE` names an already-downloaded tarball for an offline
+build. **The update key** below is the one-time setup.
 
 ```bash
 # an unsigned app bundle, for a quick local check
@@ -251,22 +258,64 @@ SSL_CERT_FILE="$HOME/Library/Application Support/Neuman/client/ca.pem" \
   'import urllib.request; print(urllib.request.urlopen("https://nemo.lan:8443/healthz").read().decode())'
 ```
 
+## The update key
+
+The app updates itself through Sparkle (D141), and two keys are involved. They
+are not the same key and they do different jobs:
+
+- **Developer ID** signs the `.pkg` and the app. Gatekeeper checks it.
+- **EdDSA** (Sparkle's) signs the *update archive*. An installed copy checks it
+  before replacing itself, and the public half is compiled into `Info.plist`.
+
+Generate the EdDSA key once, on the Mac that publishes:
+
+```bash
+mkdir -p /tmp/sparkle && tar -xf Sparkle-2.10.1.tar.xz -C /tmp/sparkle
+/tmp/sparkle/bin/generate_keys            # prints the SUPublicEDKey value
+```
+
+Put the printed value in `deploy/macos/sparkle.env` as
+`NEUMAN_SPARKLE_PUBLIC_KEY` and commit it — it is public, like the apt
+repository's keyring. Export the private half and store it as a secret on the
+`release` environment; never commit it:
+
+```bash
+/tmp/sparkle/bin/generate_keys -x "$HOME/neuman-sparkle.key"
+gh secret set SPARKLE_ED_KEY --env release < "$HOME/neuman-sparkle.key"
+rm "$HOME/neuman-sparkle.key"             # after the secret is set and backed up
+```
+
+Losing the private key is not recoverable by a new key alone: every installed
+copy trusts only the public key in its own bundle, so a replacement key needs a
+release people install by hand. Back it up like the apt signing key, and treat
+a rotation as a release whose notes say so.
+
 ## Updating
 
-There is no auto-update in v1 (D75). Install the new `.pkg` over the old one.
-The installer replaces the bundle; a running client compares its build id with
-the file inside the bundle and exits `75` at its next idle moment — never
-mid-job — and launchd starts the new code (D111). The running process is not
-killed by the installer, so a long build survives an upgrade. If the
-LaunchAgent plists themselves changed, log out and back in; the plists are
-loaded at login.
+A `dev.neuman.client.updater` LaunchAgent runs once a day. Sparkle reads the
+appcast attached to the newest published release and, if there is a newer
+version, shows its standard alert. Choosing **Install** downloads
+`Neuman-<version>.zip`, verifies the EdDSA signature, replaces
+`/Applications/Neuman.app` and relaunches it. Nothing is killed mid-job: the
+running client compares its build id with the file in the bundle and exits `75`
+at its next idle moment, and launchd starts the new code (D111).
 
-A client the appliance refuses on version prints both versions and says to
-install the new Neuman package; there is no `apt` command to copy on a Mac.
+The first check asks whether to check automatically. That answer is Sparkle's
+to keep, and a person who declines is not checked again — the daily agent runs,
+finds nothing to do and exits.
+
+The `.pkg` remains the first-install and manual-upgrade path: an MDM push, a
+rollback, or a machine that has never had Neuman. A client the appliance refuses
+on version prints both versions and says to install the new Neuman package;
+there is no `apt` command to copy on a Mac.
 
 ## Test checklist on a clean Mac account
 
 - [ ] Install unsigned or signed; the app opens and the login card answers.
+- [ ] `launchctl print gui/$UID/dev.neuman.client.updater` names the agent, and
+      one run with no published update logs a check and exits.
+- [ ] With a newer release published, the agent offers it; Install replaces the
+      bundle, the window reconnects and a job that was running finishes.
 - [ ] Sign in with the appliance address, a user and a password; the turn runs.
 - [ ] `fs_read`/`fs_write`/`fs_list`/`fs_search` on a granted path.
 - [ ] `shell` and `git` run as the local user, with Homebrew's `PATH` visible.

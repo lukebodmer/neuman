@@ -235,6 +235,13 @@ opening a second route (D94, D96, D97). The browser follows a run by polling
 the core's `/api/tasks` routes through the client daemon like any other `/api`
 call; there is no task stream to the browser either (D99).
 
+**The Mac's update check is the one scheduled request.** A
+`dev.neuman.client.updater` LaunchAgent runs once a day and reads the appcast at
+`releases/latest/download/appcast.xml` over https — the only thing the macOS
+package fetches without a person asking (D141). It sends nothing about the
+appliance or the account: it is a GET for a small XML file, and a person who
+declines Sparkle's automatic-check prompt stops it.
+
 ## Why almost everything else is a Unix socket
 
 A Unix socket has a mode, and a mode is an access control the kernel enforces. A

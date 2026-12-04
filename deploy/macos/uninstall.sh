@@ -12,7 +12,7 @@ purge=0
 
 uid=$(/usr/bin/stat -f '%u' /dev/console 2>/dev/null || true)
 if [ -n "$uid" ] && [ "$uid" != "0" ]; then
-    for label in dev.neuman.client dev.neuman.client.browser; do
+    for label in dev.neuman.client dev.neuman.client.browser dev.neuman.client.updater; do
         /bin/launchctl asuser "$uid" /bin/launchctl bootout "gui/$uid/$label" >/dev/null 2>&1 || true
     done
 fi
@@ -20,6 +20,7 @@ fi
 rm -rf /Applications/Neuman.app
 rm -f /Library/LaunchAgents/dev.neuman.client.plist
 rm -f /Library/LaunchAgents/dev.neuman.client.browser.plist
+rm -f /Library/LaunchAgents/dev.neuman.client.updater.plist
 rm -f /usr/local/bin/neuman-client /usr/local/bin/neuman-browser
 /usr/sbin/pkgutil --forget dev.neuman.client >/dev/null 2>&1 || true
 
