@@ -18,6 +18,7 @@ import json
 import os
 import secrets
 import signal
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -29,6 +30,7 @@ from .drops import DropStore
 from .executor import Executor
 from .hosts import HostManager
 from .jobs import JobRegistry
+from .link import install_channel
 from .machine import MachineError
 from .machine import label as machine_label
 from .platform import (
@@ -43,6 +45,10 @@ from .session import Session, SessionError, secure_scheme
 from .tools import ToolHost, ToolHostError
 from .transport import WebSocketTransport, client_url
 from .ui import UiServer
+
+# Where a `.deb` puts its user units. A constant so a test can point at a
+# temporary directory instead of this machine's /usr.
+USER_UNITS = Path("/usr/lib/systemd/user")
 
 __all__ = ["main"]
 
@@ -561,7 +567,53 @@ def _login(args: argparse.Namespace) -> int:
         print(f"neuman-client: {error}", file=sys.stderr)
         return 1
     print(f"neuman-client: logged in to {args.server} as {user}")
+    if _enable_user_units() is False:
+        print(
+            "neuman-client: could not start the client service; run "
+            "`systemctl --user daemon-reload` and `systemctl --user enable --now "
+            "neuman-client.service neuman-browser.service`",
+            file=sys.stderr,
+        )
     return 0
+
+
+def _enable_user_units() -> bool | None:
+    """Finish a packaged install: start the user units only their owner can.
+
+    postinst runs as root and cannot reach a person's user manager, so a `.deb`
+    install used to end with two `systemctl --user` commands the documentation
+    had to spell out. `login` runs as the person who owns the units, which is
+    the one moment the package can finish by itself (D139).
+
+    `None` means "not this install": a Nix client's units belong to
+    home-manager, and macOS installs LaunchAgents from its package. `False`
+    means the attempt was made and failed, which is worth a sentence.
+    """
+
+    if install_channel() not in ("deb-repo", "deb-file"):
+        return None
+    if not (USER_UNITS / "neuman-client.service").is_file():
+        return None
+
+    def systemctl(*verb: str) -> bool:
+        try:
+            done = subprocess.run(
+                ["systemctl", "--user", *verb],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return False
+        return done.returncode == 0
+
+    systemctl("daemon-reload")
+    started = systemctl("enable", "--now", "neuman-client.service")
+    # The browser is optional: a headless machine has no session for it, and a
+    # missing browser is a fact `doctor` reports rather than a failed login.
+    systemctl("enable", "--now", "neuman-browser.service")
+    return started
 
 
 def main(argv: list[str] | None = None) -> int:

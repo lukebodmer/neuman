@@ -18,6 +18,17 @@ mkdir -p "$OUT"
 
 VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('$ROOT/neuman-client/pyproject.toml','rb'))['project']['version'])")
 
+# Where an installed client updates from, and the public key that signs it. A
+# release supplies both; a build with neither configures no source and behaves
+# as the package did before (D111). The key must be a binary keyring:
+#   gpg --dearmor < archive-keyring.asc > archive-keyring.gpg
+REPO_URL=${NEUMAN_REPO_URL:-}
+REPO_PUBKEY=${NEUMAN_REPO_PUBKEY:-}
+REPO_KEY_B64=""
+if [ -n "$REPO_PUBKEY" ]; then
+    REPO_KEY_B64=$(base64 -w0 < "$REPO_PUBKEY")
+fi
+
 # The client and the one dependency, pinned by the same file the server uses.
 python3 -m pip wheel --no-deps --wheel-dir "$WHEELS" "$ROOT/neuman-client"
 python3 -m pip download --dest "$WHEELS" --only-binary=:all: \
@@ -104,6 +115,11 @@ printf 'deb %s\n' "$VERSION" > "$STAGE/usr/share/neuman-client/build-id"
 # The wrappers, the user units and the desktop entry.
 install -d "$STAGE/usr/bin" "$STAGE/usr/lib/systemd/user" "$STAGE/usr/share/applications"
 install -d "$STAGE/etc/apt/apt.conf.d"
+install -d "$STAGE/usr/lib/neuman-client"
+# The postinst runs it; a build with no repository writes a script that exits.
+sed -e "s|@REPO_URL@|$REPO_URL|g" -e "s|@REPO_KEY_B64@|$REPO_KEY_B64|g" \
+    "$HERE/scripts/apt-repo.sh.in" > "$STAGE/usr/lib/neuman-client/apt-repo.sh"
+chmod 0755 "$STAGE/usr/lib/neuman-client/apt-repo.sh"
 install -m 0755 "$HERE"/bin/neuman-client "$HERE"/bin/neuman-browser "$STAGE/usr/bin/"
 install -m 0644 "$HERE/neuman-client.service" "$HERE/neuman-browser.service" \
     "$STAGE/usr/lib/systemd/user/"
@@ -111,7 +127,11 @@ install -m 0644 "$HERE/neuman.desktop" "$STAGE/usr/share/applications/"
 install -m 0644 "$HERE/apt-client.conf" "$STAGE/etc/apt/apt.conf.d/51neuman-client"
 
 sed -e "s|@VERSION@|$VERSION|g" -e "s|@STAGE@|$STAGE|g" -e "s|@HERE@|$HERE|g" \
+    -e "s|@REPO_URL@|$REPO_URL|g" \
     "$HERE/nfpm-client.yaml" > "$WORK/nfpm-client.yaml"
+if [ -z "$REPO_URL" ]; then
+    sed -i '/X-Neuman-Repository:/d' "$WORK/nfpm-client.yaml"
+fi
 nfpm package --config "$WORK/nfpm-client.yaml" --packager deb \
     --target "$OUT/neuman-client_${VERSION}_amd64.deb"
 echo "$OUT/neuman-client_${VERSION}_amd64.deb"

@@ -24,6 +24,14 @@ install -d -m 0750 -o neuman -g neuman /run/neuman/admin
 install -d -m 0755 -o neuman -g neuman /run/neuman/gpu
 systemd-tmpfiles --create /usr/lib/tmpfiles.d/neuman.conf >/dev/null 2>&1 || true
 
+# A package installed from the download page becomes a repository install: the
+# build supplies the URL and the public key, and this writes the source so a
+# later `apt upgrade` finds newer versions instead of finding nothing (D111).
+# It writes files only and never calls apt, because postinst holds dpkg's lock.
+if [ -x /usr/lib/neuman/apt-repo.sh ]; then
+    /usr/lib/neuman/apt-repo.sh || true
+fi
+
 # Database provisioning, best effort. A container, or a host where Postgres is
 # installed but not yet up, must still install; running `dpkg-reconfigure
 # neuman` later repeats this once it is.

@@ -18,4 +18,17 @@ esac
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload >/dev/null 2>&1 || true
 fi
+
+# The apt source and keyring are shared with the client package, so a removal
+# takes them only on purge and only when no Neuman package is left (the
+# reasoning is in `postrm-client`, which is the same script with the same job).
+if [ "${1:-}" = "purge" ]; then
+    for pkg in neuman neuman-client; do
+        if dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q "install ok installed"; then
+            exit 0
+        fi
+    done
+    rm -f /etc/apt/sources.list.d/neuman.sources
+    rm -f /usr/share/keyrings/neuman-archive-keyring.gpg
+fi
 exit 0

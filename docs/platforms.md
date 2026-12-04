@@ -33,7 +33,10 @@ something the installer chooses, and its Python dependencies are pinned to the
 versions the suite runs against (D107).
 
 ```bash
-# once: the key, then the source. The fingerprint must match the one the
+# The release package writes this source itself: it carries the URL and the
+# public key, and its postinst installs both (D139). The manual step is for a
+# build that named no repository, or for setting one up before a package
+# exists. When you do it by hand, the fingerprint must match the one the
 # release notes publish; a key fetched from the same host as the packages is a
 # starting point, not a check.
 curl -fsSL https://<host>/neuman/neuman-archive-keyring.asc \
@@ -50,6 +53,12 @@ sudo apt update && sudo apt install neuman
 sudo usermod -aG neuman "$USER"     # then log out and back in
 neuman-admin bootstrap --name you
 ```
+
+**Installing from the download page is enough.** A package built with a
+repository carries that repository's URL and public key and writes both on
+install, so `sudo apt install ./neuman_<version>_amd64.deb` leaves a machine
+that updates with `apt` from then on. A build that named no repository writes
+neither, and that machine updates by installing the next `.deb` (D139).
 
 `deploy/ubuntu/repo.sh` writes that repository from the built `.debs`. It is
 also the rollback archive: every release stays in its pool, so
@@ -125,11 +134,30 @@ file to find.
   binary; CUDA's own libraries remain dynamic and must be on the loader path
   (`/etc/ld.so.conf.d/cuda.conf`, then `ldconfig`).
 
-**Upgrading.** `apt` is the whole mechanism (D111), but only when this server
-was installed from the Neuman repository. A server installed from the download
-page's `.deb` has no Neuman apt source, so `apt update && apt install
---only-upgrade neuman` has nothing newer to find. Download the new file and
-install it directly:
+**Upgrading.** `apt` is the whole mechanism (D111), and the appliance can
+tell you what the next release would do before you take it:
+
+```bash
+neuman-admin upgrade-check
+```
+
+It reads the candidate from apt's own lists and the package's control fields —
+the schema it expects and the oldest client it accepts — and says whether the
+release migrates the database, which clients would fall below the floor, and
+the commands to run. It downloads nothing and touches no network. Exit status 1
+means an update is available, so a timer can run it without parsing words
+(D139).
+
+Then, on a machine whose package configured the repository:
+
+```bash
+neuman-admin backup /var/lib/neuman/backups/pre-<version>-$(date +%F)
+sudo apt update && sudo apt install --only-upgrade neuman
+```
+
+A package built with no repository configures none, so
+`apt install --only-upgrade` has nothing newer to find there. Download the new
+file and install it directly:
 
 ```bash
 neuman-admin backup /var/lib/neuman/backups/pre-<version>-$(date +%F)
@@ -214,10 +242,13 @@ no bundled browser (D108):
 ```bash
 sudo apt install neuman-client
 neuman-client login --server https://appliance.example:8443 --user you
-systemctl --user daemon-reload
-systemctl --user enable --now neuman-client.service
-systemctl --user enable --now neuman-browser.service
 ```
+
+`login` stores the session **and starts the two user units**. postinst runs as
+root and cannot reach a person's user manager; the login runs as the person who
+owns the units, so it is the one moment a package install can finish by itself
+(D139). A Nix or macOS install is skipped: home-manager and the macOS installer
+own those units.
 
 - `login` stores the server in `session.json`; neither unit needs it, so there
   is no per-user configuration file.
@@ -311,8 +342,10 @@ no longer does, the window says so: the two versions, which one is older, and
 `sudo apt update && sudo apt install --only-upgrade neuman-client` with a copy
 button. It is the same sentence `doctor` prints.
 
-A machine installed from a downloaded `.deb` with no repository configured does
-not update itself; install the newer file directly:
+A package built with a repository writes the source on install, so a client
+from the download page updates itself like one from the repository. A build
+that named no repository configures none, and that machine updates by
+installing the newer file:
 
 ```bash
 sudo apt install ./neuman-client_<version>_amd64.deb

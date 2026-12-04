@@ -1,0 +1,35 @@
+#!/bin/sh
+# Write the Neuman apt source and keyring from what this package was built with.
+#
+# Run by the package's postinst. An install from the download page must become a
+# repository install, or `apt install --only-upgrade` finds nothing newer and the
+# appliance never updates at all (D111). The build supplies the URL and the
+# public key; a build that supplies neither ships a script that does nothing, so
+# a maintainer's test package behaves exactly as the old one did.
+#
+# Both packages ship this, each at its own path: the files it writes are shared
+# by both, and two packages owning one path is a dpkg conflict rather than a
+# shared file. Writing them twice is idempotent; removing them is the postrm's
+# job, and only when no Neuman package is left.
+set -e
+
+url='@REPO_URL@'
+key='@REPO_KEY_B64@'
+[ -n "$url" ] || exit 0
+[ -n "$key" ] || exit 0
+
+umask 022
+install -d -m 0755 /usr/share/keyrings /etc/apt/sources.list.d
+printf '%s' "$key" | base64 -d > /usr/share/keyrings/neuman-archive-keyring.gpg
+chmod 0644 /usr/share/keyrings/neuman-archive-keyring.gpg
+
+# The same deb822 shape `docs/platforms.md` tells a person to write by hand. It
+# is written whole rather than appended to, so a second install cannot leave two
+# stanzas naming one repository and make `apt update` warn on every run.
+cat > /etc/apt/sources.list.d/neuman.sources <<EOF
+Types: deb
+URIs: $url
+Suites: stable
+Components: main
+Signed-By: /usr/share/keyrings/neuman-archive-keyring.gpg
+EOF

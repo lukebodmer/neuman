@@ -3379,6 +3379,12 @@ Final until explicitly reversed here, with a new entry.
   command would have to run a privileged installer from the window, which this
   decision rejects below.
 
+  **Amended by D139:** an installed package writes the repository it came from,
+  so the channel no longer depends on a hand-written sources file, and the
+  package itself carries the schema and client floor the appliance compares
+  before an update. The asymmetry below stands — the half with a migration is
+  still installed by a person.
+
   **The costs.** Two shapes live in the server for a release, with tests for
   both, though only when a shape genuinely breaks: additive fields need no bump
   at all, because every shipped client ignores what it does not know. A bad
@@ -4709,6 +4715,69 @@ Final until explicitly reversed here, with a new entry.
   suggestion. The next step is the engine's own fit (`llama-fit-params` /
   `--fit`) as the authority after download; this decision is the data and the
   suggestion layer that fit will replace or confirm.
+
+- **D139 — A package owns its update channel, and the release says what it
+  will do.**
+
+  **The download page is not a dead end.** A `.deb` installed from it had no
+  Neuman apt source, so `apt install --only-upgrade` found nothing newer and the
+  machine stayed on that version until someone downloaded another file. The
+  server and client packages now carry the URL and the public key their build
+  was cut with, and postinst writes `/etc/apt/sources.list.d/neuman.sources`
+  and its keyring. Chrome and VS Code have done this for years; the alternative
+  is a paragraph of key and source commands in every install guide, and a
+  machine that silently never updates when a person skips it.
+
+  **Two packages, one source.** Neither package may ship the source or the
+  keyring as package content: two packages owning one path is a dpkg conflict,
+  and a server and a client are commonly installed on one machine. Each ships
+  the same small script at its own path and writes the shared files
+  idempotently; the postrm removes them on purge only when no Neuman package is
+  left.
+
+  **The build supplies the name; the tree does not.** `NEUMAN_REPO_URL` and a
+  committed public keyring are release inputs. A build that names no repository
+  ships a script that exits, so a maintainer's test package behaves as the old
+  one did, and a release whose repository does not exist yet does not invent
+  one.
+
+  **The release says what it will do.** The deb carries `X-Neuman-Schema` and
+  `X-Neuman-Min-Client` in its control file, which puts both facts in the
+  Packages index apt already has. `neuman-admin upgrade-check` reads them and
+  the appliance's applied schema and prints the decision: migrates 7→8, take a
+  backup first; accepts clients from this floor; here are the commands. It
+  downloads nothing and touches no network, and an unknown field prints as
+  unknown rather than as "no migration" — the one direction a wrong guess must
+  not take. The schema field is derived by `deploy/release/manifest.py`, the
+  same function `release.json` uses, so a package cannot claim a schema its
+  build does not carry (D135).
+
+  **The login finishes the install.** postinst runs as root and cannot enable a
+  person's user units; `neuman-client login` runs as that person, so a packaged
+  install ends there instead of with two `systemctl --user` commands in the
+  documentation. A Nix or macOS install skips it, because home-manager and the
+  macOS installer own their units.
+
+  **CI installs what it builds.** A hosted runner cannot boot the NixOS
+  appliance (D135), but it can install the `.debs` on the distribution they
+  target and upgrade from the previous published release over a database that
+  already holds an account. The release workflow does that before a draft is
+  complete, validates the macOS package's signature, notarisation and install,
+  and attests the artifacts' provenance so a download-page file can be checked
+  without a key of ours. The VM tests remain local; this closes the packaging
+  half of the install-testing gap, which is the half `N210` and `N215` came
+  from.
+
+  **What it costs.** A release has two build inputs that must be right, or the
+  package quietly configures nothing. The control fields are only as fresh as
+  apt's lists, so a machine that has not run `apt update` is told "cannot
+  tell" — true, and unhelpful. The public keyring is a committed artifact that
+  a key rotation has to update. And an install job on every pull request spends
+  several minutes installing packages, to catch a class of bug that only appears
+  on the distribution. What this decision does **not** add is the updater that
+  acts on the facts: snapshot, drain, install, health-check and roll back is
+  still unwritten, and until it exists the server update remains a deliberate
+  `apt` command (D111).
 
 ## Platform ground truth
 

@@ -229,12 +229,12 @@ only `browse` needs it (D108).
 The user's steps after installing:
 
     neuman-client login --server https://appliance.example:8443 --user you
-    systemctl --user daemon-reload
-    systemctl --user enable --now neuman-client.service
-    systemctl --user enable --now neuman-browser.service
 
 `login` stores the server in `session.json`, so neither unit needs a per-user
-config file. `neuman-client doctor` is the acceptance check.
+config file, and it enables and starts both user units — postinst is root and
+cannot, and the login is the one moment that runs as the person who owns them
+(D139). A Nix or macOS install skips that step: home-manager and the macOS
+installer own their units. `neuman-client doctor` is the acceptance check.
 
 The package writes `/usr/share/neuman-client/build-id` (`deb <version>`) and the
 wrapper exports it as `NEUMAN_CLIENT_BUILD_ID` (D111). The running client
@@ -244,9 +244,11 @@ reason no root component is needed for a client update — and why
 `/etc/apt/apt.conf.d/51neuman-client` lets unattended upgrades install one while
 `51neuman-server` keeps the server out of them.
 
-**Not yet proven on its target**, and more so than the server: a container can
-prove install, login, the daemon and a tool dispatch, but `browse` and the app
-window need a display — Xvfb with a real Chromium, or an Ubuntu desktop VM.
+**Proven on its target as far as a headless host can prove it.** CI installs
+this package beside the server on a stock 24.04 (`deploy/ubuntu/install-test.sh`),
+which is what proves the two packages coexist and that the postinst is honest.
+The window and `browse` still need a display — Xvfb with a real Chromium, or an
+Ubuntu desktop VM.
 
 ## macOS
 

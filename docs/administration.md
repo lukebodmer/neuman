@@ -368,12 +368,14 @@ neuman-admin backup /var/lib/neuman/backups/2026-11-16
 neuman-admin restore /var/lib/neuman/backups/2026-11-16
 ```
 
-**Update the appliance.** `apt` from the Neuman repository, after a backup
-([platforms.md](platforms.md#ubuntu-2404)). The server is deliberately not
-updated by unattended upgrades; the client on each person's computer is, so a
-server release never has to be coordinated with the people using it (D111).
-When a release raises the oldest client it accepts, the Overview's client list
-names the machines still behind before the server moves.
+**Update the appliance.** `neuman-admin upgrade-check` first — it names the
+version the repository offers, whether it migrates the database, and which
+clients would fall below the floor it accepts — then `apt` from the Neuman
+repository, after a backup ([platforms.md](platforms.md#ubuntu-2404)). The
+server is deliberately not updated by unattended upgrades; the client on each
+person's computer is, so a server release never has to be coordinated with the
+people using it (D111). When a release raises the oldest client it accepts, the
+Overview's client list names the machines still behind before the server moves.
 
 **Keep configuration in version control.** Export roles, defaults, providers and
 models (never keys) as one file, and load it back on another appliance:

@@ -9,7 +9,9 @@
 # With NEUMAN_REPO_KEY set to a gpg key id, `InRelease` and `Release.gpg` are
 # written and the key is exported beside the tree; without it the repository is
 # unsigned, which apt will only accept with `[trusted=yes]` — fine for a local
-# test, never for a release.
+# test, never for a release. With NEUMAN_REPO_URL set, the `neuman.sources`
+# template names the real host; without it the template says REPLACE, because a
+# placeholder that looks real is worse than one that does not.
 #
 # The `Origin`/`Label` below are load-bearing: the client package's
 # `51neuman-client` names `Neuman:stable` in `Unattended-Upgrade::Allowed-Origins`
@@ -74,22 +76,26 @@ else
     echo "warning: NEUMAN_REPO_KEY is unset; the repository is unsigned" >&2
 fi
 
-cat > "$OUT/neuman.sources" <<'SOURCES'
+cat > "$OUT/neuman.sources" <<SOURCES
 # Install as /etc/apt/sources.list.d/neuman.sources, with the key at
-# /usr/share/keyrings/neuman-archive-keyring.gpg:
+# /usr/share/keyrings/neuman-archive-keyring.gpg. A Neuman package built with
+# NEUMAN_REPO_URL writes both itself, so this file is for a machine setting the
+# repository up by hand.
 #
-#   curl -fsSL https://REPLACE/neuman/neuman-archive-keyring.asc \
+#   curl -fsSL ${NEUMAN_REPO_URL:-https://REPLACE/neuman}/neuman-archive-keyring.asc \\
 #     | sudo gpg --dearmor -o /usr/share/keyrings/neuman-archive-keyring.gpg
 #
-# The fingerprint printed by `gpg --show-keys` must match the one the release
+# The fingerprint printed by gpg --show-keys must match the one the release
 # notes publish; fetching the key from the same host as the packages is only a
 # starting point, not a check.
 Types: deb
-URIs: https://REPLACE/neuman
+URIs: ${NEUMAN_REPO_URL:-https://REPLACE/neuman}
 Suites: stable
 Components: main
 Signed-By: /usr/share/keyrings/neuman-archive-keyring.gpg
 SOURCES
 
 echo "repository written to $OUT"
-echo "remember: neuman.sources has REPLACE in it"
+if [ -z "${NEUMAN_REPO_URL:-}" ]; then
+    echo "remember: neuman.sources has REPLACE in it"
+fi

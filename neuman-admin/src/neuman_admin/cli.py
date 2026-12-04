@@ -37,6 +37,7 @@ from typing import Any
 
 from .client import DEFAULT_SOCKET, AdminClient, AdminError, Unreachable
 from .format import render
+from .upgrade import report as upgrade_report
 
 __all__ = ["main"]
 
@@ -320,6 +321,17 @@ def build_parser() -> argparse.ArgumentParser:
     # -- status, usage, backup ----------------------------------------------
     status = sub.add_parser("status", help="what the appliance reports about itself")
     status.set_defaults(handler=_status)
+
+    # The operator's question before an update is not "what version is there"
+    # but "what will it do to my database". Both halves of that answer are on
+    # this host already — the appliance's applied schema and the candidate
+    # package's control fields — so this reads them rather than the release
+    # notes (D139).
+    upgrade = sub.add_parser(
+        "upgrade-check",
+        help="is a newer release in the repository, and would it migrate the database",
+    )
+    upgrade.set_defaults(handler=_upgrade_check)
 
     doctor = sub.add_parser(
         "doctor",
@@ -676,6 +688,19 @@ def _status(client: AdminClient, args: Any) -> Any:
     return client.request("GET", "/admin/status")
 
 
+def _upgrade_check(client: AdminClient, args: Any) -> Any:
+    """The appliance's schema, plus what the local package manager offers.
+
+    The schema comes over the socket because only the running server knows what
+    it applied; the rest is read here, because the repository and the candidate
+    package are facts about the host the CLI runs on — and a NixOS appliance has
+    neither.
+    """
+
+    del args
+    return upgrade_report(client.request("GET", "/admin/status"))
+
+
 def _doctor(client: AdminClient, args: Any) -> Any:
     del args
     return client.request("GET", "/admin/doctor")
@@ -756,6 +781,11 @@ def main(argv: list[str] | None = None) -> int:
             failing.add("warn")
         if any(check.get("status") in failing for check in payload.get("checks") or []):
             return EX_FAILURE
+    # An available update is work to do, not a fault: the same code `doctor`
+    # uses for a `todo`, so a timer can run this and alert on the difference
+    # between "current" and "there is a newer release" without parsing words.
+    if args.command == "upgrade-check" and isinstance(payload, dict) and payload.get("update"):
+        return EX_FAILURE
     return 0
 
 

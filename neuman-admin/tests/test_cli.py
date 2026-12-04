@@ -103,6 +103,7 @@ def all_commands(fragment: str = "-") -> list[list[str]]:
         ["events"],
         ["model", "list"],
         ["status"],
+        ["upgrade-check"],
         ["doctor"],
         ["usage", "alice"],
         ["backup", "/var/backups/neuman.sql"],

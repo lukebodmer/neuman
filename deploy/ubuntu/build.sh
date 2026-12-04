@@ -7,7 +7,8 @@
 # set the Nix tests run against (D107).
 #
 # The piece to prove on a real Ubuntu 24.04 host is `scripts/postinst` and the
-# unit; nothing here can test those from NixOS.
+# unit; `install-test.sh` does that on a disposable host, and the release
+# workflow runs it before anything is published (D139).
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -22,6 +23,24 @@ OUT=${OUT:-$HERE}
 mkdir -p "$OUT"
 
 VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('$ROOT/neuman-server/pyproject.toml','rb'))['project']['version'])")
+
+# What this package will do to the database, read from the tree rather than
+# passed in, so a release cannot claim a schema it does not carry (D139).
+# `manifest.py` already derives both facts for `release.json`; this reuses it
+# instead of counting migrations a second way.
+SCHEMA=$(python3 -c "import sys; sys.path.insert(0, '$ROOT/deploy/release'); import manifest; print(manifest.schema_version())")
+MIN_CLIENT=$(python3 -c "import sys; sys.path.insert(0, '$ROOT/deploy/release'); import manifest; print(manifest.constant('MIN_CLIENT_RELEASE'))")
+
+# Where an installed package updates from, and the public key that signs it.
+# A release supplies both; a maintainer's build supplies neither, and then the
+# package configures no source at all — the behaviour it had before (D111).
+# The key must be a binary keyring: `gpg --dearmor < asc > gpg`.
+REPO_URL=${NEUMAN_REPO_URL:-}
+REPO_PUBKEY=${NEUMAN_REPO_PUBKEY:-}
+REPO_KEY_B64=""
+if [ -n "$REPO_PUBKEY" ]; then
+    REPO_KEY_B64=$(base64 -w0 < "$REPO_PUBKEY")
+fi
 # The Python package version and the Debian package version are not the same
 # number. A package-only change (a unit, a maintainer script) is a Debian
 # revision: `0.2.0+deb1` upgrades the un-revisioned `0.2.0` without changing what
@@ -85,6 +104,10 @@ install -m 0644 "$HERE/neuman-server.service" "$HERE/neuman-fetch.service" \
     "$HERE/neuman-runtime.service" "$HERE/neuman-gpu-sample.service" \
     "$HERE/neuman-gpu-sample.timer" "$STAGE/usr/lib/systemd/system/"
 install -m 0644 "$ROOT/nix/module/gpu-sample.py" "$STAGE/usr/lib/neuman/gpu-sample.py"
+# The postinst runs it; a build with no repository writes a script that exits.
+sed -e "s|@REPO_URL@|$REPO_URL|g" -e "s|@REPO_KEY_B64@|$REPO_KEY_B64|g" \
+    "$HERE/scripts/apt-repo.sh.in" > "$STAGE/usr/lib/neuman/apt-repo.sh"
+chmod 0755 "$STAGE/usr/lib/neuman/apt-repo.sh"
 install -m 0644 "$HERE/neuman.tmpfiles" "$STAGE/usr/lib/tmpfiles.d/neuman.conf"
 install -m 0644 "$HERE/server.env" "$STAGE/etc/neuman/server.env"
 install -m 0644 "$HERE/runtime.env" "$STAGE/etc/neuman/runtime.env"
@@ -93,7 +116,14 @@ printf 'deb %s\n' "$PACKAGE_VERSION" > "$STAGE/usr/share/neuman/build-id"
 
 # 6. Package it.
 sed -e "s|@VERSION@|$PACKAGE_VERSION|g" -e "s|@STAGE@|$STAGE|g" -e "s|@HERE@|$HERE|g" \
+    -e "s|@SCHEMA@|$SCHEMA|g" -e "s|@MIN_CLIENT@|$MIN_CLIENT|g" \
+    -e "s|@REPO_URL@|$REPO_URL|g" \
     "$HERE/nfpm.yaml" > "$WORK/nfpm.yaml"
+# An empty control field says nothing and is not worth carrying; a build with no
+# repository should look like the package that had no such field at all.
+if [ -z "$REPO_URL" ]; then
+    sed -i '/X-Neuman-Repository:/d' "$WORK/nfpm.yaml"
+fi
 nfpm package --config "$WORK/nfpm.yaml" --packager deb \
     --target "$OUT/neuman_${PACKAGE_VERSION}_amd64.deb"
 echo "$OUT/neuman_${PACKAGE_VERSION}_amd64.deb"

@@ -125,7 +125,17 @@ jobs:
         # the pinned upstream tarballs named in deploy/ubuntu/llama-pin,
         # verifies their SHA-256s and writes the .debs. That keeps a CUDA
         # toolkit and an arch matrix off the runner (D137).
+        #
+        # NEUMAN_REPO_URL is a repository variable, so the released package names
+        # the channel it updates from without a URL hard-coded in the tree
+        # (D139). The public key is committed once, when the signing key exists;
+        # a release built before then configures no repository and says so.
+        env:
+          NEUMAN_REPO_URL: ${{ vars.NEUMAN_REPO_URL }}
         run: |
+          if [ -f deploy/ubuntu/neuman-archive-keyring.gpg ]; then
+            export NEUMAN_REPO_PUBKEY=deploy/ubuntu/neuman-archive-keyring.gpg
+          fi
           OUT=dist DEB_REVISION=1 deploy/ubuntu/build.sh
           OUT=dist deploy/ubuntu/build-client.sh
           OUT=dist DEB_REVISION=1 deploy/ubuntu/build-llama-deb.sh
@@ -182,9 +192,70 @@ jobs:
       - name: Attach it to the draft
         run: gh release upload "$GITHUB_REF_NAME" --clobber dist/*.pkg
 
-  finalize:
-    needs: [linux, macos]
+      - name: The package is signed, notarised and installable
+        # The build succeeding is not the package working. `spctl` is Gatekeeper's
+        # own answer and `stapler validate` is the ticket's; installing it on a
+        # throwaway runner proves the bundle and the shims land where the
+        # documentation says they do (D139).
+        run: |
+          pkg=$(ls dist/*.pkg)
+          pkgutil --check-signature "$pkg"
+          spctl -a -vvv -t install "$pkg"
+          xcrun stapler validate "$pkg"
+          sudo installer -pkg "$pkg" -target /
+          test -d /Applications/Neuman.app
+          test -x /usr/local/bin/neuman-client
+
+  # The .debs, installed on the distribution they target, and upgraded over a
+  # database that already holds an account. Hosted runners cannot boot the NixOS
+  # appliance, so this is the part of the release gate that install testing was
+  # missing rather than the whole of it (D139).
+  install:
+    needs: linux
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: The candidate, from the draft
+        run: |
+          mkdir -p dist
+          gh release download "$GITHUB_REF_NAME" --pattern '*.deb' --dir dist
+
+      - name: The release this one replaces
+        run: |
+          mkdir -p prev
+          gh release download --pattern 'neuman_*.deb' --dir prev ||
+            echo "no published release to upgrade from yet"
+
+      - name: Install, bootstrap, and upgrade
+        run: |
+          shopt -s nullglob
+          candidates=(dist/neuman_*.deb)
+          previous=(prev/neuman_*.deb)
+          test "${#candidates[@]}" -eq 1
+          if [ "${#previous[@]}" -ge 1 ]; then
+            deploy/ubuntu/install-test.sh "${candidates[0]}" "${previous[0]}"
+          else
+            deploy/ubuntu/install-test.sh "${candidates[0]}"
+          fi
+
+      - name: The client package installs beside the server
+        run: |
+          sudo apt-get install -y ./dist/neuman-client_*.deb
+          dpkg -s neuman-client >/dev/null
+
+  finalize:
+    needs: [linux, macos, install]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      # For the provenance attestation: the workflow's identity, its OIDC token,
+      # and the attestation store. Nothing here publishes.
+      id-token: write
+      attestations: write
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -209,3 +280,14 @@ jobs:
 
       - name: What is in the draft
         run: gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name'
+
+      - name: Attest that this workflow built these bytes
+        # The download-page path has no apt repository's signature over it; an
+        # attestation is the check a person can run without a key of ours
+        # (`gh attestation verify <file> --repo <owner>/neuman`) and the fact an
+        # updater would verify before it ran anything (D139, D135).
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/*.deb
+            dist/*.pkg

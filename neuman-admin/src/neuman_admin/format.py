@@ -247,6 +247,40 @@ def _purge_result(payload: Any) -> str:
     )
 
 
+def _upgrade_check(payload: Any) -> str:
+    """The decision, then the steps — not a table of versions to interpret.
+
+    An operator reads this once, before an upgrade, and what they need is the
+    sentence that says whether the database moves and the command that takes
+    the backup. The versions are context above it.
+    """
+
+    lines = []
+    installed = payload.get("installed") or "unknown"
+    lines.append(f"installed  {installed}")
+    schema = payload.get("schema") or {}
+    applied = schema.get("applied")
+    expected = schema.get("expected")
+    if applied is not None and expected is not None:
+        lines.append(f"schema     {applied} applied, {expected} expected by this build")
+    candidate = payload.get("candidate") or {}
+    if candidate.get("version"):
+        detail = candidate["version"]
+        if candidate.get("schema") is not None:
+            detail += f", schema {candidate['schema']}"
+        if candidate.get("min_client"):
+            detail += f", clients from {candidate['min_client']}"
+        lines.append(f"available  {detail}")
+    detail = payload.get("detail")
+    if detail:
+        lines.extend(["", str(detail)])
+    steps = payload.get("steps") or []
+    if steps:
+        lines.append("")
+        lines.extend(str(step) for step in steps)
+    return "\n".join(lines)
+
+
 _FORMATTERS = {
     ("policy", "show"): _policy_show,
     ("policy", "export"): _export,
@@ -259,5 +293,6 @@ _FORMATTERS = {
     ("account", "list"): _accounts,
     ("model", "list"): _models,
     ("doctor", None): _doctor,
+    ("upgrade-check", None): _upgrade_check,
     ("restore", None): _restore,
 }

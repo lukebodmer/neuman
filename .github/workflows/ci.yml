@@ -48,3 +48,62 @@ jobs:
             .#neuman-client \
             .#neuman-tools \
             .#neuman-registry
+
+  # The install path, on the distribution it targets. Hosted runners have no
+  # KVM, so the NixOS appliance still cannot boot here; what this can do is
+  # install the actual .debs on a stock 24.04 and run the appliance — postinst,
+  # Postgres provisioning, the unit, the socket, bootstrap, and an upgrade over
+  # a populated database. That is the bug class N210/N215 came from, and the
+  # release workflow repeats it before anything is published (D139).
+  ubuntu-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "stable"
+
+      - name: Install nfpm
+        run: |
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Build the server and client packages
+        run: |
+          OUT=dist DEB_REVISION=1 deploy/ubuntu/build.sh
+          OUT=dist deploy/ubuntu/build-client.sh
+
+      - name: The previous release, to upgrade from
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p prev
+          gh release download --pattern 'neuman_*.deb' --dir prev ||
+            echo "no published release to upgrade from yet"
+
+      - name: Install, bootstrap, and upgrade
+        run: |
+          shopt -s nullglob
+          candidates=(dist/neuman_*.deb)
+          previous=(prev/neuman_*.deb)
+          test "${#candidates[@]}" -eq 1
+          if [ "${#previous[@]}" -ge 1 ]; then
+            deploy/ubuntu/install-test.sh "${candidates[0]}" "${previous[0]}"
+          else
+            deploy/ubuntu/install-test.sh "${candidates[0]}"
+          fi
+
+      - name: The two packages coexist
+        # They share one apt source and each ships the script that writes it;
+        # a file both packages own is a dpkg conflict, so this is a real check.
+        run: |
+          sudo apt-get install -y ./dist/neuman-client_*.deb
+          dpkg -s neuman-client >/dev/null
+          test -s /etc/apt/sources.list.d/neuman.sources ||
+            echo "no repository configured: the build named none"

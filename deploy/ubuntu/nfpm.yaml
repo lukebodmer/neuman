@@ -74,6 +74,10 @@ contents:
     dst: /usr/lib/systemd/system/neuman-gpu-sample.timer
   - src: "@STAGE@/usr/lib/neuman/gpu-sample.py"
     dst: /usr/lib/neuman/gpu-sample.py
+  # Writes the apt source and keyring the build was cut with, so an install from
+  # the download page updates from the repository afterwards (D111).
+  - src: "@STAGE@/usr/lib/neuman/apt-repo.sh"
+    dst: /usr/lib/neuman/apt-repo.sh
   - src: "@STAGE@/usr/lib/tmpfiles.d/neuman.conf"
     dst: /usr/lib/tmpfiles.d/neuman.conf
   # A conffile: an upgrade must not overwrite what the operator set.
@@ -95,3 +99,15 @@ scripts:
   postinstall: "@HERE@/scripts/postinst"
   preremove: "@HERE@/scripts/prerm"
   postremove: "@HERE@/scripts/postrm"
+
+# What this package will do to the database, in apt's own metadata (D139).
+# `neuman-admin upgrade-check` reads them from `apt-cache show` before anything
+# is downloaded, so the operator learns "migrates 7→8" from the appliance
+# rather than from the release notes and their memory of what is installed.
+# `deploy/ubuntu/build.sh` fills them in from the tree; the repository field is
+# dropped from the file when the build was given no repository to name.
+deb:
+  fields:
+    X-Neuman-Schema: "@SCHEMA@"
+    X-Neuman-Min-Client: "@MIN_CLIENT@"
+    X-Neuman-Repository: "@REPO_URL@"

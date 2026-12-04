@@ -643,9 +643,12 @@ up half-migrated.
 
 **Not on NixOS?** The Ubuntu package is upgraded with `apt` from the Neuman
 repository, after a backup: [platforms.md](platforms.md#ubuntu-2404) has the
-two commands and what each failure means. The server is deliberately not taken
-by unattended upgrades — its undo is a backup only an administrator account can
-take — while the client is, because it has no schema to migrate (D111).
+two commands and what each failure means. `neuman-admin upgrade-check` answers
+whether the candidate migrates the database and which clients it accepts before
+you take it, from apt's own metadata (D139). The server is deliberately not
+taken by unattended upgrades — its undo is a backup only an administrator
+account can take — while the client is, because it has no schema to migrate
+(D111).
 
 Take a backup first: `neuman-admin backup`, and the audit mirror beside it. A
 downgrade is a restore from that backup, because migrations are forward-only and

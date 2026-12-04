@@ -4,6 +4,13 @@
 # at the one moment the person installing is looking at a terminal.
 set -e
 
+# A client installed from the download page becomes a repository install, so
+# unattended upgrades can keep it current (D111). Same script as the server's,
+# at this package's own path; it writes files and never calls apt.
+if [ -x /usr/lib/neuman-client/apt-repo.sh ]; then
+    /usr/lib/neuman-client/apt-repo.sh || true
+fi
+
 if [ -e /snap/bin/chromium ]; then
     cat <<'NOTE'
 Neuman's browser is the Chromium on this machine, which is Ubuntu's snap.

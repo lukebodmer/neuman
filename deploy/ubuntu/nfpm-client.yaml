@@ -48,6 +48,12 @@ contents:
     dst: /usr/bin/neuman-browser
   - src: "@STAGE@/usr/lib/neuman-client"
     dst: /usr/lib/neuman-client
+  # Writes the apt source and keyring the build was cut with, so a client
+  # installed from the download page is kept current by unattended upgrades
+  # (D111). At this package's own path: the server ships the same script, and
+  # the files it writes are shared.
+  - src: "@STAGE@/usr/lib/neuman-client/apt-repo.sh"
+    dst: /usr/lib/neuman-client/apt-repo.sh
   - src: "@STAGE@/usr/share/neuman-client"
     dst: /usr/share/neuman-client
   - src: "@STAGE@/usr/lib/systemd/user/neuman-client.service"
@@ -65,3 +71,11 @@ contents:
 scripts:
   # Says what the chromium snap needs, and only when the machine has it (N184).
   postinstall: "@HERE@/scripts/postinst-client"
+  postremove: "@HERE@/scripts/postrm-client"
+
+# The client has no schema to migrate, so the only field it carries is where it
+# updates from. `deploy/ubuntu/build-client.sh` drops the line from a build with
+# no repository to name.
+deb:
+  fields:
+    X-Neuman-Repository: "@REPO_URL@"

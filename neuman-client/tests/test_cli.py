@@ -14,6 +14,7 @@ import http.server
 import json
 import os
 import socket
+import subprocess
 import threading
 from pathlib import Path
 
@@ -445,6 +446,46 @@ def test_login_names_the_account_on_the_core(tmp_path, capsys):
     assert caught.value.code == 2
     assert "--user" in capsys.readouterr().err
     assert not (tmp_path / "session.json").exists()
+
+
+# -- finishing a packaged install -------------------------------------------
+
+
+def test_a_packaged_login_starts_the_user_units(monkeypatch, tmp_path):
+    """A .deb install ends at the login, not with two commands after it.
+
+    postinst is root and cannot enable a person's user units; the login runs as
+    the person, so it is the only place the package can finish by itself (D139).
+    """
+
+    (tmp_path / "neuman-client.service").write_text("", encoding="utf-8")
+    monkeypatch.setattr(cli, "USER_UNITS", tmp_path)
+    monkeypatch.setattr(cli, "install_channel", lambda: "deb-repo")
+    seen = []
+
+    def fake_run(argv, **_kwargs):
+        seen.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(cli.subprocess, "run", fake_run)
+
+    assert cli._enable_user_units() is True
+    assert ["systemctl", "--user", "enable", "--now", "neuman-client.service"] in seen
+
+
+def test_a_nix_login_does_not_touch_systemd(monkeypatch, tmp_path):
+    """home-manager owns those units; a stray enable symlink would fight it."""
+
+    (tmp_path / "neuman-client.service").write_text("", encoding="utf-8")
+    monkeypatch.setattr(cli, "USER_UNITS", tmp_path)
+    monkeypatch.setattr(cli, "install_channel", lambda: "nix")
+
+    def refuse(*_args, **_kwargs):
+        raise AssertionError("a Nix install must not run systemctl")
+
+    monkeypatch.setattr(cli.subprocess, "run", refuse)
+
+    assert cli._enable_user_units() is None
 
 
 # -- the browser unit's readiness check --------------------------------------

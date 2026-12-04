@@ -61,8 +61,10 @@ hand-edited version.
    per-platform install commands.
 
 3. **Run the release gate on a machine that can boot the appliance.** CI runs
-   contracts, the unit suites, lint and every package build, but not the VM
-   tests — hosted runners have no KVM. Before tagging:
+   contracts, the unit suites, lint and every package build, and installs the
+   built `.debs` on a stock Ubuntu 24.04 — including an upgrade from the
+   previous release over a database that already holds an account (D139). It
+   cannot boot the appliance: hosted runners have no KVM. Before tagging:
 
    ```bash
    nix flake check            # includes the VM tests; slow, worth it
@@ -86,8 +88,12 @@ hand-edited version.
 
    The tag starts `release.yml`. It repeats the fast checks as a `gate` job,
    then creates a **draft** release, builds the debs on Linux, and
-   builds/signs/notarises the `.pkg` on an Apple-silicon runner. A red gate
-   means no draft and nothing to publish. Nothing is public yet.
+   builds/signs/notarises the `.pkg` on an Apple-silicon runner. The `install`
+   job then installs those debs on a stock 24.04, upgrades from the previous
+   published release and runs `doctor`; the macOS job validates the signature,
+   notarisation and install of the `.pkg` it just built. A red gate means no
+   draft, and a red install means the draft is never complete. Nothing is
+   public yet.
 
    The macOS job runs on `macos-15`; the launcher is compiled with
    `-mmacosx-version-min=14.0`, so the package still supports macOS 14 even
@@ -110,6 +116,10 @@ hand-edited version.
    ```bash
    gh release edit v0.3.0 --draft=false
    ```
+
+   The packages in the release were built with `NEUMAN_REPO_URL`, so a machine
+   that installs one from the download page configures that source and updates
+   from it with `apt` afterwards (D139).
 
    Then build and publish the apt repository from the same artifacts:
 
@@ -186,11 +196,39 @@ Tag protection is worth enabling for `v*` so a tag cannot be moved without
 noticing. The release workflow does not need a personal token; the repository's
 `GITHUB_TOKEN` has `contents: write` for releases.
 
+### The update channel
+
+A released package names the apt repository it updates from (D139). Two things
+supply that name:
+
+| Name | Kind | What |
+|---|---|---|
+| `NEUMAN_REPO_URL` | variable | the repository root, e.g. `https://<host>/neuman` |
+| `deploy/ubuntu/neuman-archive-keyring.gpg` | committed file | the repository's **public** key, shipped inside the package |
+
+Generate the key once, keep the private half off CI, and commit only the public
+keyring:
+
+```bash
+gpg --quick-generate-key "Neuman archive <packages@example>" rsa4096 sign never
+gpg --export > deploy/ubuntu/neuman-archive-keyring.gpg
+```
+
+`repo.sh` signs the repository with the private key on the machine that
+publishes it (`NEUMAN_REPO_KEY`), so publishing stays a deliberate act with the
+key in one place. A release built with no `NEUMAN_REPO_URL` configures no
+source: the package installs and runs, and updates by installing the next
+`.deb`. That is the behaviour before D139, and it is the honest one for a
+release whose repository does not exist yet.
+
+
 ## What this deliberately does not do
 
 - **No VM tests in CI.** Hosted runners have no KVM; the appliance tests run on
-  the maintainer's machine (`nix flake check`) and must pass before a tag. A
-  future self-hosted runner can take them, with the same command.
+  the maintainer's machine (`nix flake check`) and must pass before a tag. What
+  CI *can* do without KVM it now does: install the packages on the distribution
+  they target and upgrade over a populated database. A future self-hosted
+  runner takes the VM tests with the same command.
 - **No automatic publication.** The signing keys and the apt repository are the
   trust root; a tag starts a build, not a ship. The cost is one manual step per
   release; the benefit is that a compromised token cannot publish an update.
