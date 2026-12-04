@@ -101,20 +101,23 @@ wait_for http://127.0.0.1:8443/healthz || fail "the candidate did not answer /he
 
 say "the package and the appliance agree on the schema"
 expected=$(dpkg-deb -f "$candidate" X-Neuman-Schema)
-admin --json status | python3 - "$expected" <<'PY'
-import json
-import sys
+admin --json status | python3 -c '
+import json, sys
 
 expected = sys.argv[1]
 status = json.load(sys.stdin)
 schema = status["schema"]
 if schema["applied"] != schema["expected"]:
-    raise SystemExit(f"a migration did not apply: applied {schema['applied']}, "
-                     f"expected {schema['expected']}")
+    raise SystemExit(
+        "a migration did not apply: applied %s, expected %s"
+        % (schema["applied"], schema["expected"])
+    )
 if expected and int(expected) != schema["expected"]:
-    raise SystemExit(f"package says schema {expected}, the build expects {schema['expected']}")
-print(f"schema {schema['applied']} applied, {schema['expected']} expected")
-PY
+    raise SystemExit(
+        "package says schema %s, the build expects %s" % (expected, schema["expected"])
+    )
+print("schema %s applied, %s expected" % (schema["applied"], schema["expected"]))
+' "$expected"
 
 if [ -n "$previous" ]; then
     say "the account and its audit chain survived the upgrade ($before -> now)"
