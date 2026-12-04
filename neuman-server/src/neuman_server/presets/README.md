@@ -85,15 +85,22 @@ each policy default is one of its levels.
 A model may also carry a `local` route: the same weights run on this machine's
 GPU. Its facts are a download pinned to a Hugging Face commit, with each file's
 size and SHA-256 read from the Hub API (`GET /api/models/<repo>/revision/main?blobs=true`,
-then the commit it reports), and the flags the model needs on any hardware
-(`--jinja`). `vision` is not stated: a model sees exactly when a projector file
-is named. `vram` is measured, never computed, and names the card and the policy it
-was measured at. The panel turns it into a verdict rather than a yes or no: it
-can say `tight` and name the window that would fit a smaller card, because a
-measurement is only true of the settings it was taken at. The files' own size is
-the other half, and the one number no setting moves — a preset whose weights
-exceed the machine's GPU and RAM together says so from its download size alone,
-and a load of one is refused rather than attempted (D133).
+then the commit it reports), the flags the model needs on any hardware
+(`--jinja`), the model's native `context_tokens`, and the `kv` geometry of the
+layers that keep a per-token cache. `vision` is not stated: a model sees exactly
+when a projector file is named. `vram` is measured, never computed, and names
+the card and the policy it was measured at. The panel turns it into a verdict
+rather than a yes or no: it can say `tight` and name the window that would fit a
+smaller card, because a measurement is only true of the settings it was taken
+at. The files' own size is the other half, and the one number no setting moves —
+a preset whose weights exceed the GPUs' memory and RAM together says so from its
+download size alone, and a load of one is refused rather than attempted (D133).
+
+`policy.context_size` is where a machine with no GPU sample starts. When a
+sample exists, the add flow uses `context_tokens`, `kv`, the weights and the
+aggregate cards to suggest a window and cache for this machine, stores that in
+the entry, and shows the estimate; the operator can change every value in the
+settings panel. The suggestion is an estimate, not a measurement (D138).
 
 Everything the machine chooses is typed policy — `context_size`, `gpu_layers`,
 `speculation`, `kv_cache`, `residency`, `idle_minutes`, `max_tokens`, `reasoning_default`.

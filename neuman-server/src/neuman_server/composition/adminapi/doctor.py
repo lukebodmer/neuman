@@ -233,7 +233,7 @@ def _engine_check(
                 "engine",
                 INFO,
                 f"{package} (CUDA 12.8, build {upstream}) is installed; "
-                "the GPU's compute capability is not sampled",
+                "no GPU's compute capability is sampled",
                 detail=path,
                 fix=(
                     "`nvidia-smi --query-gpu=compute_cap` on the host says whether "
@@ -245,12 +245,12 @@ def _engine_check(
             return _check(
                 "engine",
                 WARN,
-                f"{package} is installed, but this GPU is compute capability "
+                f"{package} is installed, but a GPU is compute capability "
                 f"{low[0]:g}; the package promises Volta (7.0) and newer",
                 detail=path,
                 fix=(
                     "use `neuman-setup --local-models=cpu`, or build llama.cpp for "
-                    "this card (docs/platforms.md)"
+                    "that card (docs/platforms.md)"
                 ),
             )
         return _check(

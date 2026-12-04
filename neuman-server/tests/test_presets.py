@@ -24,6 +24,7 @@ from neuman_server.decision.harness.presets import (
     preset_problems,
     refresh_facts,
     route_facts,
+    suggest_local_policy,
 )
 from neuman_server.foundation import Settings
 from neuman_server.foundation.state import (
@@ -256,13 +257,18 @@ def test_a_fit_verdict_separates_what_cannot_change_from_what_is_measured():
     the weights, which no setting moves, can say "cannot".
     """
 
+    def cards(total=24576, free=None, count=1):
+        return [
+            {"total_mib": total, "free_mib": total if free is None else free}
+            for _ in range(count)
+        ]
+
     def fit(**over):
         return local_fit(
             **{
                 "weights_mib": 17630,
                 "need_mib": 22774,
-                "vram_total_mib": 24576,
-                "vram_free_mib": 24576,
+                "devices": cards(),
                 "ram_mib": 65536,
                 **over,
             }
@@ -270,25 +276,95 @@ def test_a_fit_verdict_separates_what_cannot_change_from_what_is_measured():
 
     assert fit() == "fits"
     # Free memory under the measurement: something else is holding the card.
-    assert fit(vram_free_mib=21504) == "tight"
+    assert fit(devices=cards(free=21504)) == "tight"
     # It fits, with less spare beside it than a load needs to survive its own
     # desktop (1 GiB).
-    assert fit(vram_free_mib=23200) == "tight"
+    assert fit(devices=cards(free=23200)) == "tight"
     # Measured above the card at the settings it was measured at: a lower window
     # or a compacted cache is what fits it, which no bigger card is needed for.
-    assert fit(vram_total_mib=20480, vram_free_mib=20480) == "tight"
+    assert fit(devices=cards(20480, 20480)) == "tight"
     # Weights above the card but inside the machine: it runs in system memory.
-    assert fit(vram_total_mib=16384, vram_free_mib=16384) == "offload"
+    assert fit(devices=cards(16384, 16384)) == "offload"
     # Weights above everything: no setting saves it, and it is not a guess.
     assert fit(weights_mib=200_000) == "cannot"
     # Unmeasured, with weights that would fit: unknown, said out loud.
     assert fit(need_mib=None) == "unknown"
     # No sample at all: unknown even when the weights are obviously too large,
     # because the card's memory is not known either.
-    assert fit(weights_mib=200_000, vram_total_mib=None) == "unknown"
+    assert fit(weights_mib=200_000, devices=[]) == "unknown"
     # System memory unreadable: weights above the card prove an offload, and
     # nothing proves they would not run there.
-    assert fit(vram_total_mib=16384, vram_free_mib=16384, ram_mib=None) == "unknown"
+    assert fit(devices=cards(16384, 16384), ram_mib=None) == "unknown"
+
+
+def test_a_four_card_machine_is_judged_on_all_four_through_the_same_rule():
+    """The DGX case: 4 × 32 GiB is not one 32 GiB card (N218).
+
+    The BF16 27B is 55.6 GB of weights, so a scalar equal to the largest card
+    called it a CPU offload on a machine where llama.cpp's default layer split
+    holds it on all four. The aggregate is the capacity; the per-card list is
+    what keeps an uneven machine visible.
+    """
+
+    devices = [
+        {"total_mib": 32768, "free_mib": 32768},
+        {"total_mib": 32768, "free_mib": 32768},
+        {"total_mib": 32768, "free_mib": 32768},
+        {"total_mib": 32768, "free_mib": 32768},
+    ]
+    verdict, because = local_fit(
+        weights_mib=53024, need_mib=None, devices=devices, ram_mib=1048576
+    )
+    assert verdict == "unknown", because
+    assert "128.0 GiB across 4 GPUs" in because, because
+    assert "at this GPU capacity" in because, because
+
+    # Measured above one card but inside the four: it fits, and the sentence
+    # names the set it was judged against.
+    verdict, because = local_fit(
+        weights_mib=53024, need_mib=40000, devices=devices, ram_mib=1048576
+    )
+    assert verdict == "fits", because
+    assert "128.0 GiB is free" in because, because
+
+    # The weights floor still refuses the impossible.
+    verdict, because = local_fit(
+        weights_mib=1_500_000, need_mib=None, devices=devices, ram_mib=1048576
+    )
+    assert verdict == "cannot", because
+    assert "128.0 GiB across 4 GPUs" in because, because
+
+
+def test_a_hardware_suggestion_uses_the_native_window_on_the_aggregate_machine():
+    """The BF16 preset must not inherit the Q4 preset's 3090 window (N219).
+
+    Four 32 GiB cards hold the native 262k window at f16; one 24 GB card gets a
+    smaller f16 window and a larger q8_0 alternative. The suggestion is an
+    estimate; the fit verdict stays `unknown` until a run measures it.
+    """
+
+    four = [{"total_mib": 32768, "free_mib": 32768} for _ in range(4)]
+    bf16 = local_facts(PRESETS, "qwen3_8-27b-bf16")
+    suggestion = suggest_local_policy(bf16, four)
+    assert suggestion is not None
+    assert suggestion["context_size"] == 262144
+    assert suggestion["kv_cache"] == "f16"
+    assert suggestion["estimated_mib"] < 131072
+    assert "128.0 GiB across 4 GPUs" in suggestion["because"]
+
+    # Four slots each get a full window, and the estimate says what that costs.
+    slots = suggest_local_policy(bf16, four, parallel=4)
+    assert slots is not None
+    assert slots["context_size"] == 262144
+    assert slots["estimated_mib"] > suggestion["estimated_mib"]
+    assert "across 4 slots" in slots["because"]
+
+    q4 = local_facts(PRESETS, "qwen3_8-27b")
+    small = suggest_local_policy(q4, [{"total_mib": 24576, "free_mib": 24576}])
+    assert small is not None
+    assert small["context_size"] < 262144
+    assert small["kv_cache"] == "f16"
+    assert small["alternatives"]["q8_0"] > small["context_size"]
 
 
 def test_weights_are_present_by_name_and_size(tmp_path):

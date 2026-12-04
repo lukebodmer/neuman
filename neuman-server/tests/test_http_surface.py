@@ -4824,6 +4824,40 @@ def test_a_load_without_room_is_refused_and_names_what_holds_the_memory(monkeypa
     assert runtime.calls == [("load", "qwen-here")]
 
 
+def test_a_load_that_fits_across_four_cards_is_not_refused_by_one(monkeypatch, tmp_path):
+    """A measurement above one card but inside the aggregate is a valid load.
+
+    The sampler saw four cards; using the largest card's free memory refused a
+    model the runtime would have split across all four (N218).
+    """
+
+    runtime = FakeRuntime(
+        {"problem": None, "chat": [{"name": "qwen-here", "loaded": False, "state": "unloaded"}]}
+    )
+    baseline = _local_baseline()
+    baseline["models"]["qwen-here"]["local"].update(gpu_layers=99, speculation="draft-mtp")
+    surface = build_surface(monkeypatch, tmp_path, baseline=baseline, runtime=runtime)
+    # The shipped measurement is 22.2 GiB, which fits one 32 GiB card. Raise it
+    # above one card but keep it inside four, which is the case that differed.
+    surface.services.presets["models"]["qwen3_8-27b"]["local"]["facts"]["vram"]["mib"] = 40000
+    surface.services.settings.gpu_sample_path.write_text(
+        json.dumps(
+            {
+                "available": True,
+                "devices": [{"memory_total_mb": 32768, "memory_used_mb": 0} for _ in range(4)],
+            }
+        ),
+        encoding="utf-8",
+    )
+    with surface.client() as client:
+        csrf = authenticate(surface, client, "carol")
+        response = client.post(
+            "/api/models/qwen-here/load", json={}, headers={"x-csrf-token": csrf}
+        )
+        assert response.status_code == 200, response.text
+    assert runtime.calls == [("load", "qwen-here")]
+
+
 def test_a_model_too_large_for_the_machine_is_refused_without_asking_the_runtime(
     monkeypatch, tmp_path
 ):

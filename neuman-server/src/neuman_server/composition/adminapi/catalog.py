@@ -44,6 +44,7 @@ from ...decision.harness.presets import (
     local_facts,
     local_fit,
     local_policy,
+    suggest_local_policy,
     weights_mib,
 )
 from ...decision.identity.authz import Denied, require_admin
@@ -324,11 +325,11 @@ def _local_tile(
     policy = local_policy(services.presets, preset_id)
     need = (facts.get("vram") or {}).get("mib")
     weights = weights_mib(services.presets, preset_id)
+    suggested = suggest_local_policy(facts, machine["devices"])
     verdict, because = local_fit(
         weights_mib=weights,
         need_mib=need,
-        vram_total_mib=machine["vram_total_mib"],
-        vram_free_mib=machine["vram_free_mib"],
+        devices=machine["devices"],
         ram_mib=machine["ram_mib"],
     )
     models = services.baseline.get("models") or {}
@@ -339,6 +340,12 @@ def _local_tile(
         "vision": facts["vision"],
         "reasoning": facts.get("reasoning"),
         "context_tokens": policy.get("context_size", 0),
+        # The model's own window, distinct from the window Neuman starts the
+        # runtime with. A 24 GB card measured at 65k does not make 65k the
+        # model's maximum, and a panel that shows only the policy number reads
+        # as if it did (D133).
+        "native_context": facts.get("context_tokens"),
+        "suggested": suggested,
         "policy": policy,
         "repo": facts["weights"]["repo"],
         "revision": facts["weights"]["revision"],
@@ -564,6 +571,17 @@ async def _add_local(request: Request) -> Response:
         preset = _verified_local(services, preset_id)
         name = _name(body.get("name", preset["local"].get("name", preset["name"])), "name")
         entry = build_local_entry(services.presets, preset_id, name)
+        # A hardware suggestion is a default, not a fact: the operator can change
+        # every value in the settings panel. It is computed here because this is
+        # the moment the machine is known and the preset's static window would
+        # otherwise be another card's measurement (D138).
+        machine = machine_memory(services.gpu.gpu() if services.gpu is not None else {})
+        suggested = suggest_local_policy(
+            local_facts(services.presets, preset_id) or {}, machine["devices"]
+        )
+        if suggested is not None:
+            entry["context_tokens"] = suggested["context_size"]
+            entry["local"]["kv_cache"] = suggested["kv_cache"]
 
         def mutate(document: dict[str, Any]) -> None:
             if name in document["models"]:

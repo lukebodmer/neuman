@@ -6901,7 +6901,7 @@ def test_a_models_settings_are_the_presets_answer():
     body = _function(script, "localModelPanel")
     assert 'dialogField("Context tokens", context)' in body
     assert 'dialogField("Max output tokens", reply)' in body
-    assert 'dialogField("Layers on the GPU", layers)' in body
+    assert 'dialogField("Layers on the GPUs", layers)' in body
     assert '"speculation" in starting' in body, "a draft head is offered where none exists"
     assert 'dialogField("Context memory", kvCache)' in body, "the cache type is not offered"
     assert 'dialogField("Residency", residency)' in body
@@ -7206,6 +7206,25 @@ def test_the_network_is_two_pages_with_their_actions_on_the_cards():
     assert "loadConnections().catch" in script
     assert '$("machines-check").onclick' in script
     assert "paintMachines().catch" in script
+
+
+def test_the_machine_line_reads_the_device_list_and_keeps_the_old_fallback():
+    """Four cards are drawn as four, and a 0.3.0 server still reads as one.
+
+    The server's device list is the source; the scalar fields are the one-release
+    bridge for a page older than the list (D111, D138). The fallback must keep
+    saying "largest of N" rather than reading the per-card figure as a total.
+    """
+
+    script = (WEB / "admin.js").read_text()
+    match = re.search(r"function paintMachine\(machine\)\s*\{(.*?)\n\}", script, re.S)
+    assert match, "paintMachine() is gone; this test would pass vacuously"
+    body = match.group(1)
+    assert "machine.devices" in body, "the machine line ignores the device list"
+    assert "machine.total_mib" in body, "the machine line does not draw the aggregate"
+    assert "vram_total_mib" in body, "the old server fallback is gone"
+    assert "largest of" in body, "the old fallback would read a per-card figure as a total"
+    assert "machine.free_mib" in body, "the aggregate free figure is not drawn"
 
 
 def test_the_connections_page_draws_the_certificate_and_the_host():

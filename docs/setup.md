@@ -398,11 +398,11 @@ read.
 
 A model on this machine's GPU is added the way a hosted one is: from its tile.
 The Models section opens on **On this machine**, under one line saying what the
-appliance has to give a model — the card, its memory, and the system RAM beside
-it — because every tile below is judged against those numbers. Each model
-Neuman ships with a local route is a tile that says how big its weights are and
-what running it here would cost. Nothing is declared in Nix and nothing needs a
-rebuild (D78, D133).
+appliance has to give a model — the cards, their memory, and the system RAM
+beside them — because every tile below is judged against those numbers. Each
+model Neuman ships with a local route is a tile that says how big its weights
+are and what running it here would cost. Nothing is declared in Nix and nothing
+needs a rebuild (D78, D133, D138).
 
 | Tile | Download | GPU memory, measured |
 |---|---|---|
@@ -412,27 +412,30 @@ rebuild (D78, D133).
 | GLM 5.3 (Q4) | 467.3 GB | not yet measured |
 | DeepSeek V4.1 Flash 1017 (Q4) | 501.7 GB | not yet measured |
 
-Only Qwen at Q4 fits one card. The same model at 16-bit is 54.7 GB of weights,
-so it does not fit the card these numbers were measured on: a machine with 64 GB
-of memory runs it with the CPU taking some of the layers, and its tile says
-`runs on the CPU`. On a machine with less memory than that the tile says `won't
-run here`. The other three are 200 to 502 GB, for a machine with hundreds of
-gigabytes of GPU or unified memory: no one card holds them, and their tiles say
-so from the file sizes alone, without waiting for anyone to run them. Every
-route that is more than one file is a split GGUF, several shards the runtime
-starts from the first of.
+Qwen3.8-27B's native window is 262,144 tokens; the Q4 row's 22.2 GiB is measured
+at 64k on a 24 GB card, not the model's maximum. Only Qwen at Q4 fits one 24 GB
+card at 64k. The same model at 16-bit is 54.7 GB of weights: at 64k it fits a
+64 GB card, while the native 262k needs four 32 GiB cards at f16, or q8_0 on one
+64 GB card. The add dialog suggests a window and a cache from the machine's
+cards; the entry starts there, and every value remains editable in the settings
+panel. A suggestion is an estimate, not a measurement: the tile stays `fit not
+measured` until a run at that window. The other three are 200 to 502 GB, for a
+machine with hundreds of gigabytes of GPU or unified memory: no one card holds
+them, and their tiles say so from the file sizes alone, without waiting for
+anyone to run them. Every route that is more than one file is a split GGUF,
+several shards the runtime starts from the first of.
 
 Every tile carries one of five verdicts, and the difference between them is the
 difference between a number that can change and one that cannot. **Runs here**
-and **runs, little room** come from a measured run; the second says the card has
-less free than that, or less spare beside it than a load needs. **Runs on the
-CPU** means the weights are larger than the card but fit the machine's memory
-together, where llama.cpp offloads layers to the processor: expect a few tokens
-a second. **Won't run here** means the weights are larger than card and RAM
-combined, which no window or cache setting changes. **Fit not measured** means
-nobody has run this model on a card of this size and its weights would fit —
-said rather than left blank, because a blank tile reads as a tile with nothing
-wrong with it.
+and **runs, little room** come from a measured run; the second says the cards
+have less free than that, or less spare beside them than a load needs. **Runs on
+the CPU** means the weights are larger than the GPUs' memory together but fit
+the machine's memory, where llama.cpp offloads layers to the processor: expect a
+few tokens a second. **Won't run here** means the weights are larger than the
+graphical memory and RAM combined, which no window or cache setting changes.
+**Fit not measured** means nobody has run this model at this GPU capacity and
+its weights would fit — said rather than left blank, because a blank tile reads
+as a tile with nothing wrong with it.
 
 The tile does the next thing:
 
@@ -450,7 +453,7 @@ The tile does the next thing:
   with any model, it grants it to nobody.
 
 Its settings are behind its tile once it is added — the window, reply length,
-layers on the GPU, speculation, context memory, residency, idle minutes and
+layers on the GPUs, speculation, context memory, residency, idle minutes and
 default reasoning.
 They are typed fields, not a command line: `neuman-runtime` builds the command
 from them and the preset, so the flags a model needs (`--jinja`, its projector)
@@ -477,7 +480,7 @@ runtime and the server read it, and the server's unit mounts it read-only. Keep
 weights there rather than under a home directory, which the runtime, running as
 `neuman`, cannot traverse (N52).
 
-### Residency and the GPU
+### Residency and GPU memory
 
 A model **loads when chosen and unloads when idle** by default — the first
 request after a pause pays a cold load of a few seconds from page cache, which
@@ -486,12 +489,14 @@ the client shows as waiting for the model. **Keep loaded** holds it from boot.
 resident at once; choosing another unloads the first.
 
 **A load that does not fit is refused.** The model panel's Load compares the
-model's measured memory with what the GPU has free and, if it is short, says so
-and names what to unload, rather than starting it to fail. On one 24 GB card
-that matters: Qwen at its 64k window leaves too little for a second model, which
-is refused while it is loaded — unload it, or lower its window. A model whose window you changed is not held to
-the measurement, and if a load does run out of memory the panel says that
-instead of llama.cpp's "failed to init model/context".
+model's measured memory with what the GPUs have free together and, if it is
+short, says so and names what to unload, rather than starting it to fail. On one
+24 GB card that matters: Qwen at its 64k window leaves too little for a second
+model, which is refused while it is loaded — unload it, or lower its window. On
+several cards the comparison is against their sum, and the machine line above
+the tiles shows each card and its free memory. A model whose window you changed
+is not held to the measurement, and if a load does run out of memory the panel
+says that instead of llama.cpp's "failed to init model/context".
 
 The runtime is a CUDA build, because `services.neuman.gpu` defaults to `cuda`.
 You will need unfree packages allowed, and the CUDA binary cache, or the first

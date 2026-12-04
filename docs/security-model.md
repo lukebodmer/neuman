@@ -131,7 +131,7 @@ hold.
 
 [^devices]: A status bar or a local model is not worth the server holding a GPU
     handle (D29, D30). The server does read `/proc/meminfo`, to know how much
-    system memory a model could use when it does not fit the card — a file, not
+    system memory a model could use when it does not fit the GPU memory — a file, not
     a device, and the one hardware fact it reads for itself (D133).
 
 [^preview]: A separately-derived preview becomes a second opinion rather than a
@@ -178,7 +178,7 @@ never how.
 - **The GPU sampler** reads `nvidia-smi` and writes a JSON file. It holds the
   GPU device, and nothing else.
 - **The runtime** (`neuman-runtime`) runs `llama-server` for the local models
-  and answers a control socket. It holds the GPU, reads the weights, and has no
+  and answers a control socket. It holds the GPUs, reads the weights, and has no
   network beyond loopback. It starts only what a shipped preset describes, with
   flags it builds itself (D78).
 - **The fetcher** (`neuman-fetch`) downloads model weights. It holds the network
@@ -379,7 +379,7 @@ run on booted machines:
   process.
 - `checks.vm-runtime`: a local model fetched, verified, added and served, and
   what only a booted machine can say: which unit can write the weights, which
-  holds the GPU, and that the model server offers nothing a preset did not name.
+  holds the GPUs, and that the model server offers nothing a preset did not name.
 - `checks.vm-iso`: the demonstration image's own configuration, booted, with
   the client serving the UI beside the core.
 

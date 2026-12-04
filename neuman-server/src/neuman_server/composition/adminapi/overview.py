@@ -361,7 +361,24 @@ def _now(
             }
         )
     loaded = [m["name"] for m in (runtime or {}).get("chat") or [] if m.get("loaded")]
-    device = (gpu.get("devices") or [None])[0] if gpu.get("available") else None
+    devices = [
+        device
+        for device in gpu.get("devices") or []
+        if isinstance(device, dict) and isinstance(device.get("memory_total_mb"), int)
+    ]
+    used = [device.get("memory_used_mb") for device in devices]
+    total = [device["memory_total_mb"] for device in devices]
+    names = [str(device.get("name") or "GPU") for device in devices]
+    unique_names = sorted(set(names))
+    if len(devices) > 1:
+        times = "\N{MULTIPLICATION SIGN}"
+        name = (
+            f"{len(devices)} {times} {unique_names[0]}"
+            if len(unique_names) == 1
+            else f"{len(devices)} GPUs"
+        )
+    else:
+        name = unique_names[0] if unique_names else None
     return {
         "active": active,
         "clients": services.execution.connected_users(),
@@ -375,12 +392,27 @@ def _now(
         "loaded": loaded,
         "gpu": (
             {
-                "name": device.get("name"),
-                "used_mb": device.get("memory_used_mb"),
-                "total_mb": device.get("memory_total_mb"),
+                "name": name,
+                # The meter is over every card the runtime splits across. GPU 0
+                # alone was the wrong denominator on a multi-GPU host, and a
+                # single aggregate can hide an unbalanced split, so `devices`
+                # carries the per-card figures beside it.
+                "used_mb": sum(value for value in used if isinstance(value, int))
+                if all(isinstance(value, int) for value in used)
+                else None,
+                "total_mb": sum(total),
+                "count": len(devices),
+                "devices": [
+                    {
+                        "name": device.get("name"),
+                        "used_mb": device.get("memory_used_mb"),
+                        "total_mb": device.get("memory_total_mb"),
+                    }
+                    for device in devices
+                ],
                 "sampled_at": gpu.get("sampled_at"),
             }
-            if device
+            if devices
             else None
         ),
     }

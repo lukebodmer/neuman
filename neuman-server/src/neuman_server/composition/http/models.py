@@ -14,7 +14,7 @@ command or a file, so a request naming anything else is a 404 from the host as
 well as from here.
 
 **A load that would not fit is refused, not attempted.** The model's measured
-need is compared with what the GPU sample says is free, and the answer names
+need is compared with what the GPUs have free together, and the answer names
 what is using the rest. Trying anyway is not harmless: a load that runs out of
 memory partway can take a model that was working down with it, and the error it
 leaves is llama.cpp's "failed to init model/context", which says nothing an
@@ -238,7 +238,7 @@ async def _no_room(services: Any, name: str) -> str | None:
     if any(m.get("name") == name and m.get("loaded") for m in chat):
         return None
     need = _need_mib(services, name)
-    free = memory["vram_free_mib"]
+    free = memory["free_mib"]
     if need is None or free is None or need <= free:
         return None
 
@@ -248,8 +248,9 @@ async def _no_room(services: Any, name: str) -> str | None:
         if holders
         else "Something outside Neuman is using the rest."
     )
+    where = "the GPUs" if memory["count"] > 1 else "the GPU"
     return (
-        f"There isn't room on the GPU for {name}: it needs {_gib(need)} and "
+        f"There isn't room on {where} for {name}: it needs {_gib(need)} and "
         f"{_gib(free)} is free. {elsewhere}"
     )
 
@@ -270,8 +271,7 @@ def _too_large(services: Any, name: str, memory: dict[str, Any]) -> str | None:
     verdict, because = local_fit(
         weights_mib=weights,
         need_mib=None,
-        vram_total_mib=memory["vram_total_mib"],
-        vram_free_mib=memory["vram_free_mib"],
+        devices=memory["devices"],
         ram_mib=memory["ram_mib"],
     )
     if verdict != "cannot":

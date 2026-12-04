@@ -11,9 +11,10 @@ with a summary and carries on. So "read these forty files and tell me how they
 fit together" finishes, rather than ending in an error halfway through.
 
 The window differs a lot between models. A hosted model may hold a million
-tokens, while a model on a single local graphics card may hold 65,536. Neuman
-sizes everything from the model actually in use, so the same conversation is
-summarized sooner on a small local model than on a large hosted one.
+tokens; a local model on a small card may hold 65,536, while the same model on
+several cards can hold its native 262,144 or more. Neuman sizes everything from
+the model actually in use, so the same conversation is summarized sooner on a
+small local model than on a large hosted one.
 
 ## The context bar
 

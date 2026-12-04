@@ -1027,6 +1027,25 @@ esac
     assert device["compute_cap"] == "7.0"
 
 
+def test_the_sampler_sums_one_process_across_the_cards_it_holds(tmp_path):
+    """A model split across four GPUs is one process with four rows (N218)."""
+
+    script = _fake_smi(
+        tmp_path,
+        """case "$*" in
+  *--query-gpu=*compute_cap*) printf '0, Fake GPU, 1024, 24576, 5, 535.0, 7.0\\n' ;;
+  *--query-gpu=*) printf '0, Fake GPU, 1024, 24576, 5, 535.0\\n' ;;
+  *--query-compute-apps*) printf '1234, llama-server, 1024\\n1234, llama-server, 2048\\n5678, Xorg, 512\\n' ;;
+  *) exit 0 ;;
+esac
+""",
+    )
+    report = _sample_with(tmp_path, script)
+    processes = {process["pid"]: process for process in report["processes"]}
+    assert processes[1234]["memory_mb"] == 3072
+    assert processes[5678]["memory_mb"] == 512
+
+
 def test_the_sampler_still_reports_a_gpu_when_compute_capability_is_unknown(tmp_path):
     """An older driver rejects `compute_cap`; that must not hide the GPU."""
 

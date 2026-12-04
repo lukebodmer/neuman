@@ -168,6 +168,48 @@ def test_the_sixteen_bit_route_of_qwen_is_its_own_tile(surface, operator, monkey
     assert tiles["qwen3_8-27b"]["label"] == "Qwen3.8 27B"
 
 
+def test_four_cards_are_one_capacity_and_four_facts(surface, operator, monkeypatch):
+    """The DGX case: the BF16 tile must not call four cards a CPU offload.
+
+    The sampler reported all four all along; the panel reduced them to the
+    largest. The aggregate is what the fit rule uses, while the per-card list
+    stays available so an uneven machine is visible (N218).
+    """
+
+    monkeypatch.setattr("neuman_server.adapters.memory.ram_mib", lambda: 1048576)
+    _sample(
+        surface,
+        [
+            {
+                "index": index,
+                "name": "Tesla V100-DGXS-32GB",
+                "memory_total_mb": 32768,
+                "memory_used_mb": 0,
+            }
+            for index in range(4)
+        ],
+    )
+
+    body = operator.get("/admin/catalog").json()
+    machine = body["machine"]
+    assert machine["count"] == 4
+    assert machine["total_mib"] == 131072
+    assert machine["free_mib"] == 131072
+    assert machine["largest_mib"] == 32768
+    assert len(machine["devices"]) == 4
+    assert [device["total_mib"] for device in machine["devices"]] == [32768] * 4
+    # The 0.3.0 page's names keep their per-card meaning for one release.
+    assert machine["vram_total_mib"] == 32768
+
+    bf16 = {tile["id"]: tile for tile in body["models"]}["qwen3_8-27b-bf16"]["local"]
+    assert bf16["native_context"] == 262144
+    assert bf16["suggested"]["context_size"] == 262144
+    assert bf16["suggested"]["kv_cache"] == "f16"
+    assert bf16["verdict"] == "unknown", bf16["because"]
+    assert "128.0 GiB across 4 GPUs" in bf16["because"], bf16["because"]
+    assert "system memory" not in bf16["because"], bf16["because"]
+
+
 def test_a_machine_nothing_ships_for_says_so_rather_than_offering_one(
     surface, operator, monkeypatch
 ):
@@ -569,6 +611,32 @@ def _verify(surface, preset_id):
             ),
             encoding="utf-8",
         )
+
+
+def test_adding_a_model_uses_the_machine_suggestion(surface, operator):
+    """The BF16 entry starts at 262k on four cards, not the Q4 preset's 65k.
+
+    The suggestion is stored as the entry's starting policy, so the runtime is
+    told what this machine can hold; the operator can still change it in the
+    settings panel (D138).
+    """
+
+    _verify(surface, "qwen3_8-27b-bf16")
+    _sample(
+        surface,
+        [{"index": index, "memory_total_mb": 32768, "memory_used_mb": 0} for index in range(4)],
+    )
+
+    response = operator.post("/admin/models/local", json={"preset": "qwen3_8-27b-bf16"})
+    assert response.status_code == 201, response.text
+    entry = surface.services.baseline["models"]["Qwen3.8-27B-BF16"]
+    assert entry["context_tokens"] == 262144
+    assert entry["local"]["kv_cache"] == "f16"
+    assert entry["max_tokens"] == 16384
+
+    document = json.loads(surface.services.settings.runtime_config.read_text(encoding="utf-8"))
+    assert document["chat"][0]["context_size"] == 262144
+    assert document["chat"][0]["kv_cache"] == "f16"
 
 
 def test_a_local_model_waits_for_verified_weights(surface, operator):

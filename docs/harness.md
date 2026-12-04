@@ -76,8 +76,9 @@ the tail the model was left with (D48).
 Prompt and completion share one window, and the history is only one of the three
 things that need room. Every budget is derived from the acting model's own
 window rather than from a constant (D40), because one number cannot serve a
-65,536-token local model and a 1,048,576-token hosted one. For the local Qwen3
-preset — a 65,536-token window, a 16,384-token reply ceiling — the arithmetic is:
+65,536-token local model and a 1,048,576-token hosted one. For a local Qwen
+entry started at 65,536 tokens — the Q4 preset's fallback and its measured
+3090 window — with a 16,384-token reply ceiling, the arithmetic is:
 
 | quantity | value | derivation |
 |---|---|---|

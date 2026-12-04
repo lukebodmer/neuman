@@ -670,26 +670,29 @@ Final until explicitly reversed here, with a new entry.
   picks in the composer and one entry silently shadowing another would be a
   model answering as another.
 
-  A local runtime differs in two ways a hosted route does not: `contextSize` is a
-  VRAM decision that reaches llama.cpp as `--ctx-size` rather than a window the
-  provider owns, and `vision` is *derived* from `mmproj` rather than stated,
+  A local runtime differs in two ways a hosted route does not: `context_size` is
+  a VRAM decision that reaches llama.cpp as `--ctx-size` rather than a window
+  the provider owns, and `vision` is *derived* from `mmproj` rather than stated,
   because the projector is the evidence and asking for the flag as well would be
   asking the same question twice with two answers possible. Both reach the
-  catalog through the manifest the module writes, so the entry describes the
-  process that was started. `contextSize` and `maxTokens` are proposed defaults
-  rather than claims: 65,536 is a choice about one GPU's memory at one
-  quantization, and llama.cpp `/props` is what checks the two agree.
+  runtime document the server writes from the baseline (D78), so the entry
+  describes the process that was started. `context_size` is a starting window,
+  not a claim about the model: a preset states the native `context_tokens` and
+  the add flow suggests a window and cache for the machine's cards (D138).
+  `max_tokens` is a reply ceiling, not a memory reservation.
 
-  Runtime flags split the same way, into `modelFlags` and `extraFlags`.
-  `--jinja` is a model fact: without it llama.cpp uses a generic chat template
-  and the model does not emit tool calls in a shape the harness can parse, on
-  any hardware. `--n-gpu-layers` is nothing of the sort. And `--spec-type
-  draft-mtp` is the interesting case — the MTP head is an architecture fact, so
-  it looks like one, but it costs ~1,188 MiB of draft context, which makes it
-  and `contextSize` competing claims on the same memory. Asserting it would have
-  made the documented remedy ("lower one before raising the other")
-  unavailable, so speculation is policy: a resource decision wearing a
-  capability's clothes. The cache type (`kv_cache`) is policy more plainly: a
+  Runtime settings split the same way: `model_flags` are facts the model needs
+  on any hardware, while `gpu_layers`, `speculation`, `kv_cache`, `residency`
+  and `idle_minutes` are typed policy. `--jinja` is a model fact: without it
+  llama.cpp uses a generic chat template and the model does not emit tool calls
+  in a shape the harness can parse, on any hardware. `--n-gpu-layers` is nothing
+  of the sort. And `--spec-type draft-mtp` is the interesting case — the MTP
+  head is an architecture fact, so it looks like one, but it costs ~1,188 MiB of
+  draft context, which makes it and `context_size` competing claims on the same
+  memory. Asserting it would have made the documented remedy ("lower one before
+  raising the other") unavailable, so `speculation` is policy: a resource
+  decision wearing a capability's clothes. The cache type (`kv_cache`) is policy
+  more plainly: a
   runtime option every model has, a number format chosen for the memory. It is
   offered as one value written to both K and V and limited to `f16` and `q8_0`,
   because every other type and every mixed pair runs attention on the CPU on
@@ -723,8 +726,9 @@ Final until explicitly reversed here, with a new entry.
   The exception is a model served on this machine, where the fact *is*
   available: llama.cpp `/props` reports the real `n_ctx` of the loaded weights,
   which beats any declaration because it describes what was actually started.
-  A local runtime is asserted against it at startup, and a mismatch is a
-  deployment error rather than a surprise mid-turn.
+  The runtime host does not query it yet; the entry's target is what it starts
+  with, and the engine-fit step in D138 makes `/props` the authority so the
+  harness budgets the window the child actually has.
 
   Neuman supports exactly the models it ships presets for. That is a smaller
   claim than "OpenAI-compatible" and a truer one: being a client of a protocol is
@@ -4376,6 +4380,11 @@ Final until explicitly reversed here, with a new entry.
   the cloud tab, and labels the action **Download anyway** — the label being the
   last place a warning reaches someone who read none of the dialog.
 
+  **Amended by D138:** on a machine with several cards, "the GPU's memory" is
+  the aggregate of the device list, not the largest card. The panel's suggested
+  window is an estimate and does not turn a `fit not measured` tile into a
+  measurement; the rule above still governs a run at one policy.
+
 - **D134 — 3D Slicer is a package of D100's shape, and the differences are the
   ones its own application forces.** Slicer is the second tool package (D101),
   and nothing about the seam is new: a `requires` the person installs, a host
@@ -4654,6 +4663,52 @@ Final until explicitly reversed here, with a new entry.
   load is unacceptable, moves the payload to a Neuman build. A CUDA EULA
   reading that forbids redistributing the runtime moves it to a dependency on
   NVIDIA's own apt repository.
+
+- **D138 — A machine's GPU memory is its devices, and a local window is a
+  suggestion from them.** The sampler has always written every device; the
+  server reduced them to a name, a count and the largest card. On a four-V100
+  DGX the BF16 27B tile therefore said "runs on the CPU" while llama.cpp's
+  default layer split was holding it on all four. The reduction, not the
+  engine, was the bug.
+
+  **The device list is the source.** `machine_memory` returns `devices` with
+  each card's total and free memory, plus `total_mib`/`free_mib` for the
+  aggregate the runtime can split across and `largest_mib` for the largest
+  card. The fit rule and the load refusal use the aggregate; the panel prints
+  the cards and their free memory beside it. The old `vram_total_mib` and
+  `vram_free_mib` keep the largest card's figures for one release, because a
+  0.3.0 page reads them and draws "largest of N", which is still true (D111).
+
+  **A preset carries the model's native window, not another machine's
+  window.** Qwen3.8-27B's 262,144 tokens is a fact about the weights; the Q4
+  preset's 65,536 is an RTX 3090 measurement, and the BF16 preset inherited it.
+  A local preset may now state `context_tokens` and the attention-cache
+  geometry (`kv`: layers, heads, head dim). When a model is added on a machine
+  with a GPU sample, the server computes the largest window and cache that fit
+  the aggregate, stores that as the entry's starting policy, and shows the
+  estimate before the download. Every value remains editable in the settings
+  panel; the computed value is a default, not a lock.
+
+  **The suggestion is not a measurement.** It is an estimate from the weights,
+  the cache geometry, the runtime overhead and a per-card margin, calibrated
+  by the Q4 preset's 22,774 MiB measurement at 65k. The tile still says `fit
+  not measured` until a run at that policy exists, and the weights floor still
+  produces `cannot` without one. A suggestion that cannot meet the 4,096-token
+  floor is absent rather than optimistic.
+
+  **`max_tokens`, residency and reasoning are not hardware settings.** They
+  stay product defaults; the harness clamps the reply ceiling per request. The
+  BF16 preset's copied `max_tokens` was not the memory bug, and tuning it from
+  VRAM would be the wrong correction.
+
+  **What it costs.** An aggregate hides an uneven machine, so the panel prints
+  the per-card figures and the fit rule keeps the per-card margin. A suggestion
+  can be wrong when another process holds VRAM or when the engine's split
+  differs from the arithmetic. And a per-preset measurement no longer covers
+  every hardware policy, which is why the verdict stays `unknown` after a
+  suggestion. The next step is the engine's own fit (`llama-fit-params` /
+  `--fit`) as the authority after download; this decision is the data and the
+  suggestion layer that fit will replace or confirm.
 
 ## Platform ground truth
 

@@ -120,6 +120,11 @@ def _processes(smi: str) -> list[dict[str, object]]:
     Names only, never command lines: a command line can contain a path or an
     argument that says more about the machine than a status panel should, and the
     process *name* is enough to tell a model runtime from a desktop compositor.
+
+    One entry per process. `nvidia-smi --query-compute-apps` reports a process
+    once per card it holds, so a model split across four GPUs arrives as four
+    rows with the same pid; summing them is what lets the server credit the
+    model with its whole footprint instead of failing its "one runtime" check.
     """
 
     out, _why = _run(
@@ -132,22 +137,26 @@ def _processes(smi: str) -> list[dict[str, object]]:
     if out is None:
         return []
 
-    processes: list[dict[str, object]] = []
+    processes: dict[int, dict[str, object]] = {}
     for line in out.splitlines():
         parts = [part.strip() for part in line.split(",")]
         if len(parts) != 3:
             continue
         try:
-            processes.append(
-                {
-                    "pid": int(parts[0]),
-                    "name": os.path.basename(parts[1]),
-                    "memory_mb": int(parts[2]),
-                }
-            )
+            pid = int(parts[0])
+            memory = int(parts[2])
         except ValueError:
             continue
-    return processes
+        entry = processes.get(pid)
+        if entry is None:
+            processes[pid] = {
+                "pid": pid,
+                "name": os.path.basename(parts[1]),
+                "memory_mb": memory,
+            }
+        else:
+            entry["memory_mb"] = int(entry["memory_mb"]) + memory
+    return list(processes.values())
 
 
 def main(argv: list[str]) -> int:

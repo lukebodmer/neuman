@@ -230,6 +230,36 @@ def test_now_reports_people_turns_approvals_and_the_gpu(monkeypatch, make):
     assert now["gpu"]["used_mb"] == 23000
 
 
+def test_now_gpu_is_every_card_not_gpu_zero(monkeypatch, make):
+    """The overview meter follows the split, not the first device (N218)."""
+
+    surface = make()
+    surface.services.settings.gpu_sample_path.write_text(
+        json.dumps(
+            {
+                "available": True,
+                "sampled_at": 10.0,
+                "devices": [
+                    {
+                        "name": "Tesla V100-DGXS-32GB",
+                        "memory_used_mb": 14000,
+                        "memory_total_mb": 32768,
+                    }
+                    for _ in range(4)
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    gpu = _overview(monkeypatch, surface)["now"]["gpu"]
+    assert gpu["name"] == "4 \N{MULTIPLICATION SIGN} Tesla V100-DGXS-32GB"
+    assert gpu["used_mb"] == 56000
+    assert gpu["total_mb"] == 131072
+    assert gpu["count"] == 4
+    assert [device["total_mb"] for device in gpu["devices"]] == [32768] * 4
+
+
 def test_today_shows_tokens_and_dollars_and_says_which_tokens_were_unpriced(monkeypatch, make):
     surface = make(
         _baseline(

@@ -1208,6 +1208,35 @@ RESOURCES["presets.schema.json"] = json.loads(r"""
   "localFacts": {
    "additionalProperties": false,
    "properties": {
+    "context_tokens": {
+     "description": "The model's native window, as a fact about the weights. The window Neuman starts the runtime with is `policy.context_size`, and it may be smaller on a machine that cannot hold the native one. Keeping the two apart is what stops a 24 GB card's 65k measurement reading as the model's maximum.",
+     "minimum": 1,
+     "type": "integer"
+    },
+    "kv": {
+     "additionalProperties": false,
+     "description": "The attention cache's geometry, for a suggestion made before the model is downloaded. `layers` is the number of layers that keep a per-token cache, not the model's total depth: Qwen3.8's DeltaNet layers hold a recurrent state, while its Gated Attention layers hold K and V. The engine's own fit is the authority after download; this is only what lets the panel say what the native window would cost on this machine.",
+     "properties": {
+      "head_dim": {
+       "minimum": 1,
+       "type": "integer"
+      },
+      "heads": {
+       "minimum": 1,
+       "type": "integer"
+      },
+      "layers": {
+       "minimum": 1,
+       "type": "integer"
+      }
+     },
+     "required": [
+      "layers",
+      "heads",
+      "head_dim"
+     ],
+     "type": "object"
+    },
     "model_flags": {
      "description": "Flags the model needs on any hardware, such as `--jinja`, without which llama.cpp uses a generic chat template and the model's tool calls do not parse. Flags that are the machine's choice are policy fields, never these.",
      "items": {

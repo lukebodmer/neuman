@@ -35,8 +35,8 @@
   },
   "local": {
     "name": "Qwen3.8-27B-Q4",
-    "verified": "2026-11-02, GET https://huggingface.co/api/models/unsloth/Qwen3.8-27B-GGUF/revision/main?blobs=true; vram from the running unit on an RTX 3090",
-    "notes": "16.4 GB of weights and a 0.9 GB vision projector. 64k of window fits a 24 GB card beside the speculative draft.",
+    "verified": "2026-11-02, GET https://huggingface.co/api/models/unsloth/Qwen3.8-27B-GGUF/revision/main?blobs=true; vram from the running unit on an RTX 3090; context and KV geometry from the Qwen3.8-27B model card (262,144 native; 16 Gated Attention layers, 4 KV heads, head dim 256)",
+    "notes": "16.4 GB of weights and a 0.9 GB vision projector. 64k of window fits a 24 GB card beside the speculative draft; the model's native window is 262,144, so a larger machine can start with more.",
     "facts": {
       "weights": {
         "repo": "unsloth/Qwen3.8-27B-GGUF",
@@ -59,6 +59,12 @@
       "model_flags": [
         "--jinja"
       ],
+      "context_tokens": 262144,
+      "kv": {
+        "layers": 16,
+        "heads": 4,
+        "head_dim": 256
+      },
       "vram": {
         "mib": 22774,
         "measured": "2026-11-02, RTX 3090, nvidia-smi per-process, at this policy"

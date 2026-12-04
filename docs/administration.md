@@ -111,19 +111,21 @@ under the name people will see. Adding a model grants it to nobody; a role's
 **Models** decides who may use it.
 
 A local model's tile downloads and verifies its weights, and says what running
-it here would cost: it runs on the card, it runs with little room beside the
-rest of what the card is doing, it would run in system memory at a few tokens a
-second, or it cannot run here at all. The line above the tiles says which card
-this is and how much memory the appliance has, so the verdict on each tile is
-one you can check. A model whose weights are too large for this machine still
-downloads if you mean it — the dialog says so and the action says **Download
-anyway** — because the weights may be for a machine you are about to build. Once added, its settings are behind its tile: context size,
-reply length, how it is held in GPU memory, and whether it stays loaded. In the
-chat window, an administrator's model chooser lists local models above cloud
-ones and shows what is loaded on the GPU now; choosing a row switches to that
+it here would cost: it runs on the cards, it runs with little room beside the
+rest of what the cards are doing, it would run in system memory at a few tokens
+a second, or it cannot run here at all. The line above the tiles says which
+cards these are and how much memory the appliance has, so the verdict on each
+tile is one you can check; the add dialog suggests a window and a cache from
+that machine's cards, and every value is yours to change. A model whose weights
+are too large for this machine still downloads if you mean it — the dialog says
+so and the action says **Download anyway** — because the weights may be for a
+machine you are about to build. Once added, its settings are behind its tile:
+context size, reply length, how it is held in GPU memory, and whether it stays
+loaded. In the chat window, an administrator's model chooser lists local models
+above cloud ones and shows what is loaded in GPU memory now; choosing a row
+switches to that
 model, loading it first if it is local and not resident, and **Unload** frees
-one without switching. [Setup](setup.md#6-local-models) has the
-details.
+one without switching. [Setup](setup.md#6-local-models) has the details.
 
 ### Tools
 

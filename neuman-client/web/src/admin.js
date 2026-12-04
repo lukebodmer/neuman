@@ -4652,7 +4652,37 @@ function fitCaption(local) {
 // unit so the two are never added up in a reader's head.
 function paintMachine(machine) {
   const parts = [];
-  if (machine && machine.vram_total_mib) {
+  const line = $("models-machine");
+  line.title = "";
+  const devices = (machine && machine.devices) || [];
+  if (devices.length) {
+    const names = [...new Set(devices.map((device) => device.name || "GPU"))];
+    const label =
+      devices.length > 1
+        ? names.length === 1
+          ? `${devices.length} × ${names[0]}`
+          : `${devices.length} GPUs`
+        : names[0];
+    parts.push(label);
+    parts.push(gibibytes(machine.total_mib));
+    if (machine.free_mib !== null && machine.free_mib !== undefined) {
+      parts.push(`${gibibytes(machine.free_mib)} free`);
+    }
+    // The aggregate is the number the fit rule uses; the title is where an
+    // uneven machine shows its cards rather than hiding them in a sum.
+    line.title = devices
+      .map((device) => {
+        const name = device.name || "GPU";
+        const free =
+          device.free_mib !== null && device.free_mib !== undefined
+            ? `, ${gibibytes(device.free_mib)} free`
+            : "";
+        return `${name}: ${gibibytes(device.total_mib)}${free}`;
+      })
+      .join(" · ");
+  } else if (machine && machine.vram_total_mib) {
+    // A server older than the device list: its figure is the largest card, and
+    // the label says so. The next client/server release removes this branch.
     const name = machine.name || "GPU";
     parts.push(machine.count > 1 ? `${name} (largest of ${machine.count})` : name);
     parts.push(gibibytes(machine.vram_total_mib));
@@ -4665,7 +4695,7 @@ function paintMachine(machine) {
     parts.push(machine ? machine.unavailable_because : "no GPU sample yet");
   }
   if (machine && machine.ram_mib) parts.push(`${gibibytes(machine.ram_mib)} RAM`);
-  $("models-machine").textContent = parts.join(" · ");
+  line.textContent = parts.join(" · ");
 }
 
 // One tile for a model on this machine, in whichever state its weights and its
@@ -4743,12 +4773,21 @@ async function startFetch(preset, message) {
 function localSummary(preset) {
   const local = preset.local;
   const lines = [
-    `${local.context_tokens.toLocaleString()} token window`,
+    local.native_context
+      ? `${local.native_context.toLocaleString()} native · ` +
+        `${local.context_tokens.toLocaleString()} configured`
+      : `${local.context_tokens.toLocaleString()} token window`,
     local.vision ? "accepts images" : "text only",
   ];
   if (local.reasoning) lines.push(`reasoning: ${local.reasoning.levels.join(", ")}`);
   lines.push(`${gigabytes(local.weights.bytes)} download`);
   if (local.need_mib) lines.push(`measured at ${gibibytes(local.need_mib)} of GPU memory`);
+  if (local.suggested) {
+    lines.push(
+      `suggested ${local.suggested.context_size.toLocaleString()} at ` +
+        `${local.suggested.kv_cache} (estimated)`
+    );
+  }
   const summary = element("div", "admin-preset-preview");
   summary.append(element("p", null, lines.join(" · ")));
   if (local.notes) summary.append(element("p", "dim", local.notes));
@@ -4974,6 +5013,9 @@ function localFacts(preset, model) {
     return box;
   }
   const facts = [model.vision ? "accepts images" : "text only"];
+  if (local.native_context) {
+    facts.push(`${local.native_context.toLocaleString()} native window`);
+  }
   if (model.reasoning) facts.push(`reasoning: ${model.reasoning.levels.join(", ")}`);
   box.append(element("p", null, facts.join(" · ")));
   const size = [gigabytes(local.weights.bytes)];
@@ -5091,11 +5133,20 @@ async function localModelPanel(name, model, baseline, presets) {
   const entries = presetEntries(baseline, model);
   const body = [];
   if (entries.length > 1) body.push(entryChooser(entries, name, modelPanel));
+  body.push(localFacts(preset, model));
+  if (preset && preset.local && preset.local.suggested) {
+    const suggested = preset.local.suggested;
+    body.push(
+      dialogHint(
+        `Suggested for this machine: ${suggested.context_size.toLocaleString()} tokens ` +
+          `at ${suggested.kv_cache}. ${suggested.because}`
+      )
+    );
+  }
   body.push(
-    localFacts(preset, model),
     dialogField("Context tokens", context),
     dialogField("Max output tokens", reply),
-    dialogField("Layers on the GPU", layers)
+    dialogField("Layers on the GPUs", layers)
   );
   if (speculation) body.push(dialogField("Speculative decoding", speculation));
   body.push(dialogField("Context memory", kvCache));

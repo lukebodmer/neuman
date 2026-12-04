@@ -19,8 +19,8 @@
   },
   "local": {
     "name": "Qwen3.8-27B-BF16",
-    "verified": "2026-12-02, GET https://huggingface.co/api/models/unsloth/Qwen3.8-27B-GGUF/revision/4ca720788d1e01f1bff70c033e0d0028fd02e502?blobs=true",
-    "notes": "54.7 GB of weights in two shards and a 0.9 GB vision projector, from the same commit as the Q4 route. No measurement: it needs a machine with 64 GB of memory or more, where some layers land on the CPU.",
+    "verified": "2026-12-02, GET https://huggingface.co/api/models/unsloth/Qwen3.8-27B-GGUF/revision/4ca720788d1e01f1bff70c033e0d0028fd02e502?blobs=true; context and KV geometry from the Qwen3.8-27B model card (262,144 native; 16 Gated Attention layers, 4 KV heads, head dim 256)",
+    "notes": "54.7 GB of weights in two shards and a 0.9 GB vision projector, from the same commit as the Q4 route. Native 262,144 tokens: at 64k it fits a 64 GB card; the native window needs four 32 GiB cards at f16, or q8_0 on one 64 GB card. No measurement.",
     "facts": {
       "weights": {
         "repo": "unsloth/Qwen3.8-27B-GGUF",
@@ -50,7 +50,13 @@
       },
       "model_flags": [
         "--jinja"
-      ]
+      ],
+      "context_tokens": 262144,
+      "kv": {
+        "layers": 16,
+        "heads": 4,
+        "head_dim": 256
+      }
     },
     "policy": {
       "context_size": 65536,

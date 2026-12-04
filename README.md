@@ -55,9 +55,9 @@ is the process; `docs/setup.md` is the install.
 
 ## Models
 
-Neuman runs open-weight models on the appliance's own GPU (D78) and speaks to
+Neuman runs open-weight models on the appliance's own GPUs (D78) and speaks to
 every model, local or hosted, through its own OpenAI-compatible gateway (D20). A
-hosted provider and a model on your own GPU are the same thing to the gateway:
+hosted provider and a model on your own GPUs are the same thing to the gateway:
 an endpoint and a model string, held in a catalog keyed by a local name.
 
 Neuman supports a reviewed set of models and providers and ships a preset for
@@ -80,21 +80,22 @@ A model or provider Neuman does not ship can still be added by hand, carrying th
 full exposure the presets exist to remove.
 
 A model on this machine's GPU is a tile too. The Models section opens on **On this
-machine**: the tile says how big the weights are and whether they fit this GPU,
-downloads them from Hugging Face at a pinned commit, checks each file's hash, and
-adds the model. Nothing is declared in Nix (D78, D79). Files you already have
-under the preset's names are adopted by hash rather than downloaded again.
+machine**: the tile says how big the weights are, whether they fit the GPU
+memory here (one card or the aggregate of several), downloads them from Hugging
+Face at a pinned commit, checks each file's hash, and adds the model. Nothing is
+declared in Nix (D78, D79). Files you already have under the preset's names are
+adopted by hash rather than downloaded again.
 
 Serving a model and permitting its use are separate: adding it puts it in the
 catalog, and a role's `models` grant decides who may select it.
 
-## Models and the GPU
+## Models and GPU memory
 
 For an administrator, the model chooser under the chat window's message box
-opens a card listing what this appliance serves, what is resident on the GPU,
+opens a card listing what this appliance serves, what is resident in GPU memory,
 what each costs, with load and unload.
 
-One unit, `neuman-runtime`, holds the GPU and nothing else: it runs llama.cpp's
+One unit, `neuman-runtime`, holds the GPUs and nothing else: it runs llama.cpp's
 router for the local models, and builds every command line itself from the
 presets and a few typed settings. Another, `neuman-fetch`, holds the network and the weights directory.
 `neuman-server` keeps `PrivateDevices=yes` and can write neither; GPU telemetry
@@ -264,7 +265,7 @@ version. Today the appliance:
 - installs that client on Linux (Nix, or the Ubuntu 24.04 `.deb`) and on Apple
   silicon macOS as a signed `.pkg` with a bundled interpreter and two
   LaunchAgents — no Python, Nix or terminal on the Mac (D75);
-- serves open-weight models from its own GPU, downloaded at a pinned,
+- serves open-weight models from its own GPUs, downloaded at a pinned,
   hash-checked version, beside any hosted provider an operator adds; on the
   Ubuntu package, `neuman-setup --local-models` installs the CPU or CUDA 12
   engine from the same apt repository (D137);

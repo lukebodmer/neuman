@@ -5342,3 +5342,52 @@ alternative on a machine with no third-party apt source is no browser at all.
   looking in the package for a boot-ordering bug.
 - **The cost:** `up` takes a few seconds longer, and a genuinely failed boot
   still needs the console log (`vm.sh log`) to explain itself.
+
+### N218 — Four V100s were judged as one card's VRAM
+- **What:** on a DGX Station with four 32 GiB Tesla V100s, the sampler reported
+  all four and `count` was 4, but the BF16 27B tile said `runs on the CPU`: its
+  55.6 GB of weights was compared with 32.0 GiB. The engine was already splitting
+  the model across all four under llama.cpp's default layer split; the panel's
+  arithmetic was the only thing throwing three cards away.
+- **Cause:** `machine_memory` reduced the device list to `max(totals)`. The
+  reduction was written for one card, where it is exact, and the count existed
+  only for the words "largest of N". The fit rule and the load refusal both
+  consumed the scalar, so a measured model that fit the aggregate could also be
+  refused by one card's free memory.
+- **Fix:** the device list is the source; `total_mib`/`free_mib` are the
+  aggregate the runtime splits across, `largest_mib` and the legacy
+  `vram_total_mib`/`vram_free_mib` are the largest card for a 0.3.0 page, and
+  `devices` carries each card's figures for the panel. The fit rule, the load
+  refusal and the Overview use the aggregate; the model line prints
+  `4 × Tesla V100-DGXS-32GB · 128.0 GiB` and puts the per-card detail in its
+  title (D138). The sampler also sums one pid's rows across the cards it holds,
+  so a split model is one process rather than four and the panel can attribute
+  its whole footprint.
+- **The lesson:** a capacity number has to name the set it measures. "The GPU"
+  on a multi-GPU host is not one card and not a sum without saying so; the
+  engine's visible device set is the denominator.
+- **The cost:** an aggregate hides an uneven machine, which is why the per-card
+  line and the per-card margin stay; and the old scalar names live for one
+  release so an older page keeps reading a true number (D111).
+
+### N219 — The BF16 preset inherited the Q4 preset's 3090 window
+- **What:** `qwen3_8-27b-bf16` copied `context_size: 65536` and
+  `max_tokens: 16384` from the Q4 preset. On the four-V100 DGX the model's
+  native window is 262,144; the BF16 entry started at 65k because the Q4
+  number was measured on a 24 GB RTX 3090.
+- **Cause:** a quantization is a separate preset (D76), but its policy was
+  copied rather than derived. The catalog showed only the window Neuman starts
+  the runtime with, never the model's native window, so 65k read as the model's
+  maximum. `max_tokens` was copied too, but it is a reply ceiling, not a KV
+  allocation; the harness already clamps it (N92).
+- **Fix:** local facts carry `context_tokens` and the attention-cache geometry;
+  the add flow computes a window and cache from the aggregate cards, stores
+  them as the entry's starting policy, and shows the estimate. The Q4's 65k is
+  a measurement at a 24 GB card, not a default; the BF16 notes no longer say
+  the CPU takes layers on a machine that holds it whole.
+- **The lesson:** a new preset inherits the model's facts and the product's
+  defaults, never another hardware's policy. A quantization changes the files;
+  it does not change the native window or the card that measured it.
+- **The cost:** the suggestion is an estimate, and the tile remains `fit not
+  measured` until a run at that policy; a per-preset measurement cannot cover
+  every machine a hardware-tuned default can choose.
