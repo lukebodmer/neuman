@@ -125,15 +125,17 @@ if [ -n "$previous" ]; then
 fi
 
 say "doctor"
-# A fresh appliance has todos by design — TLS, a backup, a model. Only an
-# `error` is a failed install; `doctor --strict` is for a finished deployment.
-admin --json doctor | python3 -c '
+# `doctor` exits non-zero on a `todo`, and a fresh appliance has todos by
+# design — TLS, a backup, a model. Capture its JSON whatever the exit status
+# and judge the checks: only an `error` is a failed install.
+doctor_json=$(admin --json doctor) || true
+printf '%s' "$doctor_json" | python3 -c '
 import json, sys
 
 checks = json.load(sys.stdin).get("checks", [])
 errors = [check for check in checks if check.get("status") == "error"]
 for check in errors:
-    print(f"doctor: {check.get("id")}: {check.get("summary")}", file=sys.stderr)
+    print("doctor: %s: %s" % (check.get("id"), check.get("summary")), file=sys.stderr)
 raise SystemExit(1 if errors else 0)
 ' || fail "doctor reported an error after the install"
 
