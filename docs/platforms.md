@@ -323,6 +323,11 @@ in the file beside it. Nothing needs to be run: the files are replaced, the
 running client notices its build id changed and exits into the new code at its
 next idle moment — never mid-job — and the window reconnects on its own.
 
+To ask whether a newer release exists, `neuman-client update` reads the
+published `release.json` and answers in this installation's own terms — the apt
+command, "move the flake input", or the download page (D140). It is a request,
+not a poll: nothing checks on a timer.
+
 That is true from 0.1.1 onward, when the build-id watcher arrived. A client
 older than 0.1.1 has no watcher: installing 0.1.2 over it replaces the files
 but leaves the old process serving the new page, which then calls routes the
@@ -401,7 +406,9 @@ itself; a client older than 0.1.1 needs the user-unit restart above once.
 - **Updating is a new `.pkg`.** The running client compares its build id with
   the file in the bundle and exits `75` at its next idle moment, so a long job
   survives the install; the installer does not kill it (D111). There is no
-  auto-update; a version refusal links to the download page.
+  auto-update; a version refusal links to the download page. `neuman-client
+  update` reads the published `release.json` and says whether a newer package
+  exists, when a person asks (D140).
 - macOS TCC applies: Desktop, Documents and Downloads need the user's consent;
   a LaunchAgent may need Full Disk Access for paths a terminal-run process can
   already reach. The app bundle gives the grant a stable identity, and an MDM

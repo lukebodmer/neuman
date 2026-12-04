@@ -41,6 +41,8 @@ from .platform import (
     start_service,
     state_dir,
 )
+from .release import MANIFEST_URL, ReleaseError
+from .release import check as release_check
 from .session import Session, SessionError, secure_scheme
 from .tools import ToolHost, ToolHostError
 from .transport import WebSocketTransport, client_url
@@ -188,6 +190,22 @@ def _build_parser() -> argparse.ArgumentParser:
 
     opening = sub.add_parser("open", help="open the UI from its token URL")
     opening.add_argument("--timeout", type=float, default=10.0)
+
+    # A request, not a poll: this reads the published manifest once, when a
+    # person asks, and says what their install channel would do about it
+    # (D140). Nothing schedules it.
+    update = sub.add_parser("update", help="check whether a newer release exists")
+    update.add_argument(
+        "--url",
+        default=MANIFEST_URL,
+        help="the release manifest to read (default: the newest published release)",
+    )
+    update.add_argument(
+        "--json",
+        action="store_true",
+        dest="as_json",
+        help="print the answer as JSON",
+    )
 
     wait = sub.add_parser(
         "wait-for-ui",
@@ -616,6 +634,41 @@ def _enable_user_units() -> bool | None:
     return started
 
 
+def _update(args: argparse.Namespace) -> int:
+    """Answer "is there a newer one?", in this installation's own terms.
+
+    Exit 0 when this is the newest release, 1 when there is a newer one (the
+    same convention as `neuman-admin upgrade-check`, so one timer can watch
+    both), and 2 when the question could not be asked. The last is deliberately
+    not 0: a failed check must never read as "you are current".
+    """
+
+    try:
+        payload = release_check(args.url)
+    except ReleaseError as error:
+        if args.as_json:
+            print(json.dumps({"error": str(error), "update": None}, indent=2))
+        else:
+            print(f"neuman-client: could not check for an update: {error}", file=sys.stderr)
+        return 2
+
+    if args.as_json:
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 1 if payload["update"] else 0
+
+    print(payload["detail"])
+    if payload["update"]:
+        # One action, chosen by the channel: a command where a command is
+        # true, a sentence where it is not, a download page where neither is
+        # (D111's rule for the refusal banner, reused here).
+        action = payload["command"] or payload["hint"] or payload["url"]
+        if action:
+            print(action)
+        if payload["notes"]:
+            print(f"what changed: {payload['notes']}")
+    return 1 if payload["update"] else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     if argv is None:
@@ -629,6 +682,8 @@ def main(argv: list[str] | None = None) -> int:
         return _login(args)
     if args.command == "doctor":
         return _doctor(args)
+    if args.command == "update":
+        return _update(args)
     if args.command == "open":
         return _open(args)
     if args.command == "wait-for-ui":

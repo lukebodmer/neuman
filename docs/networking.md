@@ -235,6 +235,14 @@ opening a second route (D94, D96, D97). The browser follows a run by polling
 the core's `/api/tasks` routes through the client daemon like any other `/api`
 call; there is no task stream to the browser either (D99).
 
+**One public URL, and only when asked.** `neuman-client update` fetches
+`release.json` from the newest published release over https and compares its
+version with this copy — the answer to "is there a newer one?" in the
+installation's own vocabulary (D140). Nothing schedules it: the platforms that
+can update themselves already know (apt's lists, the flake input), and a client
+that reached a public URL every day would be an egress path nobody asked for.
+A failed check is reported as a failed check, not as "up to date".
+
 ## Why almost everything else is a Unix socket
 
 A Unix socket has a mode, and a mode is an access control the kernel enforces. A

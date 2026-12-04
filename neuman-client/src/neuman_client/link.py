@@ -92,21 +92,25 @@ def install_channel() -> str:
     return "unknown"
 
 
-def update_command() -> str:
+def update_command(channel: str | None = None) -> str:
     """The command that updates this installation, or empty when there is none.
 
     Only a repository-backed Ubuntu package has a command. A `.deb` from the
     download page, a Nix install and a macOS `.pkg` all need a different act,
-    and naming the wrong one is worse than naming none (D75, D111).
+    and naming the wrong one is worse than naming none (D75, D111). The channel
+    is a parameter so a caller that already knows it — `neuman-client update`
+    reads it once for the whole answer — does not detect it a second time and
+    cannot disagree with itself.
     """
 
-    return UPDATE_COMMAND if install_channel() == "deb-repo" else ""
+    channel = channel if channel is not None else install_channel()
+    return UPDATE_COMMAND if channel == "deb-repo" else ""
 
 
-def update_url() -> str:
+def update_url(channel: str | None = None) -> str:
     """Where to get a newer client when no command can install it."""
 
-    channel = install_channel()
+    channel = channel if channel is not None else install_channel()
     if channel in ("pkg", "deb-file", "unknown"):
         return DOWNLOAD_URL
     return ""
@@ -306,7 +310,7 @@ class Link:
         }
 
 
-def update_hint() -> str:
+def update_hint(channel: str | None = None) -> str:
     """The sentence for an update whose fix is not a command or a download.
 
     A Nix install is a deployment that pins a tag: the person moves the input
@@ -314,7 +318,7 @@ def update_hint() -> str:
     the URL already says it.
     """
 
-    channel = install_channel()
+    channel = channel if channel is not None else install_channel()
     if channel == "nix":
         return "This computer's Neuman is a Nix install; move the flake input and rebuild."
     if channel == "deb-file":

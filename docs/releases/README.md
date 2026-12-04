@@ -21,7 +21,8 @@ Plus `SHA256SUMS` and `release.json`. The NixOS artifact is the tag itself — n
 binary is attached, because the flake is the distribution. `+deb<N>` is a Debian
 revision for rebuilding the package of one release, not a product version.
 
-`release.json` is the website's input. It lists every asset, including the
+`release.json` is the website's input and the client's answer to "is there a
+newer one?" (`neuman-client update`, D140). It lists every asset, including the
 llama packages when they ship. It is attached to every release and is also
 available at the stable URL
 `https://github.com/lukebodmer/neuman/releases/latest/download/release.json`:

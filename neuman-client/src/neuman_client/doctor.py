@@ -878,7 +878,10 @@ def checks(state: Path, *, server: str | None = None) -> list[Check]:
                 "update",
                 INFO,
                 "Nix install — update the flake input and rebuild",
-                detail="this process runs from a store path; there is no auto-update",
+                detail=(
+                    "this process runs from a store path; there is no auto-update — "
+                    "`neuman-client update` asks whether a newer release exists"
+                ),
             )
         )
     elif channel == "deb-repo":
@@ -906,7 +909,10 @@ def checks(state: Path, *, server: str | None = None) -> list[Check]:
                 "update",
                 INFO,
                 "signed macOS package",
-                detail="updates are a new .pkg, not an in-app download",
+                detail=(
+                    "updates are a new .pkg, not an in-app download; "
+                    "`neuman-client update` says when one exists"
+                ),
                 fix=f"download a newer package from {update_url()}",
             )
         )

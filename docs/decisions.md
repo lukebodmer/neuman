@@ -4779,6 +4779,39 @@ Final until explicitly reversed here, with a new entry.
   still unwritten, and until it exists the server update remains a deliberate
   `apt` command (D111).
 
+- **D140 — The client asks about a newer release; it does not poll for
+  one.** `neuman-client update` reads the published `release.json` and answers
+  in the installation's own vocabulary: the apt command for a repository
+  client, "move the flake input" for a Nix one, the download page for a `.pkg`
+  or a repository-less `.deb`. It reuses `link.py`'s `update_command`,
+  `update_hint` and `update_url` — the same three the refusal banner draws —
+  so the two places cannot tell a person different things about one machine.
+
+  **Nothing schedules it.** A client that reaches a public URL every day is an
+  egress path nobody asked for, and on every platform that can update itself
+  the package manager already knows: apt's lists, or the flake input someone
+  moved. The check exists for the moment a person asks and for the channels
+  with no other signal — most of all macOS before its updater existed.
+
+  **A failed check is not an answer.** It exits `2` and says what failed; `0`
+  means "this is the newest release" and `1` means "there is a newer one", the
+  same codes `neuman-admin upgrade-check` uses so one timer can watch both. A
+  development build newer than the published release is reported as that, not
+  as out of date, and a version that is not `MAJOR.MINOR.PATCH` is refused
+  rather than ordered (D135).
+
+  **Refused: a background check in the client.** That is the macOS package's
+  updater's job — the platform's own convention, with the platform's consent
+  UI — and it belongs there rather than in a Python timer every install would
+  inherit. **Refused: trusting the manifest as an instruction.** It names a
+  version and a notes URL; it does not name a package to install, because a file
+  that can name a URL the client fetches is a file that can be rewritten.
+
+  **What it costs.** A person who never runs it is never told; `doctor` names
+  the channel and its manual act, which is the only mitigation. The manifest is
+  one more public URL whose availability matters, and an air-gapped machine gets
+  "could not check" — true, and not the same as "current".
+
 ## Platform ground truth
 
 Facts about Linux, Postgres, Python, and Nix that the design must assume.
