@@ -63,8 +63,24 @@ install_package() {
 }
 
 say "a stock Ubuntu needs Postgres and curl"
-$SUDO apt-get update -qq
-$SUDO apt-get install -y postgresql postgresql-client curl >/dev/null
+# A runner image usually has both and a bare host has neither. The update is
+# visible and retried: a mirror that answered slowly once is not a broken
+# release, and `-qq` would hide the reason it failed.
+for attempt in 1 2 3; do
+    if $SUDO apt-get update; then
+        break
+    fi
+    if [ "$attempt" -eq 3 ]; then
+        fail "apt-get update failed; cannot install Postgres"
+    fi
+    sleep $((attempt * 5))
+done
+missing=()
+command -v psql >/dev/null 2>&1 || missing+=(postgresql postgresql-client)
+command -v curl >/dev/null 2>&1 || missing+=(curl)
+if [ "${#missing[@]}" -gt 0 ]; then
+    $SUDO apt-get install -y "${missing[@]}"
+fi
 $SUDO systemctl start postgresql 2>/dev/null || $SUDO service postgresql start
 
 if [ -n "$previous" ]; then
@@ -106,6 +122,16 @@ if [ -n "$previous" ]; then
 fi
 
 say "doctor"
-admin doctor >/dev/null || fail "doctor reported a todo or an error after the install"
+# A fresh appliance has todos by design — TLS, a backup, a model. Only an
+# `error` is a failed install; `doctor --strict` is for a finished deployment.
+admin --json doctor | python3 -c '
+import json, sys
+
+checks = json.load(sys.stdin).get("checks", [])
+errors = [check for check in checks if check.get("status") == "error"]
+for check in errors:
+    print(f"doctor: {check.get("id")}: {check.get("summary")}", file=sys.stderr)
+raise SystemExit(1 if errors else 0)
+' || fail "doctor reported an error after the install"
 
 say "ok: $candidate"
