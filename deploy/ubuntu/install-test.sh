@@ -71,9 +71,9 @@ if [ -n "$previous" ]; then
     say "installing the previous release: $previous"
     install_package "$previous"
     wait_for http://127.0.0.1:8443/healthz || fail "the previous release did not answer /healthz"
-    admin bootstrap --name ci --password-file "$password_file" >/dev/null 2>&1 ||
-        say "account ci already exists (a re-run)"
-    admin --json account list | grep -q '"ci"' || fail "the ci account was not created"
+    admin bootstrap --name "$USER" --password-file "$password_file" >/dev/null 2>&1 ||
+        say "account $USER already exists (a re-run)"
+    admin --json account list | grep -q "\"$USER\"" || fail "the $USER account was not created"
     before=$(admin --json status | python3 -c 'import json,sys; print(json.load(sys.stdin)["schema"]["applied"])')
 else
     before=""
@@ -102,7 +102,7 @@ PY
 
 if [ -n "$previous" ]; then
     say "the account and its audit chain survived the upgrade ($before -> now)"
-    admin --json account list | grep -q '"ci"' || fail "the ci account did not survive"
+    admin --json account list | grep -q "\"$USER\"" || fail "the $USER account did not survive"
 fi
 
 say "doctor"
