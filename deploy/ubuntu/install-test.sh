@@ -73,8 +73,8 @@ if [ -n "$previous" ]; then
     wait_for http://127.0.0.1:8443/healthz || fail "the previous release did not answer /healthz"
     admin bootstrap --name ci --password-file "$password_file" >/dev/null 2>&1 ||
         say "account ci already exists (a re-run)"
-    admin account list --json | grep -q '"ci"' || fail "the ci account was not created"
-    before=$(admin status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["schema"]["applied"])')
+    admin --json account list | grep -q '"ci"' || fail "the ci account was not created"
+    before=$(admin --json status | python3 -c 'import json,sys; print(json.load(sys.stdin)["schema"]["applied"])')
 else
     before=""
 fi
@@ -85,7 +85,7 @@ wait_for http://127.0.0.1:8443/healthz || fail "the candidate did not answer /he
 
 say "the package and the appliance agree on the schema"
 expected=$(dpkg-deb -f "$candidate" X-Neuman-Schema)
-admin status --json | python3 - "$expected" <<'PY'
+admin --json status | python3 - "$expected" <<'PY'
 import json
 import sys
 
@@ -102,7 +102,7 @@ PY
 
 if [ -n "$previous" ]; then
     say "the account and its audit chain survived the upgrade ($before -> now)"
-    admin account list --json | grep -q '"ci"' || fail "the ci account did not survive"
+    admin --json account list | grep -q '"ci"' || fail "the ci account did not survive"
 fi
 
 say "doctor"
