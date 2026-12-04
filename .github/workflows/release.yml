@@ -189,8 +189,32 @@ jobs:
           }
           OUT=dist deploy/macos/build.sh
 
+      - name: The update archive and the appcast
+        # Sparkle updates the app bundle from a zip, signed with the EdDSA key
+        # (the Developer ID signature proves who built it; this proves who
+        # released it). `generate_appcast` refuses an unsigned app, so this is
+        # also a check that the signing step above worked (D141).
+        env:
+          SPARKLE_ED_KEY: ${{ secrets.SPARKLE_ED_KEY }}
+        run: |
+          version=$(cat VERSION)
+          if [ -z "$SPARKLE_ED_KEY" ]; then
+            echo "::warning::SPARKLE_ED_KEY is unset; no appcast, no auto-update"
+            exit 0
+          fi
+          printf '%s' "$SPARKLE_ED_KEY" > "$RUNNER_TEMP/sparkle-ed.key"
+          chmod 600 "$RUNNER_TEMP/sparkle-ed.key"
+          SPARKLE_ED_KEY_FILE="$RUNNER_TEMP/sparkle-ed.key" \
+            deploy/macos/appcast.sh dist "dist/Neuman-$version.zip"
+          cp "docs/releases/$version.md" "dist/Neuman-$version.md"
+
       - name: Attach it to the draft
-        run: gh release upload "$GITHUB_REF_NAME" --clobber dist/*.pkg
+        run: |
+          gh release upload "$GITHUB_REF_NAME" --clobber \
+            dist/*.pkg dist/Neuman-*.zip dist/Neuman-*.md
+          if [ -f dist/appcast.xml ]; then
+            gh release upload "$GITHUB_REF_NAME" --clobber dist/appcast.xml
+          fi
 
       - name: The package is signed, notarised and installable
         # The build succeeding is not the package working. `spctl` is Gatekeeper's
@@ -270,7 +294,7 @@ jobs:
           mkdir -p dist
           gh release download "$GITHUB_REF_NAME" --dir dist --clobber
           cd dist
-          sha256sum -- *.deb *.pkg > SHA256SUMS
+          sha256sum -- *.deb *.pkg *.zip > SHA256SUMS
           python3 ../deploy/release/manifest.py \
             --version "$(cat ../VERSION)" \
             --tag "$GITHUB_REF_NAME" \

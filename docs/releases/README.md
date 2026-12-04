@@ -9,7 +9,7 @@ tag is not published until a person has installed from its draft.
 | Component | NixOS | Ubuntu 24.04 | macOS |
 |---|---|---|---|
 | Server | the flake tag | `neuman_<version>+deb<N>_amd64.deb` | — |
-| Client | the flake tag | `neuman-client_<version>_amd64.deb` | `Neuman-<version>.pkg` |
+| Client | the flake tag | `neuman-client_<version>_amd64.deb` | `Neuman-<version>.pkg`, `Neuman-<version>.zip` |
 | Local models | the flake's `llama-cpp` | `neuman-llama-cpu_<version>+llama.<build>+deb<N>_amd64.deb` and `neuman-llama-cuda12_…` | — |
 
 The llama packages carry the pinned upstream build in their version and are
@@ -17,9 +17,16 @@ Ubuntu-only; the NixOS module builds `pkgs.llama-cpp` instead. They are
 optional artifacts, but they are part of the same release and the same
 `release.json`/`SHA256SUMS` (D135, D137).
 
-Plus `SHA256SUMS` and `release.json`. The NixOS artifact is the tag itself — no
-binary is attached, because the flake is the distribution. `+deb<N>` is a Debian
-revision for rebuilding the package of one release, not a product version.
+Plus `SHA256SUMS`, `release.json` and, for the Mac, `appcast.xml` and the
+release notes as `Neuman-<version>.md` beside the `.zip`. The NixOS artifact is
+the tag itself — no binary is attached, because the flake is the distribution.
+`+deb<N>` is a Debian revision for rebuilding the package of one release, not a
+product version.
+
+The `.pkg` is the first install and the manual path. The `.zip` is what Sparkle
+installs, and `appcast.xml` is what an installed copy reads: `SUFeedURL` points
+at `releases/latest/download/appcast.xml`, so an appcast must be attached to
+every release or the newest one stops offering updates (D141).
 
 `release.json` is the website's input and the client's answer to "is there a
 newer one?" (`neuman-client update`, D140). It lists every asset, including the
@@ -163,6 +170,7 @@ environment named `release` (**Settings → Environments → release**):
 | Name | Kind | What |
 |---|---|---|
 | `MACOS_SIGNING_P12` | secret | base64 of a `.p12` holding **Developer ID Application** and **Developer ID Installer** with their private keys |
+| `SPARKLE_ED_KEY` | secret | the exported EdDSA private key (`generate_keys -x`), which signs the update archive; `deploy/macos/README.md` has the one-time setup |
 | `MACOS_SIGNING_P12_PASSWORD` | secret | the `.p12` export password |
 | `APPLE_ID` | secret | the Apple Developer account's email |
 | `APPLE_TEAM_ID` | secret | the team identifier |

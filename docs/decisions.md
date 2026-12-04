@@ -4811,6 +4811,53 @@ Final until explicitly reversed here, with a new entry.
   the channel and its manual act, which is the only mitigation. The manifest is
   one more public URL whose availability matters, and an air-gapped machine gets
   "could not check" — true, and not the same as "current".
+- **D141 — The macOS package updates itself through Sparkle, in a separate
+  agent that updates its host.**
+
+  **Why not in the app.** `Neuman.app`'s main executable is a launcher that
+  execs the Python daemon; the process that is the application has no run loop,
+  and it exits into the client. Hosting an updater there would mean making the
+  launcher supervise a child for the updater's sake — a change to how the client
+  starts and dies, in exchange for a feature that does not need it.
+
+  **Why an agent.** A `dev.neuman.client.updater` LaunchAgent runs as the
+  person, in the GUI session, with somewhere to draw Sparkle's standard alert.
+  It is told to update `/Applications/Neuman.app` by path
+  (`initWithHostBundle:`), not itself, and it exits when the check and any alert
+  are over — so it is a daily process, not a resident timer. launchd is the
+  schedule; Sparkle's own scheduler is not used.
+
+  **Why Sparkle.** It is the platform's convention: the alert, the download, the
+  signature check and the bundle replacement are the behaviour a Mac user
+  already knows. The EdDSA key that signs the update archive is separate from
+  the Developer ID that signs the bundle, so an update is signed by a key that
+  never leaves the `release` environment. The feed is an appcast attached to the
+  release, so there is no update server and no account.
+
+  **Why a zip and not the `.pkg`.** Sparkle replaces the bundle; a package would
+  re-run the installer for a new version of the same app. The bundle is also the
+  TCC identity, so replacing it in place keeps the grants, and the client's
+  build-id watcher already makes a replaced bundle restart the client at its
+  next idle moment (D111). An automatic update therefore needs no new handoff:
+  it is the `.pkg` install without the installer.
+
+  **Consent is Sparkle's.** The first check asks whether to check
+  automatically; a person who declines is not checked again, and the daily agent
+  finds nothing to do and exits. A schedule is not an authority.
+
+  **What it costs.** A second signing key and its custody: losing the private
+  half means a replacement key needs a release installed by hand, because every
+  installed copy trusts only the public key in its own bundle. The macOS client
+  makes one scheduled request to GitHub a day, which `networking.md` states. The
+  framework is about 10 MB in the bundle, and Sparkle's own release cadence is
+  now part of the bundle's. `generate_appcast` refuses an unsigned app, so the
+  release must sign before it can build an appcast — a check, and a step that
+  cannot be skipped.
+
+  **Rejected: silent install.** An update that replaces the code while a job
+  runs is the failure D98 is about; the alert is the moment a person chooses.
+  **Rejected: a custom updater UI.** Sparkle's is the platform's, and a second
+  one would be a second place to get the signature check wrong.
 
 ## Platform ground truth
 

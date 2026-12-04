@@ -44,5 +44,13 @@
 	     grant, and the client cannot reach past it either. -->
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Neuman connects to your appliance on the local network.</string>
+	<!-- Sparkle (D141). Both values come from the release build: SUFeedURL is
+	     the appcast attached to the newest published release, and
+	     SUPublicEDKey is the public half of the key that signs the update
+	     archive. A build with neither ships no framework and no agent. -->
+	<key>SUFeedURL</key>
+	<string>@SU_FEED_URL@</string>
+	<key>SUPublicEDKey</key>
+	<string>@SU_PUBLIC_ED_KEY@</string>
 </dict>
 </plist>

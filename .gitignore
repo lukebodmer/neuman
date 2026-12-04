@@ -39,6 +39,10 @@ __pycache__/
 # into this repository.
 /deploy/ubuntu/*.deb
 /deploy/macos/*.pkg
+# The Sparkle archive is the same build's output, and a `.DS_Store` is the
+# Finder's: neither belongs in a tree a flake builds from.
+/deploy/macos/*.zip
+.DS_Store
 
 # `pip wheel` and `pip install` write these into the source tree.
 /build/
