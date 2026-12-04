@@ -41,7 +41,7 @@ admin CLI and the contracts — with every platform's artifact published togethe
 
 | What you are installing | Where |
 |---|---|
-| Server on NixOS | `github:lukebodmer/neuman/v0.3.0`, `services.neuman` |
+| Server on NixOS | `github:lukebodmer/neuman/v0.4.0`, `services.neuman` |
 | Server on Ubuntu 24.04 | the `.deb` from the release, or the apt repository |
 | Local models on Ubuntu 24.04 | `neuman-llama-cpu` or `neuman-llama-cuda12`; `sudo neuman-setup --local-models` chooses and installs one |
 | Client on NixOS | the same tag, `homeModules.neuman-client` |
@@ -254,7 +254,7 @@ public URL.
 
 ## Status
 
-`0.3.0`, and in daily use on real hardware. The schema and the wire contracts
+`0.4.0`, and in daily use on real hardware. The schema and the wire contracts
 are frozen from 0.1.0: a change is a new migration (D103) or a new contract
 version. Today the appliance:
 
