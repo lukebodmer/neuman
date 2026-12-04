@@ -48,12 +48,6 @@ contents:
     dst: /usr/bin/neuman-browser
   - src: "@STAGE@/usr/lib/neuman-client"
     dst: /usr/lib/neuman-client
-  # Writes the apt source and keyring the build was cut with, so a client
-  # installed from the download page is kept current by unattended upgrades
-  # (D111). At this package's own path: the server ships the same script, and
-  # the files it writes are shared.
-  - src: "@STAGE@/usr/lib/neuman-client/apt-repo.sh"
-    dst: /usr/lib/neuman-client/apt-repo.sh
   - src: "@STAGE@/usr/share/neuman-client"
     dst: /usr/share/neuman-client
   - src: "@STAGE@/usr/lib/systemd/user/neuman-client.service"
