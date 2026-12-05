@@ -9,6 +9,14 @@ the Unix socket.
 - **`neuman_admin.client.AdminClient`** — requests over the socket, if
   something needs to script this in Python rather than shell out.
 
+## Sessions
+
+`session list` shows the newest 50 by default. `--limit` and `--offset` page
+through the rest; `--json` carries `total`, `limit` and `offset`, and the human
+table prints a "showing X-Y of N" footer when there is more. The cap was
+invisible before this: an operator could not tell a complete list from the first
+page of a longer one.
+
 ## Private surface
 
 `format.py`. How a response is printed is not a contract; `--json` is.

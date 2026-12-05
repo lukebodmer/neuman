@@ -17,7 +17,9 @@ daemon = true
 summary = "Stop a background job"
 description = """
 Stop a background job and its whole process tree. Answers when it has ended, \
-with the output you have not seen yet.
+with the output you have not seen yet. Jobs live on the client that started \
+them: a client restart or a move to another machine ends them, and a kill for \
+an id the client no longer holds is a success with an explanation, not an error.
 """
 
 wait_ms = 15000

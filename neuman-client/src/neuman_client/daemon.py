@@ -33,6 +33,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+import os
 from collections.abc import Iterable
 from typing import Any
 
@@ -50,6 +51,17 @@ __all__ = ["RPC_VERSION", "ClientDaemon", "hello_payload"]
 _log = logging.getLogger("neuman.client.daemon")
 
 RPC_VERSION = 2
+
+
+class StaleRead(RuntimeError):
+    """An edit whose file changed after the agent last read it.
+
+    A guardrail, not a boundary: the write is still the one the approval
+    preview authorised. What it prevents is the common reconstruction-from-
+    memory edit, where another writer (a person, another session, a formatter)
+    moved the text between the read and the edit. The model must read again.
+    """
+
 
 # The one machine kind this build is. `ssh` is in the contract for a target the
 # client dials and is not built yet, so this build claims only what it is.
@@ -245,6 +257,10 @@ class ClientDaemon:
         # and the model's `job_output` read the same registry, so the human can
         # stop what the model started (D98).
         self._jobs = jobs if jobs is not None else JobRegistry()
+        # What the agent last read, per (session, real path): mtime_ns and size.
+        # A file the model has never read is not refused — this guards against
+        # stale anchors, not against editing without the daemon's memory.
+        self._reads: dict[tuple[str | None, str], tuple[int, int]] = {}
         # Shared with the UI server: what this daemon knows about its own link,
         # in the words the page draws. A daemon with no UI (a test, or the VM
         # probe) keeps one anyway, because a refusal has to end somewhere.
@@ -500,6 +516,60 @@ class ClientDaemon:
             restart.set()
             return
 
+    @staticmethod
+    def _path_argument(args: dict[str, Any], cwd: str | None) -> str | None:
+        """The real path an edit/read names, or None when it names no path."""
+
+        value = args.get("path")
+        if not isinstance(value, str) or not value:
+            return None
+        candidate = value if os.path.isabs(value) else os.path.join(cwd or os.getcwd(), value)
+        return os.path.realpath(candidate)
+
+    @staticmethod
+    def _stamp(path: str) -> tuple[int, int] | None:
+        """The file's identity for a stale-read check, or None if it is gone."""
+
+        try:
+            stat = os.stat(path)
+        except OSError:
+            return None
+        return stat.st_mtime_ns, stat.st_size
+
+    def _remember_read(
+        self, session_id: str | None, arguments: dict[str, Any], cwd: str | None
+    ) -> None:
+        path = self._path_argument(arguments, cwd)
+        if path is None:
+            return
+        stamp = self._stamp(path)
+        if stamp is not None:
+            self._reads[(session_id, path)] = stamp
+
+    def _refuse_stale_read(
+        self, session_id: str | None, arguments: dict[str, Any], cwd: str | None
+    ) -> None:
+        """Refuse an edit whose file moved since this session last read it.
+
+        `fs_edit` matches text, so a stale anchor usually fails later with
+        “does not appear” and costs a retry anyway. Refusing before the tool
+        runs makes the cause explicit and keeps the retry cheap: read the file,
+        then edit the bytes that are actually there.
+        """
+
+        path = self._path_argument(arguments, cwd)
+        if path is None:
+            return
+        recorded = self._reads.get((session_id, path))
+        if recorded is None:
+            return
+        current = self._stamp(path)
+        if current is not None and current != recorded:
+            raise StaleRead(
+                f"{path} changed after this session read it. Read the file again "
+                "with fs_read, then make the edit against what is there now."
+            )
+
     async def _run_dispatch(
         self,
         message: dict[str, Any],
@@ -579,6 +649,10 @@ class ClientDaemon:
             if command is None:
                 await out.error("unknown_tool", f"this client does not run {tool}")
                 return
+            cwd = message.get("working_dir")
+            working_dir = cwd if isinstance(cwd, str) and cwd else None
+            if tool == "fs_edit":
+                self._refuse_stale_read(session_id, arguments, working_dir)
             outcome = await self._executor.run(
                 command,
                 _Sink(out),
@@ -598,6 +672,8 @@ class ClientDaemon:
                 )
                 await out.detached(job, outcome)
                 return
+            if outcome.exit_code == 0 and tool in ("fs_read", "fs_edit", "fs_write"):
+                self._remember_read(session_id, arguments, working_dir)
             await out.result(outcome)
         except MissingProgram as missing:
             # Named, with the program and where to get it, so the model can tell
@@ -608,6 +684,8 @@ class ClientDaemon:
             # it as a named refusal is what lets the model ask for the right
             # path instead of retrying the same one.
             await out.error("outside_surface", str(refused))
+        except StaleRead as stale:
+            await out.error("stale_read", str(stale))
         except OSError as error:
             # The process never ran, which is a different thing from running and
             # failing: there is no exit status to report.

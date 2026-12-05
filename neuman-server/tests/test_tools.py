@@ -842,6 +842,64 @@ def test_the_browser_is_still_gated_by_policy(registry):
     )
 
 
+def test_shell_login_uses_the_users_shell(tmp_path):
+    """`login: true` runs `$SHELL -lc`, not the daemon's `/bin/sh -c`."""
+
+    import os
+
+    fake = tmp_path / "user-shell"
+    fake.write_text('#!/bin/sh\necho "$1|$2"\n')
+    os.chmod(fake, 0o755)
+
+    code, out, err = _run_tool(
+        "shell",
+        {"command": "echo hello", "login": True},
+        env={"SHELL": str(fake)},
+    )
+
+    assert code == 0, err
+    assert out.strip() == "-lc|echo hello"
+
+
+def test_browse_opens_a_local_mockup_by_path(tmp_path):
+    """The path is converted to a file URI locally; no HTTP server is needed."""
+
+    import importlib.util
+    import sys
+
+    sys.path.insert(0, str(TOOLS_DIR / "lib"))
+    path = TOOLS_DIR / "bin" / "browse.py"
+    spec = importlib.util.spec_from_file_location("neuman_browse_tool", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["neuman_browse_tool"] = module
+    spec.loader.exec_module(module)
+
+    class FakeSession:
+        def __init__(self) -> None:
+            self.urls: list[str] = []
+
+        def navigate(self, url: str) -> None:
+            self.urls.append(url)
+
+        def settle(self) -> None:
+            pass
+
+        def evaluate(self, _expression: str) -> str:
+            return "mockup"
+
+    mockup = tmp_path / "mockup.html"
+    mockup.write_text("<html></html>")
+    session = FakeSession()
+
+    assert module._open(session, {"open_path": str(mockup)}) == 0
+    assert session.urls == [mockup.as_uri()]
+    assert module._open(session, {"open_path": "relative.html"}) == 2
+    assert module._open(session, {"open_path": str(tmp_path / "missing.html")}) == 1
+    assert module._open(session, {"url": "https://example.com"}) == 0
+    assert session.urls[-1] == "https://example.com"
+
+
 def test_the_browser_does_not_claim_network_reach(registry):
     """`needs = ["network"]` would be a lie here.
 
@@ -1162,6 +1220,7 @@ def test_an_unrealised_environment_is_refused_by_name(tmp_path):
         resolver.resolve(str(tmp_path))
 
     assert caught.value.reason == "env_unrealised"
+    assert caught.value.manager == "direnv"
 
 
 def test_a_substitution_in_the_cache_is_never_evaluated(tmp_path):
@@ -1357,6 +1416,82 @@ def test_a_declared_but_unbuilt_environment_is_still_refused(tmp_path):
         resolver.resolve(str(tmp_path))
 
     assert caught.value.reason == "env_unrealised"
+    assert caught.value.manager == "nix-flake"
+
+
+def test_a_venv_resolves_to_the_project_interpreter(tmp_path):
+    """A standard Python venv is a direct lookup, not a missing environment.
+
+    No evaluator and no `.direnv`: the interpreter is already on disk. Before
+    this, a `.venv` project was `no_environment` and ran under the system
+    Python, which is the silent-wrong-interpreter failure N85 is about.
+    """
+
+    import os
+    import sys
+
+    resolver = _resolver()
+    (tmp_path / ".venv" / "bin").mkdir(parents=True)
+    os.symlink(sys.executable, tmp_path / ".venv" / "bin" / "python")
+
+    environment = resolver.resolve(str(tmp_path))
+
+    assert environment.manager == "venv"
+    assert environment.interpreter == str(tmp_path / ".venv" / "bin" / "python")
+    assert environment.env["VIRTUAL_ENV"] == str(tmp_path / ".venv")
+
+
+def test_a_uv_lockfile_is_detected_even_when_uv_is_not_on_path(tmp_path):
+    """The lockfile is the declaration; a missing program is a visible failure,
+    not a reason to run the system interpreter (N85)."""
+
+    (tmp_path / "uv.lock").write_text("version = 1\n")
+    resolver = _resolver()
+
+    import pytest
+
+    with pytest.raises(resolver.EnvError) as caught:
+        resolver.resolve(str(tmp_path))
+
+    assert caught.value.reason == "env_unrealised"
+    assert caught.value.manager == "uv"
+
+
+def test_the_python_tool_runs_in_a_venv(tmp_path):
+    """End to end: the tool finds and execs the venv interpreter."""
+
+    import json
+    import os
+    import subprocess
+    import sys
+
+    (tmp_path / ".venv" / "bin").mkdir(parents=True)
+    os.symlink(sys.executable, tmp_path / ".venv" / "bin" / "python")
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(TOOLS_DIR / "bin" / "python.py"),
+            json.dumps(
+                {
+                    "action": "run",
+                    "cwd": str(tmp_path),
+                    "code": "import os; print(os.environ.get('VIRTUAL_ENV', 'missing'))",
+                }
+            ),
+        ],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "PYTHONPATH": str(TOOLS_DIR / "lib"),
+            "HOME": str(tmp_path),
+        },
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == str(tmp_path / ".venv")
 
 
 def test_every_declaration_marks_a_directory_as_a_project(tmp_path):
@@ -1379,6 +1514,43 @@ def test_every_declaration_marks_a_directory_as_a_project(tmp_path):
         assert caught.value.reason == "env_unrealised", (
             f"{name} should mark the directory as a project"
         )
+
+
+def test_a_flake_only_project_is_told_to_use_nix_develop(tmp_path):
+    """The sentence the archive needed, at the tool boundary.
+
+    A flake-only project has no `.envrc`, so telling the model to ask the user
+    to re-enter the directory is advice about a file that cannot exist. The
+    tool's stderr must name the explicit action instead.
+    """
+
+    import json
+    import os
+    import subprocess
+    import sys
+
+    (tmp_path / "flake.nix").write_text("{}\n")
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(TOOLS_DIR / "bin" / "python.py"),
+            json.dumps({"action": "run", "cwd": str(tmp_path), "code": "print(1)"}),
+        ],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "PYTHONPATH": str(TOOLS_DIR / "lib"),
+            "HOME": str(tmp_path),
+        },
+    )
+
+    assert result.returncode == 1, result.stderr
+    assert "env_unrealised" in result.stderr
+    assert "nix develop" in result.stderr, result.stderr
+    assert "cd` into this directory" not in result.stderr, result.stderr
 
 
 def test_the_tool_falls_back_in_a_plain_directory(tmp_path):
@@ -2209,6 +2381,163 @@ def test_an_edit_that_does_not_match_refuses_and_names_the_closest_line(tmp_path
     assert "does not appear" in err
     assert "value = 1" in err, "the refusal did not name the closest line"
     assert target.read_text() == "value = 1\n"
+
+
+def test_a_single_edit_object_is_accepted(tmp_path):
+    """Some models send one edit object instead of a one-element array.
+
+    Pi found the same shape and normalises it rather than spending a turn on
+    the envelope. The edit itself is still exact and unique.
+    """
+
+    target, (code, _, err) = _edit(
+        tmp_path,
+        "a = 1\nb = 2\n",
+        edits={"old_text": "b = 2", "new_text": "b = 3"},
+    )
+
+    assert code == 0, err
+    assert target.read_text() == "a = 1\nb = 3\n"
+
+
+def test_edits_sent_as_a_json_string_are_accepted(tmp_path):
+    """The other shape models emit: a JSON string instead of an array."""
+
+    import json
+
+    target, (code, _, err) = _edit(
+        tmp_path,
+        "a = 1\nb = 2\n",
+        edits=json.dumps([{"old_text": "b = 2", "new_text": "b = 3"}]),
+    )
+
+    assert code == 0, err
+    assert target.read_text() == "a = 1\nb = 3\n"
+
+
+def test_an_edit_that_changes_nothing_is_a_success(tmp_path):
+    """The intended state already holds; a refusal costs a turn for nothing.
+
+    Re-applying an edit after a successful write is common when the model is
+    verifying its own work. The file is already right, so the answer is success
+    and the inode is left alone.
+    """
+
+    target, (code, out, err) = _edit(
+        tmp_path,
+        "a = 1\nb = 2\n",
+        edits=[{"old_text": "b = 2", "new_text": "b = 2"}],
+    )
+
+    assert code == 0, err
+    assert "no change" in out, out
+    assert target.read_text() == "a = 1\nb = 2\n"
+
+
+def test_a_noop_edit_for_text_that_is_not_there_is_refused(tmp_path):
+    """A no-op is success only when the intended state actually holds.
+
+    Otherwise a typo in both halves would report success and leave the file
+    unchanged, which is the worst possible answer for a model verifying itself.
+    """
+
+    target, (code, _, err) = _edit(
+        tmp_path,
+        "a = 1\nb = 2\n",
+        edits=[{"old_text": "b = 3", "new_text": "b = 3"}],
+    )
+
+    assert code == 1
+    assert "does not appear" in err, err
+    assert target.read_text() == "a = 1\nb = 2\n"
+
+
+def test_the_refusal_shows_the_current_block_with_line_numbers(tmp_path):
+    """The model can copy the actual bytes instead of reconstructing them."""
+
+    target, (code, _, err) = _edit(
+        tmp_path,
+        "first = 1\nvalue = 1\nlast = 3\n",
+        edits=[{"old_text": "value = 2", "new_text": "value = 3"}],
+    )
+
+    assert code == 1
+    assert "The closest block in the file is" in err
+    assert "2 | value = 1" in err
+    assert "first = 1" in err
+    assert target.read_text() == "first = 1\nvalue = 1\nlast = 3\n"
+
+
+def test_a_fuzzy_edit_repairs_whitespace_and_keeps_original_indentation(tmp_path):
+    """The model's block may lose trailing spaces and indentation; the file's
+    actual bytes are still what gets replaced, so the diff is truthful."""
+
+    target, (code, out, err) = _edit(
+        tmp_path,
+        "def f():\n  value = 1\n",
+        # Four spaces where the file has two: the exact substring does not
+        # occur, the normalized line finds the one site, and the file's own
+        # indentation is carried onto the replacement.
+        edits=[{"old_text": "    value = 1", "new_text": "value = 2"}],
+    )
+
+    assert code == 0, err
+    assert target.read_text() == "def f():\n  value = 2\n"
+    assert "-  value = 1" in out, out
+    assert "+  value = 2" in out, out
+
+
+def test_an_exact_edit_keeps_the_files_crlf_line_endings(tmp_path):
+    """An exact match is still written in the file's line-ending convention."""
+
+    target, (code, _, err) = _edit(
+        tmp_path,
+        "a\r\nb\r\n",
+        edits=[{"old_text": "a\r\nb\r\n", "new_text": "a\nc\n"}],
+    )
+
+    assert code == 0, err
+    assert target.read_bytes() == b"a\r\nc\r\n"
+
+
+def test_a_fuzzy_edit_keeps_the_files_crlf_line_endings(tmp_path):
+    """A model that sends LF must not turn a CRLF file into mixed endings."""
+
+    target, (code, _, err) = _edit(
+        tmp_path,
+        "a\r\nb\r\n",
+        edits=[{"old_text": "a\nb", "new_text": "a\nc"}],
+    )
+
+    assert code == 0, err
+    assert target.read_bytes() == b"a\r\nc\r\n"
+
+
+def test_a_fuzzy_delete_removes_the_line_instead_of_blanking_it(tmp_path):
+    """The line terminator belongs to the matched line, not to a deletion."""
+
+    target, (code, _, err) = _edit(
+        tmp_path,
+        "  a\n  b\n",
+        edits=[{"old_text": "a\nb", "new_text": ""}],
+    )
+
+    assert code == 0, err
+    assert target.read_text() == ""
+
+
+def test_a_fuzzy_edit_normalises_smart_quotes(tmp_path):
+    """A block reconstructed with typographic quotes still matches the ASCII
+    source, and the replacement writes the model's new bytes."""
+
+    target, (code, _, err) = _edit(
+        tmp_path,
+        'greeting = "hello"\n',
+        edits=[{"old_text": "greeting = \u201chello\u201d", "new_text": 'greeting = "hi"'}],
+    )
+
+    assert code == 0, err
+    assert target.read_text() == 'greeting = "hi"\n'
 
 
 def test_an_ambiguous_edit_is_refused_rather_than_guessed(tmp_path):

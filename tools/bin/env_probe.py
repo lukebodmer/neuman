@@ -65,7 +65,12 @@ def main(argv: list[str]) -> int:
         # (N85) — so exiting non-zero would turn "this is a folder of data" into
         # a failed dispatch, and the caller would have to read a reason out of
         # stderr to find out it was fine.
-        report = {"path": project, "reason": error.reason, "detail": error.detail}
+        report = {
+            "path": project,
+            "reason": error.reason,
+            "detail": error.detail,
+            "manager": error.manager,
+        }
     else:
         # `interpreter` is a `PATH` scan over the carried store entries, so it
         # costs a few `stat` calls and no spawn. Reported because it is what
@@ -74,6 +79,7 @@ def main(argv: list[str]) -> int:
         report = {
             "path": project,
             "reason": "ok",
+            "manager": environment.manager,
             "profile": environment.profile,
             "rc_path": environment.rc_path,
             "interpreter": environment.interpreter,

@@ -1,4 +1,4 @@
-# Replace exact regions of a file.
+# Replace regions of a file.
 #
 # `needs = ["read", "write"]` for `fs_write`'s reason: an edit reads the file to
 # resolve `old_text` before it writes, so read is a requirement of the call.
@@ -21,13 +21,16 @@
 name = "fs_edit"
 kind = "client"
 exec = "fs_edit"
-summary = "Replace exact regions of a text file"
+summary = "Replace regions of a text file"
 description = """
-Replace exact regions of an existing text file, leaving the rest unchanged. \
-Each edit's `old_text` must appear exactly once — include surrounding lines to \
-make it unique. Whitespace and indentation must match exactly. Either every \
-edit applies or none do, so a refusal leaves the file untouched. Prefer this \
-over fs_write when changing part of a file.
+Replace regions of an existing text file, leaving the rest unchanged. Each \
+edit's `old_text` should appear once — include surrounding lines to make it \
+unique. Exact bytes are preferred; when nothing matches, a narrow line-window \
+fallback accepts whitespace, indentation, smart-quote and dash differences, \
+but only if the match is unique. Either every edit applies or none do, and an \
+edit that changes nothing succeeds without rewriting the file when the text is \
+present; a no-op for text that is absent is refused. Prefer this over \
+fs_write when changing part of a file.
 """
 
 wait_ms = 15000
@@ -70,7 +73,7 @@ required = ["old_text", "new_text"]
 [tool.parameters.properties.edits.items.properties.old_text]
 type = "string"
 minLength = 1
-description = "The exact text to replace. Must appear exactly once in the file."
+description = "The text to replace. It should appear once in the file; include surrounding lines to make it unique. Exact bytes are tried first, then whitespace and typography differences."
 
 [tool.parameters.properties.edits.items.properties.new_text]
 type = "string"

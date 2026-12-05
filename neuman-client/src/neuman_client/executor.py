@@ -91,6 +91,10 @@ class Command:
     lifetime_ms: int = 120_000
     max_output_bytes: int = 1024 * 1024
     persist_output: bool = True
+    # Detach as soon as the process has started, rather than waiting for
+    # `wait_ms`. Only a tool whose manifest declares `background` and whose
+    # call sets the flag reaches here; the job is still capped and recorded.
+    background: bool = False
 
 
 @dataclass(slots=True)
@@ -400,6 +404,44 @@ class Executor:
         cancelled = False
         wait = asyncio.create_task(process.wait())
         cancellation = asyncio.create_task(cancel.wait()) if cancel is not None else None
+
+        # A server (or another known long-running command) asked to detach
+        # immediately. Waiting two minutes for a process that is meant to keep
+        # running is pure latency; the job machinery already exists (D98), so
+        # the only thing the flag changes is when the model gets control back.
+        if (
+            command.background
+            and command.lifetime_ms > command.wait_ms
+            and out.can_detach
+            and err.can_detach
+            and admit is not None
+            and admit()
+        ):
+            for capture in (out, err):
+                async with capture.lock:
+                    capture.detach()
+            if cancellation is not None:
+                cancellation.cancel()
+                await asyncio.gather(cancellation, return_exceptions=True)
+            return Outcome(
+                exit_code=0,
+                wall_ms=int((time.monotonic() - started_at) * 1000),
+                timed_out=False,
+                cancelled=False,
+                truncated=out.truncated or err.truncated,
+                persisted_out=str(out.persisted) if out.persisted is not None else None,
+                persisted_err=str(err.persisted) if err.persisted is not None else None,
+                background=Background(
+                    process=process,
+                    wait=wait,
+                    readers=readers,
+                    out=out,
+                    err=err,
+                    started_at=started_at,
+                    lifetime_ms=command.lifetime_ms,
+                ),
+            )
+
         try:
             watched: set[asyncio.Future[Any]] = {wait}
             if cancellation is not None:

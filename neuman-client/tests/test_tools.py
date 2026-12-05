@@ -315,6 +315,88 @@ def test_a_mutating_tool_checks_against_the_write_surface(tmp_path):
     )
 
 
+def test_read_paths_are_checked_against_read_even_when_the_tool_mutates(tmp_path):
+    """A mutating tool can still have a read-only path argument.
+
+    `browse` is mutating because `eval` runs JavaScript, but opening a local
+    mockup is a read. `read_paths` is the split that checks that argument
+    against read reach rather than write reach; `needs` still requires write
+    for the tool to be offered at all.
+    """
+
+    manifests = tmp_path / "manifests"
+    bin_dir = tmp_path / "bin"
+    read_root = tmp_path / "read"
+    write_root = tmp_path / "write"
+    read_root.mkdir()
+    write_root.mkdir()
+    _manifest(
+        manifests,
+        "preview",
+        '[tool]\nname = "preview"\nexec = "preview"\nmutating = true\n'
+        'paths = ["path"]\nread_paths = ["open_path"]\n',
+    )
+    _install(bin_dir, "preview")
+
+    host = ToolHost(manifests_dir=manifests, bin_dir=bin_dir)
+    surfaces = {"read": [str(read_root)], "write": [str(write_root)]}
+
+    assert host.command(
+        "preview",
+        {"open_path": str(read_root / "mockup.html")},
+        dispatch_id="d",
+        surfaces=surfaces,
+    )
+    with pytest.raises(PathOutsideSurface):
+        host.command(
+            "preview",
+            {"open_path": str(write_root / "mockup.html")},
+            dispatch_id="d",
+            surfaces=surfaces,
+        )
+    with pytest.raises(PathOutsideSurface):
+        host.command(
+            "preview",
+            {"path": str(read_root / "shot.png")},
+            dispatch_id="d",
+            surfaces=surfaces,
+        )
+    assert host.command(
+        "preview",
+        {"path": str(write_root / "shot.png")},
+        dispatch_id="d",
+        surfaces=surfaces,
+    )
+
+
+def test_a_background_capable_tool_passes_the_flag(tmp_path):
+    """The manifest opts in; the call chooses. Other tools ignore it."""
+
+    manifests = tmp_path / "manifests"
+    bin_dir = tmp_path / "bin"
+    _manifest(
+        manifests,
+        "runner",
+        '[tool]\nname = "runner"\nexec = "runner"\nbackground = true\n',
+    )
+    _manifest(manifests, "plain", '[tool]\nname = "plain"\nexec = "plain"\n')
+    _install(bin_dir, "runner", "plain")
+
+    host = ToolHost(manifests_dir=manifests, bin_dir=bin_dir)
+
+    detached = host.command(
+        "runner", {"background": True}, dispatch_id="d", surfaces={"read": [], "write": []}
+    )
+    attached = host.command("runner", {}, dispatch_id="d", surfaces={"read": [], "write": []})
+    ignored = host.command(
+        "plain", {"background": True}, dispatch_id="d", surfaces={"read": [], "write": []}
+    )
+
+    assert detached is not None and detached.background
+    assert attached is not None and not attached.background
+    assert ignored is not None and not ignored.background
+
+
 def test_a_tool_without_declared_paths_is_not_checked(tmp_path):
     manifests = tmp_path / "manifests"
     bin_dir = tmp_path / "bin"

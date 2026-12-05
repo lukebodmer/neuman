@@ -41,11 +41,25 @@ def main(argv: list[str]) -> int:
         print(f"shell: no such directory: {cwd}", file=sys.stderr)
         return 1
 
+    # `login` is the escape hatch for the one thing the daemon's environment
+    # cannot know: a PATH the user's shell profile adds (Homebrew, a nix
+    # profile). It is opt-in because a profile is side-effecting and can be
+    # slow; the default stays the daemon's environment. `$SHELL` is the user's
+    # choice of shell, not a guess at bash.
+    login = bool(args.get("login", False))
+    if login:
+        shell = os.environ.get("SHELL") or "/bin/sh"
+        argv = [shell, "-lc", command]
+        use_shell = False
+    else:
+        argv = command
+        use_shell = True
+
     # No timeout here: the client executor owns the deadline and kills the
     # process group at it. A timeout in this process would race that and could
     # only ever be the weaker of the two.
     try:
-        completed = subprocess.run(command, shell=True, cwd=cwd, check=False)
+        completed = subprocess.run(argv, shell=use_shell, cwd=cwd, check=False)
     except OSError as error:
         print(f"shell: cannot run: {error}", file=sys.stderr)
         return 1

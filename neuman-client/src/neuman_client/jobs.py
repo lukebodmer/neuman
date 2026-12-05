@@ -139,6 +139,16 @@ class JobRegistry:
     def in_session(self, session_id: str | None) -> list[Job]:
         return [job for job in self._jobs.values() if job.session_id == session_id]
 
+    def holds(self, job_id: str) -> bool:
+        """Whether this client still has any record of the id.
+
+        Distinguishes “the job belongs to another session” (refuse, the fence
+        matters) from “the client restarted or the job was pruned” (a non-error:
+        there is nothing the model can do and nothing it can reach).
+        """
+
+        return job_id in self._jobs
+
     def live(self) -> list[Job]:
         """The jobs still running, newest first.
 
@@ -194,7 +204,9 @@ async def job_output(
         return 0, _listing(registry, session_id)
     job = registry.find(str(job_id), session_id)
     if job is None:
-        return 1, _unknown(registry, str(job_id), session_id)
+        if registry.holds(str(job_id)):
+            return 1, _unknown(registry, str(job_id), session_id)
+        return 0, _gone(str(job_id), "look at")
 
     wait_s = args.get("wait_s", WAIT_DEFAULT_S)
     if not isinstance(wait_s, int) or isinstance(wait_s, bool) or wait_s < 0:
@@ -221,7 +233,9 @@ async def job_kill(
     job_id = str(args.get("job_id") or "")
     job = registry.find(job_id, session_id)
     if job is None:
-        return 1, _unknown(registry, job_id, session_id)
+        if registry.holds(job_id):
+            return 1, _unknown(registry, job_id, session_id)
+        return 0, _gone(job_id, "stop")
     if job.running:
         job.watchers += 1
         try:
@@ -326,6 +340,23 @@ def _unknown(registry: JobRegistry, job_id: str, session_id: str | None) -> str:
     if not known:
         return f"no job {job_id!r} in this session, which has none"
     return f"no job {job_id!r} in this session; its jobs are {', '.join(known)}"
+
+
+def _gone(job_id: str, action: str) -> str:
+    """An id this client no longer holds: a fact, not a refusal.
+
+    Jobs die with the connection (D98), and a client restart or a move to
+    another machine clears them. The transcript still names the id, so a model
+    will ask. There is nothing to look at and nothing to stop; saying that is
+    cheaper than an error the model retries.
+    """
+
+    return (
+        f"job {job_id!r} is no longer tracked by this client; it has ended or the "
+        f"client restarted, so there is nothing to {action}. Re-run the command if "
+        "its output is still needed. Jobs live on the client that started them and "
+        "do not survive a restart or a move to another machine."
+    )
 
 
 def _label(tool: str, args: dict[str, object]) -> str:

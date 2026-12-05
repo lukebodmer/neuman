@@ -36,12 +36,14 @@ summary = "Run Python in the project's own environment"
 description = """
 Run Python in the working directory's own development environment, with that \
 project's packages available. The environment comes from the directory's \
-`.direnv` cache, so it is the same interpreter and the same packages the user \
-gets in their own shell there — if the project has numpy, so do you. \
+`.direnv` cache or its `.venv`, so it is the same interpreter and packages the \
+user gets in their own shell there — if the project has numpy, so do you. \
 A directory with no development environment is fine: you get the standard \
 library, which is all most work needs. Only a project that *declares* an \
-environment it has not built is refused — report what that says, because the \
-fix is the user entering the directory, not a different script. \
+environment it has not built is refused. The refusal names the manager: for a \
+`.envrc` project the fix is the user allowing or re-entering it; for a Nix \
+flake with no `.envrc`, run `nix develop -c python3 ...` through `shell` instead \
+of asking the user to re-enter. \
 `os.remove` and `os.rename` work here: the script runs as the user, on their \
 own machine. There is no trash behind them and no undo. \
 Use `action="describe"` to see which interpreter resolves here and which \

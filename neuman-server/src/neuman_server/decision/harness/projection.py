@@ -327,6 +327,23 @@ def project(
                         message["persisted"] = payload["persisted"]
                 messages.append(shown(message, None))
 
+        elif kind == "harness_event" and payload.get("type") == "secret_warning":
+            kinds = payload.get("kinds")
+            named = ", ".join(str(kind) for kind in kinds) if isinstance(kinds, list) else ""
+            note = (
+                "Neuman notice (not from the user): the user's message below appears "
+                "to contain a credential"
+                + (f" ({named})" if named else "")
+                + ". Do not repeat it. Tell the user it is stored in the session "
+                "transcript and should be rotated if it is live."
+            )
+            if for_display:
+                messages.append(
+                    shown({"role": "note", "content": note}, getattr(event, "seq", None))
+                )
+            else:
+                pending_notices.append(note)
+
         elif kind == "harness_event" and payload.get("type") == "turn_complete":
             turn_open = False
 

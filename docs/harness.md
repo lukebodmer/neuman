@@ -50,7 +50,14 @@ the operator's authority is policy, the project's file is data from a machine
 the appliance does not control, and every dispatch is re-gated whatever any of
 them says. After all three come the facts that are *derived* rather than
 written: the working directory, the expanded reach, and the tools. Prose goes
-first so it can never appear to qualify them.
+first so it can never appear to qualify them. The derived block also states
+today's date, a sentence when the branch's client is not connected, and the
+working rules
+that a real archive showed were missing (batch independent calls, read before
+editing, do not revert work you did not make, do not `sleep` to poll a job). A user message matching a known
+credential shape logs a `secret_warning` event; the projection folds a Neuman
+notice into the same turn, telling the model not to repeat the value and to
+advise rotation. It warns rather than redacts: the record keeps what was said.
 
 The prompt is assembled as named sections — `prompt_sections` returns
 `(source, lines)` and `system_prompt` is the join over it — so the
@@ -105,7 +112,11 @@ should hold, the client writes it to a spill file and the model is handed a
 sentence naming the path — it reads the file with `fs_read` like any other.
 Once such a result is older than the kept tail, the preview attached to the
 pointer is redundant, so it is replaced with the pointer alone
-(`context.py::_mask_stale`).
+(`context.py::_mask_stale`). The same mask covers an old `fs_read`: a result
+larger than a small threshold is replaced by the path and, when the file's own
+paging footer names one, the line range and next offset. The file is still on
+disk and the event log still holds the result, so a model that needs it spends
+one read instead of every later request carrying the source.
 
 This is *observation masking*, and it is deliberately not an event: it is a pure
 function of the history and the window, so the next turn re-derives exactly the

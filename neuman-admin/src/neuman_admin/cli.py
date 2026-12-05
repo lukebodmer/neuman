@@ -146,6 +146,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     sessions_list = sessions.add_parser("list", help="sessions, newest first")
     sessions_list.add_argument("--account", help="only this account's")
+    sessions_list.add_argument(
+        "--limit", type=int, default=50, help="page size (default 50, max 200)"
+    )
+    sessions_list.add_argument("--offset", type=int, default=0, help="rows to skip (default 0)")
     sessions_list.set_defaults(handler=_session_list)
 
     sessions_branches = sessions.add_parser(
@@ -420,7 +424,9 @@ def _audit_reindex(client: AdminClient, args: Any) -> Any:
 
 
 def _session_list(client: AdminClient, args: Any) -> Any:
-    params = {"account": args.account} if args.account else None
+    params = {"limit": str(args.limit), "offset": str(args.offset)}
+    if args.account:
+        params["account"] = args.account
     return client.request("GET", "/admin/sessions", params=params)
 
 

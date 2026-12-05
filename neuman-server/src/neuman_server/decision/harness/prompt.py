@@ -38,6 +38,7 @@ with an explicit statement of what they cannot ask for.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from ..policy.compose import EffectivePolicy
@@ -162,6 +163,7 @@ def prompt_sections(
     name: str | None = None,
     machine: str,
     machine_notes: str = "",
+    machine_connected: bool | None = None,
     working_dir: str | None = None,
     environment_note: str | None = None,
     attachments: list[str] | None = None,
@@ -220,6 +222,19 @@ def prompt_sections(
         "names a file there; a directory that does not exist on that computer "
         "does not exist for you, whatever this conversation did earlier."
     )
+    if machine_connected is False:
+        # A session that moved to another computer, or a client that is simply
+        # not running, otherwise discovers this one failed dispatch at a time.
+        # The branch still names the machine; what is missing is whether it is
+        # there.
+        location.append(
+            f"The client for `{machine}` is not connected right now; tool calls "
+            "will fail until it reconnects."
+        )
+    # A model without a clock guesses at dates, and a release or a "next five
+    # days" task is where that guess becomes wrong work. Server-local time is
+    # the appliance's time, which is the one the operator configured.
+    location.append(f"Today is {datetime.now().astimezone().strftime('%Y-%m-%d')}.")
     if machine_notes.strip():
         # What an operator says is installed here. `hello` advertises Neuman
         # *tools* and nothing about `PATH`, so without this a model discovers a
@@ -367,6 +382,42 @@ def prompt_sections(
         ),
     ]
 
+    # Behavioural rules, not reach. They are short because they are re-sent
+    # with every request and because a long list of exhortations is skimmed.
+    # Each one names a failure observed in a real session, not a preference:
+    # one-call turns, reconstruction-from-memory edits, a refusal treated as
+    # final, and changes swept into a commit that were not the agent's.
+    working_section = [
+        (
+            "Batch independent tool calls in one response. Reading several files "
+            "or running several searches to answer one question is one response "
+            "with several calls, not one turn per call."
+        ),
+    ]
+    if working_dir:
+        working_section.append(
+            "`shell` and `python` already start in the working directory; do not "
+            "prefix `cd <working directory>`."
+        )
+    working_section.extend(
+        [
+            (
+                "Read a file before editing it, and change only what the task needs. "
+                "Do not revert or discard changes you did not make."
+            ),
+            (
+                "When a tool refuses, diagnose the refusal. If a permitted route is "
+                "visible — another tool, another flag, a different path — take it "
+                "rather than handing the problem back to the user."
+            ),
+            (
+                "Do not `sleep` to wait for a background job; `job_output` waits for "
+                "it and returns only what you have not seen."
+            ),
+            "",
+        ]
+    )
+
     return [
         (
             "identity",
@@ -399,6 +450,7 @@ def prompt_sections(
         ("operator", operator_section),
         ("account", account_section),
         ("project", project_section),
+        ("working", working_section),
         ("reach", location),
         ("tools", tools_section),
     ]
@@ -412,6 +464,7 @@ def system_prompt(
     name: str | None = None,
     machine: str,
     machine_notes: str = "",
+    machine_connected: bool | None = None,
     working_dir: str | None = None,
     environment_note: str | None = None,
     attachments: list[str] | None = None,
@@ -438,6 +491,7 @@ def system_prompt(
             name=name,
             machine=machine,
             machine_notes=machine_notes,
+            machine_connected=machine_connected,
             working_dir=working_dir,
             environment_note=environment_note,
             attachments=attachments,
@@ -462,6 +516,7 @@ def build_request(
     name: str | None = None,
     machine: str,
     machine_notes: str = "",
+    machine_connected: bool | None = None,
     working_dir: str | None = None,
     environment_note: str | None = None,
     attachments: list[str] | None = None,
@@ -497,6 +552,7 @@ def build_request(
                     name=name,
                     machine=machine,
                     machine_notes=machine_notes,
+                    machine_connected=machine_connected,
                     working_dir=working_dir,
                     environment_note=environment_note,
                     attachments=attachments,

@@ -41,12 +41,12 @@ safeguard, is in the security model's
 | `fs_search` | client | read | no | Regex over file contents or names, newest-modified first |
 | `fs_image` | client | read | no | Hand an image to a vision-capable model |
 | `fs_write` | client | read, write | yes | Write a whole file |
-| `fs_edit` | client | read, write | yes | Replace exact regions; all edits apply or none do |
-| `shell` | client | read, write | yes | Run a command in the user's own environment |
-| `python` | client | read, write | yes | Run Python in the directory's own development environment |
+| `fs_edit` | client | read, write | yes | Replace regions; exact first, narrow fuzzy fallback; all edits apply or none do |
+| `shell` | client | read, write | yes | Run a command; `background` detaches as a job, `login` loads the shell profile |
+| `python` | client | read, write | yes | Run Python in a realised `.direnv` or `.venv`; a flake-only project names `nix develop` |
 | `web_fetch` | client | **network** | no | Fetch one URL, as text |
 | `git` | client | **network**, read, write | yes | Run the real git, to clone a repository and read it on disk |
-| `browse` | client | read, write | yes | Drive the user's Chromium over the Chrome DevTools Protocol, one tab reused |
+| `browse` | client | read, write | yes | Drive the user's Chromium, one tab reused; `open_path` opens a local mockup |
 | `blender` | client | read, write | yes | Run Python in the user's live Blender; new, open, save, export, render |
 | `blender_scene` | client | read | no | Describe the open Blender scene as text |
 | `blender_view` | client | read | no | Look at the Blender scene from a named view, as a picture |
@@ -224,6 +224,14 @@ told, and `job.settled` with how it ended. It ends with the client's
 connection, and a task's agent step stops any its session left running when the
 step ends, so the step after it never starts beside a build still writing.
 
+`shell` also accepts `background: true`. A server or another command that is
+meant to keep running detaches as soon as it has started, instead of paying the
+two-minute wait first (D144). The job is the same one the wait would have
+produced: capped by `lifetime_ms`, recorded and stoppable. A job id from before
+a client restart or a move to another machine is answered with “no longer
+tracked; re-run the command” rather than an error — there is nothing to look at
+or stop, and retrying the error costs a turn.
+
 The person is not limited to asking the model. The status line carries a chip
 with the number of running jobs, and the menu it opens names each command with
 its elapsed time, what is left of its lifetime, and a Stop; the list is served
@@ -338,11 +346,14 @@ The second is worth knowing before you write a tool that might emit binary.
 
 ## Your own environment
 
-A `shell` dispatch runs with the person's own `PATH`, so `ls`, `cat`, `grep`,
-`find`, `git`, `tar` and the rest are there: it is their terminal, reached
-through the agent. `python` runs in the working directory's own development
-environment when it has one (its `.direnv`), and with the standard library when
-it does not.
+A `shell` dispatch runs with the client daemon's `PATH`, not the profile a
+login shell would load: `ls`, `cat`, `grep`, `find`, `git` and the rest are
+there, but a Homebrew or nix-profile tool may not be. `login: true` runs
+`$SHELL -lc` when that matters; it is opt-in because a profile is side-effecting
+and can be slow. `python` runs in a realised `.direnv`, a `.venv`, or the
+standard library. A `.envrc` project with no cache keeps direnv's advice; a
+`flake.nix`-only project is told to run `nix develop -c ...` through `shell`,
+which is an explicit action, not a lookup (D33 amendment).
 
 The dedicated tools are still worth preferring where they fit. `fs_list`,
 `fs_read` and `fs_search` answer in a shape a pipeline has to be parsed for, and
@@ -513,7 +524,10 @@ returns_image = false         # true = stdout is a picture the model sees (D28)
 mutating = false
 critical = false
 needs = ["read"]              # the reach the user must hold
-paths = ["path"]              # argument names the client checks against surfaces
+paths = ["path"]              # argument names checked against write (mutating)
+                              # or read surfaces
+read_paths = []               # always checked against read, even when mutating
+background = false            # the schema offers a `background` flag (D144)
 
 [tool.parameters]             # JSON Schema, advertised to the model
 type = "object"
@@ -568,7 +582,10 @@ outage; a silently present malformed one is worse.
 4. Set `mutating` and `critical` to fail closed. If some calls change things,
    the tool is mutating.
 5. Declare `paths` for any argument that is a filesystem path, so the client
-   checks it.
+   checks it against the tool's main surface (write when mutating, read
+   otherwise). A mutating tool that also reads a path declares `read_paths` so
+   the read is checked against read even though the tool can write — `browse`
+   is the shipped case (`open_path` vs `shot`'s `path`).
 6. Grant it in a role. Reach is derived: a tool declaring `needs = ["network"]`
    also needs `policy.network = "any"`, or it is not offered. A tool not every
    deployment wants goes in a package instead of the built-in set: add it to a

@@ -30,7 +30,9 @@ kept going. Waits up to `wait_s` seconds (default 300) for the job to end, then 
 says whether it is running or how it ended, followed by the output you have not \
 seen yet: the last lines only, with the path of the full output when some was \
 left out. Pass `wait_s: 0` to check without waiting. Omit `job_id` to list this \
-session's jobs.
+session's jobs. Jobs live on the client that started them: a client restart or \
+a move to another machine ends them, and an id from before that is reported as \
+no longer tracked rather than as an error.
 """
 
 # The longest a look may wait. The operator's NEUMAN_TOOL_WAIT_MS can only

@@ -129,7 +129,8 @@ wrong:
 
 ## The development environment, and the two tools that resolve it
 
-`python` runs a script in the working directory's own flake environment. The
+`python` runs a script in the working directory's own environment. That is a
+`.direnv` cache when the project has one, or a `.venv`/`venv` beside it. The
 environment is a lookup, not a privilege: `lib/direnv_env.py` **parses** the
 text `nix-direnv` already cached under `.direnv/` and never runs `nix`, never
 runs direnv, and never sources the cache. Sourcing is the one that matters:
@@ -140,13 +141,24 @@ text may propose work, never widen reach. The parser accepts only
 requires every path entry to be under `/nix/store`.
 
 **Two different "no environment" answers.** A directory that *declares* one —
-a `.envrc`, a `flake.nix` — and has not built it is refused: running against a
-bare interpreter would silently lack the packages the project means to provide.
-A directory that declares nothing falls back to the current interpreter, because
-most directories are not projects — they hold the data a script is pointed at.
+a `.envrc`, a `flake.nix`, a `shell.nix` — and has not built it is refused:
+running against a bare interpreter would silently lack the packages the project
+means to provide. A directory that declares nothing falls back to the current
+interpreter, because most directories are not projects — they hold the data a
+script is pointed at. A `.venv` is the third answer: it is a real interpreter
+already on disk, so it resolves directly, with no evaluator and no `.direnv`.
 Each refusal is named (`env_unrealised`, `env_stale`, `env_collected`,
 `env_untrusted`, and the non-failure `no_environment`) and each name has a
 sentence of advice in `bin/python.py`.
+
+**The manager chooses the advice.** `env_unrealised` says the project's packages
+are missing; what to do about it depends on what declared the environment. A
+`.envrc` project gets direnv's advice (`allow`, or re-enter). A `flake.nix`-only
+project has no `.envrc`, so it is told to run `nix develop -c '<command>'`
+through `shell` — an explicit action with the approval and audit a shell call
+gets, not a lookup the resolver performs. `env_probe` reports the manager
+(`direnv`, `nix-flake`, `nix-shell`, `venv`, `uv`, `poetry`, `conda`, `node`)
+so both callers choose the right sentence (D33 amendment).
 
 **`describe` asks the interpreter, not the flake.** Reading `flake.nix` is the
 wrong source even though it is the file a human would open: it is an expression,

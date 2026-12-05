@@ -22,12 +22,14 @@ exec = "browse"
 summary = "Browse the web in a visible Chromium window"
 description = """
 Browse the web in the user's own Chromium. Actions: `search` a query, `open` a \
-URL, `read` the current or a given page as text, `shot` a screenshot to a file \
-(then use fs_image to look at it), and `eval` JavaScript in the page. Neuman opens \
-one tab in the browser `neuman-browser` started and keeps that tab between calls, \
-so a search can be followed by opening a result without a window appearing each \
-time. If no browser is connected, the call fails and says so; there is no \
-headless fallback.
+URL or a local file, `read` the current or a given page as text, `shot` a \
+screenshot to a file (then use fs_image to look at it), and `eval` JavaScript in \
+the page. For a local mockup, pass `open_path` to `open` instead of starting a \
+server: it opens the file in the same tab and is checked against your readable \
+paths. Neuman opens one tab in the browser `neuman-browser` started and keeps \
+that tab between calls, so a search can be followed by opening a result without \
+a window appearing each time. If no browser is connected, the call fails and \
+says so; there is no headless fallback.
 """
 
 # A cold Chromium start plus a page that renders slowly. Well under the appliance
@@ -38,6 +40,13 @@ max_output_bytes = 262144
 
 mutating = true
 critical = false
+
+# `shot` writes a PNG to `path`, which is a write surface. `open` may open a
+# local file named by `open_path`, which is a read surface even though the tool
+# is mutating for `eval`. Splitting the declarations keeps the read checked
+# against read reach rather than write reach; `needs` still requires both.
+paths = ["path"]
+read_paths = ["open_path"]
 
 needs = ["read", "write"]
 
@@ -58,6 +67,10 @@ description = "For `search`: what to search for."
 [tool.parameters.properties.url]
 type = "string"
 description = "For `open`, `read` and `shot`: the page to go to first. Omit on `read`/`shot` to use the page already open."
+
+[tool.parameters.properties.open_path]
+type = "string"
+description = "For `open`: absolute path of a local file to open in the existing tab. Checked against your readable paths. Use this for a mockup instead of starting an HTTP server."
 
 [tool.parameters.properties.path]
 type = "string"

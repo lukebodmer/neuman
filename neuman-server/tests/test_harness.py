@@ -1305,6 +1305,7 @@ def test_the_composed_view_is_the_prompt_the_model_gets():
         "operator",
         "account",
         "project",
+        "working",
         "reach",
         "tools",
     ]
@@ -2098,6 +2099,58 @@ async def test_an_unbuilt_environment_is_stated_with_what_to_do():
 
     assert "not been built" in content, content
     assert "re-enter the directory" in content, content
+
+
+async def test_a_flake_only_environment_is_told_to_use_nix_develop():
+    """The manager changes the action, not just the wording.
+
+    A flake-only project has no `.envrc`, so direnv cannot rebuild it. The
+    model must be told the explicit `nix develop` route instead — and must not
+    be told to ask the user to re-enter a directory that has nothing to enter.
+    """
+
+    content, _ = await _prompt_with_environment(
+        '{"reason": "env_unrealised", "manager": "nix-flake"}'
+    )
+
+    assert "nix develop" in content, content
+    assert "evaluates the flake" in content, content
+    assert "Ask the user to re-enter" not in content, content
+
+
+async def test_a_flake_with_a_stale_cache_is_not_told_to_re_enter():
+    """The manager selects the action for every cache refusal, not only unbuilt."""
+
+    content, _ = await _prompt_with_environment(
+        '{"reason": "env_stale", "manager": "nix-flake"}'
+    )
+
+    assert "nix develop" in content, content
+    assert "Ask the user to re-enter" not in content, content
+
+
+async def test_the_prompt_states_today():
+    """A model without a clock guesses; a release or a five-day task is where
+    that guess becomes wrong work."""
+
+    content, _ = await _prompt_with_environment('{"reason": "no_environment"}')
+
+    assert re.search(r"Today is \d{4}-\d{2}-\d{2}\.", content), content
+
+
+async def test_a_missing_client_is_stated_before_the_first_failed_call():
+    """A session that moved computers should learn the machine is absent from
+    the prompt, not from one refused dispatch at a time."""
+
+    gateway = FakeGateway()
+    harness = _harness(gateway=gateway, execution=FakeExecution())
+
+    await harness.run_turn(
+        branch_id="s1", actor=ACTOR, message="hello", model="m", inbox=Inbox("s1")
+    )
+
+    system = gateway.requests[0]["messages"][0]["content"]
+    assert "client for `ernest` is not connected" in system, system
 
 
 async def test_a_directory_that_is_not_a_project_gets_no_sentence():
@@ -3893,6 +3946,61 @@ def test_old_spilled_output_is_masked_but_the_newest_is_not():
     assert masked[4]["content"] == "y" * 8000 + "\n" + new, masked[4]["content"][:80]
 
 
+def test_old_fs_read_results_are_masked_with_a_path_and_page():
+    """Source read early in a long session does not ride in every later turn.
+
+    The file is still on disk and the event log still has the result, so the
+    cheap move is a pointer naming the same page. The newest read is kept: it
+    is the one the model is most likely still looking at.
+    """
+
+    manager = ContextManager()
+    messages = [
+        {"role": "user", "content": "TASK"},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": "r1",
+                    "type": "function",
+                    "function": {
+                        "name": "fs_read",
+                        "arguments": '{"path": "/srv/a.py"}',
+                    },
+                }
+            ],
+        },
+        {
+            "role": "tool",
+            "tool_call_id": "r1",
+            "content": "x" * 4000 + "\n[showing lines 1-80 of 400; use offset=81 to continue]",
+        },
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": "r2",
+                    "type": "function",
+                    "function": {
+                        "name": "fs_read",
+                        "arguments": '{"path": "/srv/b.py"}',
+                    },
+                }
+            ],
+        },
+        {"role": "tool", "tool_call_id": "r2", "content": "y" * 4000},
+    ]
+
+    masked, changed = manager._mask_stale(messages, keep_tokens=100)
+
+    assert changed
+    assert "older fs_read result elided: /srv/a.py lines 1-80 of 400" in masked[2]["content"]
+    assert "offset=81" in masked[2]["content"]
+    assert masked[4]["content"] == "y" * 4000
+
+
 async def test_masking_alone_can_avoid_a_summary_call():
     """Masking is checked before the summariser, and often enough on its own.
 
@@ -4769,6 +4877,73 @@ async def test_an_image_batched_ahead_of_another_call_keeps_the_tool_replies_tog
     assert sorted(answered) == ["c0", "c1"], messages
     carrier = messages[assistant_at + 3]
     assert any(part.get("type") == "image_url" for part in carrier["content"]), carrier
+
+
+def test_a_pasted_credential_is_recognised_by_shape_not_prose():
+    """A warning that fires on the word “token” is one people learn to ignore."""
+
+    from neuman_server.decision.harness.secrets import find_secrets
+
+    token = "ghp_" + "a" * 36
+    assert find_secrets(f"use this: {token}") == ["github token"]
+    assert find_secrets("the token expired, please refresh it") == []
+
+
+def test_a_secret_warning_is_folded_into_the_same_user_turn():
+    """The model must see the warning beside the message, not a turn later.
+
+    The event is logged before the message so the projection can fold it into
+    that turn; a separate notice after the message is a turn the person never
+    sent and one the model may answer instead of the request.
+    """
+
+    events = [
+        FakeEvent(
+            seq=1,
+            ts=None,
+            message_id=None,
+            kind="harness_event",
+            payload={"type": "secret_warning", "kinds": ["github token"]},
+        ),
+        FakeEvent(
+            seq=2,
+            ts=None,
+            message_id=None,
+            kind="user_message",
+            payload={"content": "deploy with this token: ghp_" + "a" * 36},
+        ),
+    ]
+
+    messages = project(events)
+    assert len(messages) == 1, messages
+    assert messages[0]["role"] == "user"
+    assert "credential" in messages[0]["content"]
+    assert "github token" in messages[0]["content"]
+    assert messages[0]["content"].endswith("ghp_" + "a" * 36)
+
+
+async def test_a_credential_in_a_turn_is_logged_before_the_message():
+    """The order is load-bearing: projection folds a notice into the next user turn."""
+
+    harness = _harness(gateway=FakeGateway())
+    token = "ghp_" + "b" * 36
+
+    await harness.run_turn(
+        branch_id="s1",
+        actor=ACTOR,
+        message=f"deploy with {token}",
+        model="m",
+        inbox=Inbox("s1"),
+    )
+
+    events = await harness.event_repository.read("s1")
+    kinds = [
+        event.payload.get("type") if event.kind == "harness_event" else event.kind
+        for event in events
+    ]
+    assert kinds.index("secret_warning") < kinds.index("user_message")
+    user = next(event for event in events if event.kind == "user_message")
+    assert user.payload["content"] == f"deploy with {token}"
 
 
 def test_a_truncated_reply_and_its_continuation_are_one_message():

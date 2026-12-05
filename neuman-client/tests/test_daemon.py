@@ -71,6 +71,18 @@ def _host(tmp_path: Path) -> ToolHost:
     return ToolHost(manifests_dir=manifests, bin_dir=bin_dir)
 
 
+def _editing_host(tmp_path: Path) -> ToolHost:
+    """A host with the two file tools the read-before-edit guard brackets."""
+
+    manifests = tmp_path / "manifests"
+    bin_dir = tmp_path / "bin"
+    _manifest(manifests, "fs_read")
+    _manifest(manifests, "fs_edit")
+    _script(bin_dir, "fs_read", "echo read")
+    _script(bin_dir, "fs_edit", "echo edited")
+    return ToolHost(manifests_dir=manifests, bin_dir=bin_dir)
+
+
 def _dispatch(dispatch_id: str, tool: str, args: dict, wait_ms: int = 30000) -> dict:
     return {
         "type": "dispatch",
@@ -102,14 +114,18 @@ def _daemon(tmp_path: Path, host: ToolHost, transport: FakeTransport, **kwargs) 
     )
 
 
-async def _collect_until_result(connection: FakeConnection) -> list[dict]:
-    """Everything the daemon sent after the handshake, up to a terminal message."""
+async def _collect_until_result(connection: FakeConnection, *, start: int = 1) -> list[dict]:
+    """Everything the daemon sent from `start`, up to a terminal message.
+
+    `start` defaults past the handshake. A test that dispatches twice passes the
+    length of `sent` after the first, because the helper has no memory between
+    calls and would otherwise read the first result again.
+    """
 
     messages: list[dict] = []
     while True:
-        # Index 0 is the hello; the dispatch machinery starts after it.
-        await _until(lambda: len(connection.sent) > 1 + len(messages))
-        message = connection.sent[1 + len(messages)]
+        await _until(lambda: len(connection.sent) > start + len(messages))
+        message = connection.sent[start + len(messages)]
         messages.append(message)
         if message["type"] in ("result", "error"):
             return messages
@@ -234,6 +250,59 @@ async def test_an_unknown_tool_is_an_error_not_a_spawn(tmp_path):
     assert message["type"] == "error"
     assert message["code"] == "unknown_tool"
     assert message["dispatch_id"] == "d12345678"
+
+
+async def test_an_edit_after_the_file_changed_is_refused_before_it_runs(tmp_path):
+    """A stale anchor is named before the tool spends a turn discovering it.
+
+    The guard is per session and per file: a read records the file's stamp, and
+    an edit refuses if the file moved since. Reading again makes the next edit
+    legal, which is the recovery the error tells the model to take.
+    """
+
+    transport = FakeTransport()
+    daemon = _daemon(tmp_path, _editing_host(tmp_path), transport)
+    target = tmp_path / "f.txt"
+    target.write_text("one\n", encoding="utf-8")
+    task = asyncio.create_task(daemon.run())
+    try:
+        await _until(lambda: transport.connection.sent)
+        transport.connection.incoming.put_nowait(
+            {
+                "type": "welcome",
+                "rpc_version": 2,
+                "user": "alice",
+                "machine": {"label": "ernest", "kind": "client"},
+            }
+        )
+        transport.connection.incoming.put_nowait(
+            _dispatch("d00000001", "fs_read", {"path": str(target)})
+        )
+        first = await _collect_until_result(transport.connection)
+        assert first[-1]["type"] == "result"
+        assert first[-1]["exit_code"] == 0
+        start = len(transport.connection.sent)
+
+        # A person or another session changes the file between the read and the
+        # edit. The old anchor is now a guess. Force a different mtime even on a
+        # filesystem whose timestamp resolution is coarser than one write.
+        target.write_text("two\n", encoding="utf-8")
+        stamp = target.stat().st_mtime_ns
+        import os
+
+        os.utime(target, ns=(stamp + 1_000_000, stamp + 1_000_000))
+
+        transport.connection.incoming.put_nowait(
+            _dispatch("d00000002", "fs_edit", {"path": str(target), "edits": []})
+        )
+        second = await _collect_until_result(transport.connection, start=start)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    assert second[-1]["type"] == "error"
+    assert second[-1]["code"] == "stale_read"
+    assert "fs_read" in second[-1]["message"]
 
 
 async def test_a_cancel_stops_the_process_and_reports_it(tmp_path):

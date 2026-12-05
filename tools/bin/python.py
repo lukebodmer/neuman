@@ -1,9 +1,10 @@
-"""Run a Python script in the working directory's own flake environment.
+"""Run a Python script in the working directory's own development environment.
 
-The environment is a *lookup*, not a privilege. `nix-direnv` has already
-realised the project's flake and left the result on disk as declarative text, so
-resolving it needs no evaluator, no network and no store write. The tool parses
-that text, carries the variables an interpreter needs, and execs it.
+The environment is a *lookup*, not a privilege. A `.direnv` cache is text
+`nix-direnv` has already left on disk, and a `.venv` is an interpreter already
+on disk; resolving either needs no evaluator, no network and no store write.
+The tool parses the cache, carries the variables an interpreter needs, and
+execs it.
 
 The parser is deliberately narrower than shell syntax, and that is the
 load-bearing part: `.direnv` lives inside the working directory, so *sourcing*
@@ -24,7 +25,8 @@ A directory that *declares* an environment — a `.envrc`, a `flake.nix` — and
 has not built it is a refusal. Running against a bare interpreter there would
 silently lack the packages the project means to provide, failing as a
 `ModuleNotFoundError` twenty lines in, which reads as a broken tool rather than
-an environment nobody built.
+an environment nobody built. The refusal names the manager, because a flake-only
+project needs `nix develop -c` rather than direnv's “re-enter the directory”.
 
 A directory that declares nothing is not a failure at all. Most directories are
 not projects: they hold the data a script is pointed at, and the common case
@@ -80,6 +82,49 @@ ADVICE = {
     "no_such_directory": "Check the path, or use fs_list to find the project.",
 }
 
+# `env_unrealised` has one action for a `.envrc` project and another for a
+# flake-only project. The resolver's manager is what tells them apart; the
+# reason alone cannot.
+_MANAGER_ADVICE = {
+    "nix-flake": (
+        "This is a Nix flake with no realised direnv cache and no `.envrc`. "
+        "Run Python through `shell` as `nix develop -c python3 ...`; that "
+        "evaluates the flake and may build or download, so treat it as an "
+        "action. Do not ask the user to re-enter the directory."
+    ),
+    "nix-shell": (
+        "This is a Nix shell project that has not been built. Run Python "
+        "through `shell` as `nix-shell --run 'python3 ...'`; do not ask the "
+        "user to re-enter the directory."
+    ),
+    "venv": (
+        "This project has a `.venv` whose `bin/python` is not executable. "
+        "Recreate the venv, or run the interpreter it names directly; do not ask "
+        "the user to re-enter the directory."
+    ),
+    "uv": "This project uses uv. Run `uv run python3 ...` through `shell`.",
+    "poetry": "This project uses Poetry. Run `poetry run python3 ...` through `shell`.",
+    "conda": "This project uses conda. Run `conda run python3 ...` through `shell`.",
+}
+
+
+def advice_for(error: EnvError) -> str | None:
+    """The action sentence for a resolver refusal, by reason and manager."""
+
+    manager = getattr(error, "manager", "none")
+    if error.reason == "env_unrealised" and manager in _MANAGER_ADVICE:
+        return _MANAGER_ADVICE[manager]
+    if error.reason in ("env_unrealised", "env_stale", "env_collected", "env_untrusted"):
+        if manager == "nix-flake":
+            return (
+                "This is a Nix flake with a direnv cache but no `.envrc` that "
+                "can rebuild it. Run Python through `shell` as `nix develop -c "
+                "python3 ...`; do not ask the user to re-enter the directory."
+            )
+        if manager == "nix-shell":
+            return _MANAGER_ADVICE["nix-shell"]
+    return ADVICE.get(error.reason)
+
 
 def main(argv: list[str]) -> int:
     if len(argv) != 2:
@@ -129,7 +174,7 @@ def main(argv: list[str]) -> int:
             # the first is what happened and the second is what to do, and a
             # model reading a single run-on sentence tends to act on neither.
             print(f"python: {error.reason}: {error.detail}", file=sys.stderr)
-            advice = ADVICE.get(error.reason)
+            advice = advice_for(error)
             if advice:
                 print(f"python: {advice}", file=sys.stderr)
             return 1

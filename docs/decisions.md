@@ -438,6 +438,31 @@ Final until explicitly reversed here, with a new entry.
   for it. The browser re-probes on every change,
   and a probe that cannot run draws nothing rather than drawing the last answer
   it had.
+  **The manager, not only the reason (amended 2026-12-05).** `env_unrealised`
+  had one sentence for every project shape, and the sentence was direnv's:
+  “ask the user to re-enter the directory so direnv can rebuild it.” A
+  `flake.nix`-only repository — this one and `/home/lj/system/nixos` are both
+  that — has no `.envrc`, so direnv can never rebuild it. The refusal now
+  carries a read-only manager (`direnv`, `nix-flake`, `nix-shell`, `venv`, `uv`,
+  `poetry`, `conda`, `node`): a `.envrc` keeps the direnv advice, while a flake
+  is told to run `nix develop -c '<command>'` through `shell` — for an unbuilt,
+  stale, collected or untrusted cache alike. That is still
+  D33's rule and not an exception to it: `python` and `env_probe` remain
+  lookups and never evaluate a flake; `nix develop` is an explicit shell
+  action, with the approval verdict and the audit entry every shell call gets.
+  The cost is real and is why this is not silent: `nix develop` evaluates and
+  may build repository-controlled Nix code, and may need network and store
+  writes. **`shell` is not claimed to run inside a realised `.direnv`.** It
+  inherits the client daemon's environment; the prompt now says only `python`
+  does. Merging the parsed cache into `shell` is a separate change, deliberately
+  not made here.
+  **A `.venv` is a lookup too.** A standard `.venv`/`venv` beside the project is
+  resolved to its own interpreter without evaluating anything; it is not a
+  `.direnv` and does not change the cache path above. A `.venv` project used to
+  report `no_environment` and run under the system Python, which is the
+  silent-wrong-interpreter failure N85 is about. `node` is deliberately not a
+  Python declaration: `node_modules` in a JavaScript project must not make
+  `python` refuse a folder that is not a Python project.
 
 - **D35 — The model catalog is a document, not a table.** Providers and models
   are the `providers` and `models` halves of the runtime baseline (D68), read per
@@ -2747,9 +2772,24 @@ Final until explicitly reversed here, with a new entry.
   Surviving a reconnect would need the hello to re-announce live jobs and the
   core to kill any it has no record of; that is not built. A task's agent step
   kills any job its session left when the step ends. Not built either: waking
-  an idle session when a job ends (it needs a turn with no user message), and a
-  `run_in_background` argument — the wait already does the job, and the model
-  would have to guess.
+  an idle session when a job ends (it needs a turn with no user message).
+  **`background` is now an explicit shell argument (amended 2026-12-05).** A
+  server started with `shell` used to pay the whole two-minute wait before it
+  became a job; 36 calls in the real archive did, 18 of them local HTTP servers
+  for mockups. The shell schema now offers `background: true`, and the client
+  detaches as soon as the process has started. The manifest declares the
+  capability (`background = true`) so no other tool grows the flag by accident.
+  The cost: a call that was going to fail immediately — a bad port, a missing
+  binary — now returns a job id and the failure arrives through `job_output`
+  instead of in the first result. The job is still capped by `lifetime_ms` and
+  still stoppable; only the moment control returns changed.
+  **An id the client no longer holds is not an error.** Jobs die with the
+  connection, so a client restart or a move to another machine leaves the
+  transcript naming an id the registry cannot find. `job_output` and `job_kill`
+  now answer that with exit 0 and “no longer tracked; re-run the command” — there
+  is nothing to look at or stop. A job that *does* exist in another session is
+  still refused (`no job ... in this session`), because the session fence is a
+  boundary and a forgotten id is not.
 
   **The person can see and stop a job, not only the model.** The daemon's own
   `/api` surface answers `GET /api/jobs` and `POST /api/jobs/{id}/stop` itself
@@ -4858,6 +4898,84 @@ Final until explicitly reversed here, with a new entry.
   runs is the failure D98 is about; the alert is the moment a person chooses.
   **Rejected: a custom updater UI.** Sparkle's is the platform's, and a second
   one would be a second place to get the signature check wrong.
+
+- **D142 — `fs_edit` accepts the model's shape, then matches the file's actual
+  bytes.** The archive had 73 `fs_edit` failures in 854 calls: 38 anchors that
+  did not appear, 20 edits that changed nothing, 5 `edits` values that were not
+  a list, and 5 ambiguous matches. The tool now normalises the envelope (a JSON
+  string, a single edit object, or the legacy top-level `old_text`/`new_text`),
+  treats `old_text == new_text` as a success that writes nothing when the text
+  is actually present (exactly or by the same unique fuzzy match), and on a miss
+  prints the closest actual block with line numbers instead of one guessed line.
+  **Matching is still exact first.** Only when no exact match exists does a
+  line-window normalisation try trailing whitespace, indentation, smart quotes,
+  Unicode dashes/spaces, and CRLF; the match must be unique, and the replacement
+  uses the original file's bytes and line ending. The preview and the write are
+  still one `plan()`, so the human approves the bytes that land on disk. The
+  cost: a near-match can still target the wrong unique block if the file has two
+  textually similar regions and the model supplied no distinguishing context;
+  the uniqueness check refuses that rather than guessing. The fuzzy chain is
+  deliberately narrow — not OpenDev's nine passes — because every extra pass is
+  one more way a near-match can be retargeted, and the approval diff is the
+  property worth protecting. Pi and OpenDev both found the same failure class.
+  **Read before edit is a guard, not a boundary.** The client daemon records the
+  mtime and size after a successful `fs_read`, and refuses an `fs_edit` whose
+  file changed since (a person, another session, or a formatter moved it). The
+  cost is a re-read when the file legitimately changed; the benefit is that a
+  stale anchor is named before the tool spends a turn discovering it as “does
+  not appear”. A file the daemon has never seen read is allowed, so an older
+  client or a fresh session is not locked out.
+
+- **D143 — `browse` opens a local mockup by path, not by a `file://` URL.** The
+  archive has 14 `file://` attempts, all refused, and 13 of those sessions then
+  started `python3 -m http.server`; 18 shell calls paid the full two-minute wait
+  for a mockup server. `browse` now takes `open_path` on `open`, resolves it with
+  `realpath`, and opens the resulting file URI in the same tab. The path is
+  checked against the account's **read** surfaces by a new manifest field
+  `read_paths`; the old `path` (screenshot output) is checked against **write**
+  surfaces via `paths`. This is why the manifest schema grew one optional field
+  and the snapshot output is no longer unchecked. `read_paths` does not change
+  `browse`'s `needs`: it is still a mutating tool that requires write to be
+  offered. What it changes is the check on `open_path`, which is read reach
+  rather than write reach, so a person whose write reach is narrower than their
+  read reach can preview a mockup without the read being widened. The cost: a
+  local page's JavaScript runs in Chromium's file origin, which is the same
+  reach the model already has through `fs_read` and `browse eval`; no socket,
+  host or network is added. **Rejected: accepting arbitrary `file://` URLs.** That would make a URL
+  parser the second path checker; a path argument goes through the one surface
+  check the client already implements.
+
+- **D144 — A server can be detached explicitly, and a shell can be a login
+  shell.** `shell` now offers `background: true` (immediate job; D98) and
+  `login: true` (`$SHELL -lc`, loading the user's profile). The archive had 36
+  full-wait detaches and `node`, `openssl`, `gh`, `nfpm` and `wmctrl` missing
+  from the daemon's PATH. The manifest declares `background = true`; only a tool
+  whose work is expected to outlive its wait may offer it. The cost of
+  `background`: a fast failure is reported as a job rather than in the first
+  result. The cost of `login`: profile startup and profile side effects, which
+  is why it is opt-in and not the default. **Rejected: auto-detecting every
+  server command.** A pattern list in the client would make a false positive
+  detach a command the model expected to finish, and the list would drift from
+  the model's vocabulary.
+
+- **D145 — The prompt states the work's facts and warns about credentials.**
+  The prompt now includes today's date, a disconnected-machine sentence when
+  `available` is None, and the working rules that the archive showed were
+  missing: batch independent calls, shell/python already start in the working
+  directory, read before editing, do not revert work you did not make, do not
+  `sleep` to poll a background job, and diagnose a refusal rather than handing
+  it back. A user message that matches a
+  known credential shape logs a `secret_warning` event and projects a Neuman
+  notice into the same turn; it does **not** redact the stored message.
+  **Git branch/status was considered and deferred.** `env_probe` has a
+  structural no-subprocess rule — it runs on every prompt build, and the test
+  asserts the import set — so a git status line needs its own cached probe, not
+  two more subprocesses inside that one. The prompt has no git field yet.
+  The cost of what shipped: the prompt grows by a few hundred bytes, the warning
+  leaves the secret in the log (which is why it tells the person to rotate it),
+  and a disconnected machine is a fact from `available`, not a live heartbeat —
+  it can go stale between the probe and the first call. Redaction was rejected
+  because it would break the record and the next turn that needs the value.
 
 ## Platform ground truth
 

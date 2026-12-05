@@ -113,7 +113,18 @@ def _sessions(payload: Any) -> str:
     # eighty-column terminal, and the admin read path resolves a unique prefix,
     # so what is printed here is what `session events` accepts. It did not used
     # to — only the full id resolved, and this comment claimed otherwise.
-    return _table(rows, ["ID", "ACCOUNT", "CREATED", "TITLE"])
+    table = _table(rows, ["ID", "ACCOUNT", "CREATED", "TITLE"])
+    total = payload.get("total")
+    offset = payload.get("offset", 0)
+    if isinstance(total, int) and isinstance(offset, int):
+        if total > offset + len(rows):
+            table += (
+                f"\nshowing {offset + 1}-{offset + len(rows)} of {total}; "
+                f"use --offset {offset + len(rows)} for more"
+            )
+        elif offset > 0 and not rows:
+            table += f"\nno sessions at offset {offset} (total {total})"
+    return table
 
 
 def _session_kinds(payload: Any) -> str:

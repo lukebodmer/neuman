@@ -5391,3 +5391,89 @@ alternative on a machine with no third-party apt source is no browser at all.
 - **The cost:** the suggestion is an estimate, and the tile remains `fit not
   measured` until a run at that policy; a per-preset measurement cannot cover
   every machine a hardware-tuned default can choose.
+
+### N220 — A flake-only repo was told to re-enter a directory with no `.envrc`
+- **What:** `python` in `/home/lj/projects/neuman` refused with “declares a
+  development environment that has not been built… ask the user to re-enter the
+  directory so direnv can rebuild it.” The repository has `flake.nix` and no
+  `.envrc`; direnv can never build it. The user had to type “you can use
+  `nix develop`; there is no direnv here” in 20 of 50 analysed sessions.
+- **Cause:** `env_unrealised` had one sentence for every project shape. The
+  manager that declared the environment (`.envrc`, `flake.nix`, `shell.nix`)
+  was thrown away before the prompt was composed, so a flake got direnv's
+  advice. The repository's own `AGENTS.md` said `nix develop` in the same
+  prompt; the later, more specific sentence won.
+- **Fix:** the resolver reports a read-only manager; the prompt says `nix
+  develop -c` for a flake and keeps direnv's advice for a `.envrc`. `python`
+  and `env_probe` still never evaluate a flake; the model runs `nix develop`
+  through `shell` as an explicit, approved action (D33 amendment).
+- **The lesson:** a refusal that names a cause is not enough if its advice
+  names an action the directory cannot support. Advice has to be selected by
+  the project shape, not only the failure state.
+- **The cost:** `nix develop` evaluates and may build repository-controlled
+  Nix code and may need network/store writes; that is why it is an action the
+  human can see, not a hidden lookup.
+
+### N221 — The prompt claimed `shell` ran inside a realised `.direnv`
+- **What:** the environment sentence said “`python` and `shell` run inside it.”
+  `python` does; `shell` inherits the client daemon's environment and never
+  reads the cache. A model running `pytest` or `ruff` through `shell` got the
+  daemon's PATH while the prompt said the project's environment was live.
+- **Cause:** the sentence was written when the resolver's environment was
+  assumed to apply to both tools, but only `python.py` builds the carried env.
+- **Fix:** the prompt now says only `python` runs inside it. Merging the parsed
+  `.direnv` environment into `shell` is a separate change and is deliberately
+  not claimed until it exists.
+- **The lesson:** a prompt that describes capability must be generated from the
+  same fact the tool uses; a sentence written beside the implementation is a
+  second description and drifts.
+- **The cost:** the model is told the truth but `shell` still does not get the
+  project's PATH. Until the merge, it must use `nix develop -c` or the
+  project's own commands.
+
+### N222 — Exact-match `fs_edit` lost 8.5% of calls
+- **What:** 73 of 854 `fs_edit` calls failed: 38 `old_text` anchors did not
+  appear, 20 were no-ops, 5 sent `edits` in the wrong shape, 5 were ambiguous.
+  26 retried the same tool; 18 fell back to `shell` and lost the diff preview.
+- **Cause:** the tool accepted only an exact byte match and one argument shape.
+  Models reconstruct blocks from memory, lose indentation or trailing spaces,
+  and some send a single edit object or a JSON string instead of an array.
+- **Fix:** normalise the envelope, treat a no-op as success, print the actual
+  closest block with line numbers, add a narrow line-window fuzzy chain with a
+  uniqueness check, and refuse an edit whose file changed since the daemon saw
+  a `fs_read` (D142).
+- **The lesson:** an edit tool's failure rate is a harness cost, not a model
+  failure. Pi and OpenDev both found the same categories; the fix is to accept
+  the shape the model actually sends and to show it the bytes it needs.
+- **The cost:** a fuzzy match can still retarget if the file has two similar
+  blocks and the model gave no context; uniqueness refuses rather than guesses.
+  A stale read costs a re-read.
+
+### N223 — A `file://` mockup was refused, so the model started a server
+- **What:** `browse open file:///…` returned “`url` must be an http or https
+  URL.” In 14 sessions the model then ran `python3 -m http.server`; 18 of the
+  36 full two-minute shell waits in the archive were those servers.
+- **Cause:** `browse` accepted only http/https, while the user's request was
+  literally “open this local mockup in a new tab.” The workaround was a local
+  server, a port, cleanup, and a two-minute wait.
+- **Fix:** `browse open` accepts `open_path`, a path checked against the read
+  surfaces; `shot`'s `path` is checked against the write surfaces (D143).
+- **The lesson:** a URL-only browser tool does not cover the browser's local
+  file case, and the workaround is more expensive than the missing feature.
+- **The cost:** a local page's JavaScript runs in Chromium's file origin; the
+  model already has that reach through `fs_read` and `browse eval`.
+
+### N224 — `browse shot` wrote to a path nothing checked
+- **What:** the browse manifest declared a `path` parameter for `shot` but no
+  `paths`, so the client's surface check returned immediately. The parameter
+  description said “must be inside your writable paths”; it was not enforced.
+- **Cause:** `paths` was added for the file tools and never added to `browse`
+  when `shot` was written. A tool that is mutating for `eval` was assumed to be
+  checked like a file tool.
+- **Fix:** `browse` declares `paths = ["path"]` (write) and `read_paths =
+  ["open_path"]` (read); the client checks both against the right surface.
+- **The lesson:** a parameter description is not a check. If a tool names a
+  path, the manifest must declare it or the policy surface is decorative.
+- **The cost:** opening a local mockup checks read reach, not write reach; a
+  person whose write reach is narrower than their read reach can preview
+  without being widened. `browse` itself still requires write to be offered.

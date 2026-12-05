@@ -778,6 +778,7 @@ def test_a_composed_prompt_names_where_each_section_came_from(surface, operator)
     assert [section["source"] for section in body["sections"]] == [
         "identity",
         "untrusted",
+        "working",
         "reach",
         "tools",
     ]

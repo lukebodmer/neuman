@@ -57,6 +57,7 @@ from .ports import (
 from .pricing import TurnCost, turn_cost
 from .prompt import DEFAULT_NAME, build_request, selected, wrap_untrusted
 from .reasoning import UnknownLevel, reasoning_fields, resolve_level
+from .secrets import find_secrets
 from .spill import persisted_note
 
 __all__ = ["Harness", "HarnessConfig", "TurnResult"]
@@ -470,23 +471,94 @@ def _bound_project_context(text: str) -> str:
 # into a script.
 _ENV_TOOL = "env_probe"
 
+# The reason says what is wrong; the manager says whose words the human needs
+# to hear. They are separate because a flake-only project has no `.envrc`, so
+# "re-enter the directory so direnv can rebuild it" is advice about a file that
+# cannot exist. The fix is `nix develop`, which is an explicit shell action, not
+# a lookup (D33's amendment).
 _ENV_ADVICE = {
-    "env_unrealised": (
-        "declares a development environment that has not been built, so the "
-        "project's own packages are not available"
-    ),
     "env_stale": (
         "has a development environment older than the flake defining it, so its "
-        "packages may not be the ones the project declares"
+        "packages may not be the ones the project declares."
     ),
     "env_collected": (
         "has a development environment whose store paths have been "
-        "garbage-collected, so its packages are not on disk"
+        "garbage-collected, so its packages are not on disk."
     ),
     "env_untrusted": (
-        "has a development-environment cache that nix did not write, which Neuman will not use"
+        "has a development-environment cache that nix did not write, which Neuman will not use."
     ),
 }
+
+_ENTRY_COMMAND = {
+    "uv": "uv run",
+    "poetry": "poetry run",
+    "conda": "conda run",
+}
+
+# A cache can be stale, collected or untrusted without a `.envrc` beside it.
+# These are the same explicit-action routes as an unbuilt flake; direnv cannot
+# rebuild a directory that has no `.envrc`.
+_CACHE_REBUILD = {
+    "nix-flake": (
+        "Run project commands through `shell` as `nix develop -c '<command>'`; "
+        "that evaluates the flake and may build or download."
+    ),
+    "nix-shell": "Run project commands through `shell` as `nix-shell --run '<command>'`.",
+}
+
+
+def _environment_advice(reason: str, manager: str) -> str:
+    """The sentence after "the working directory ...", chosen by manager.
+
+    `reason` and `manager` are both needed. The reason is the state; the
+    manager is the declaration that made the directory a project. A flake-only
+    project and a direnv project share `env_unrealised` but not the action that
+    fixes it.
+    """
+
+    if reason == "env_unrealised":
+        if manager == "nix-flake":
+            return (
+                "is a Nix flake with no realised direnv cache and no `.envrc`. Run "
+                "project commands through `shell` as `nix develop -c '<command>'`; "
+                "that evaluates the flake and may build or download, so treat it as "
+                "an action, not a lookup. Do not ask the user to re-enter the "
+                "directory."
+            )
+        if manager == "nix-shell":
+            return (
+                "declares a Nix shell that has not been built. Run project commands "
+                "through `shell` as `nix-shell --run '<command>'`. Do not ask the "
+                "user to re-enter the directory."
+            )
+        if manager == "venv":
+            return (
+                "has an unrealised `.venv` beside a declaration. Use the project's "
+                "`.venv/bin/python` for Python work; do not ask the user to re-enter "
+                "the directory."
+            )
+        if manager in _ENTRY_COMMAND:
+            return (
+                f"declares a {manager} environment that has not been realised. Run "
+                f"project commands through `shell` as `{_ENTRY_COMMAND[manager]} "
+                "'<command>'`; do not ask the user to re-enter the directory."
+            )
+        return (
+            "declares a development environment that has not been built, so the "
+            "project's own packages are not available. Ask the user to re-enter the "
+            "directory so direnv can rebuild it."
+        )
+
+    advice = _ENV_ADVICE.get(reason)
+    if not advice:
+        return ""
+    rebuild = _CACHE_REBUILD.get(manager)
+    if rebuild:
+        return f"{advice} {rebuild} Do not ask the user to re-enter the directory."
+    # These are cache states, so the cache is direnv's. The action is the
+    # user's: direnv allow, or re-enter so direnv rebuilds it.
+    return f"{advice} Ask the user to re-enter the directory so direnv can rebuild it."
 
 
 async def _probe_environment(
@@ -561,31 +633,38 @@ async def _probe_environment(
     if not isinstance(report, dict):
         return ""
 
+    parts: list[str] = []
     reason = report.get("reason")
     if reason == "ok":
         interpreter = report.get("interpreter")
+        # `python` runs inside the realised environment; `shell` does not load
+        # it yet. Saying both did was a false claim that the archive found: a
+        # test can fix the sentence, but only merging the cache into `shell`
+        # can make the stronger claim true.
         if isinstance(interpreter, str) and interpreter:
             # Naming the interpreter is what makes a later import error
             # answerable: the reader can see *which* Python the directory means.
-            return (
+            parts.append(
                 f"It has a realised development environment; its Python is {interpreter}. "
-                "`python` and `shell` run inside it."
+                "`python` runs inside it."
             )
-        return (
-            "It has a realised development environment, which `python` and `shell` run inside."
+        else:
+            parts.append(
+                "It has a realised development environment, which `python` runs inside."
+            )
+    else:
+        manager = report.get("manager")
+        advice = _environment_advice(
+            reason if isinstance(reason, str) else "",
+            manager if isinstance(manager, str) else "none",
         )
-
-    advice = _ENV_ADVICE.get(reason if isinstance(reason, str) else "")
-    if advice:
-        return (
-            f"Note: the working directory {advice}. Ask the user to re-enter the "
-            "directory so direnv can rebuild it, rather than working around it."
-        )
+        if advice:
+            parts.append(f"Note: the working directory {advice}")
 
     # `no_environment` and anything unrecognised. Saying "this is not a project"
     # would be noise in the overwhelmingly common case, and N85 is the record of
     # what treating it as a problem costs.
-    return ""
+    return " ".join(parts)
 
 
 def _tokens_of(usage: dict[str, Any] | None) -> int:
@@ -868,6 +947,7 @@ class Harness:
                 {"type": "build", "build_id": self.config.build_id},
             )
 
+        await self._warn_secrets(branch_id, message)
         logged = await self._log(branch_id, "user_message", {"content": message})
         await self._emit({"type": "user_message", "content": message, "seq": logged.seq})
 
@@ -1133,6 +1213,7 @@ class Harness:
                 target, history_tokens, reservation.tokens
             )
 
+            available_tools = self.execution.available(actor.name, actor.machine)
             request = build_request(
                 model=target.provider_model,
                 user=actor.name,
@@ -1179,8 +1260,11 @@ class Harness:
                 # model is not told about a tool the machine in front of it has
                 # no program for. `None` when no client is connected, which
                 # advertises the granted set and lets the dispatch report what is
-                # actually wrong.
-                available=self.execution.available(actor.name, actor.machine),
+                # actually wrong. The same fact is stated in the prompt, so a
+                # session that moved computers learns it before the first failed
+                # call rather than one refusal at a time.
+                available=available_tools,
+                machine_connected=available_tools is not None,
             )
             # Asked for in this provider's dialect, which is the only thing
             # `reasoning_fields` knows how to decide. Merged after the request
@@ -2878,6 +2962,7 @@ class Harness:
         for steer in inbox.drain_steers():
             if not steer.content:
                 continue
+            await self._warn_secrets(branch_id, steer.content)
             logged = await self._log(branch_id, "user_message", {"content": steer.content})
             frame: dict[str, Any] = {
                 "type": "user_message",
@@ -2887,6 +2972,27 @@ class Harness:
             if steer.client_id:
                 frame["client_id"] = steer.client_id
             await self._emit(frame)
+
+    async def _warn_secrets(self, branch_id: str, text: str) -> None:
+        """Log a credential shape before the user message it belongs to.
+
+        Before, so the projection folds the notice into the same user turn
+        instead of leaving it for the next. Names, never values; redacting the
+        stored message would break the record and the next turn that needs the
+        value, which is why this warns rather than rewrites.
+        """
+
+        secrets = find_secrets(text)
+        if not secrets:
+            return
+        _log.warning(
+            f"user message in {branch_id} contains credential shapes: {', '.join(secrets)}"
+        )
+        await self._log(
+            branch_id,
+            "harness_event",
+            {"type": "secret_warning", "kinds": secrets},
+        )
 
     async def _log(self, branch_id: str, kind: str, payload: dict[str, Any]) -> EventRecord:
         return await events.append(

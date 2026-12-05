@@ -96,10 +96,16 @@ class Tool:
     max_output_bytes: int = DEFAULT_MAX_OUTPUT_BYTES
     persist_output: bool = True
     mutating: bool = False
-    # Parameter names whose values are filesystem paths. Declared by the
-    # manifest so the host has one source for which arguments to check; a tool
-    # that declares none is simply not checked.
+    # Parameter names whose values are filesystem paths. `paths` follows the
+    # tool's `mutating` flag (write for a mutating tool, read otherwise).
+    # `read_paths` is always checked against the read surfaces, which is what
+    # lets one tool both open a file for reading and write a screenshot
+    # without making the read require write permission.
     paths: tuple[str, ...] = ()
+    read_paths: tuple[str, ...] = ()
+    # The manifest's schema offers a `background` flag and the call may set it.
+    # Only a tool whose work is expected to outlive its wait declares this.
+    background: bool = False
     daemon: bool = False
 
 
@@ -279,6 +285,7 @@ class ToolHost:
             lifetime_ms=lifetime,
             max_output_bytes=tool.max_output_bytes,
             persist_output=tool.persist_output,
+            background=bool(args.get("background")) if tool.background else False,
         )
 
     def _check_paths(
@@ -302,29 +309,37 @@ class ToolHost:
         misses.
         """
 
-        if not tool.paths:
+        if not tool.paths and not tool.read_paths:
             return
         if surfaces is None:
             raise PathOutsideSurface(
                 f"{tool.name} takes a path and the core sent no surfaces to check it against"
             )
 
-        allowed = list(surfaces.get("write" if tool.mutating else "read", []))
-        if not tool.mutating:
-            allowed.extend(d for d in (self._spill_dir, self._drops_dir) if d is not None)
         base = cwd or os.getcwd()
-        for parameter in tool.paths:
-            value = args.get(parameter)
-            if not isinstance(value, str) or not value:
-                # An absent or non-string path is the tool's own error to
-                # report; this check is about reach, not shape.
-                continue
-            candidate = value if os.path.isabs(value) else os.path.join(base, value)
-            if not _within(candidate, allowed):
-                raise PathOutsideSurface(
-                    f"{parameter}={value!r} is outside the paths this account may "
-                    f"{'write' if tool.mutating else 'read'}"
-                )
+
+        def check(parameters: tuple[str, ...], mode: str, allowed: list[str]) -> None:
+            for parameter in parameters:
+                value = args.get(parameter)
+                if not isinstance(value, str) or not value:
+                    # An absent or non-string path is the tool's own error to
+                    # report; this check is about reach, not shape.
+                    continue
+                candidate = value if os.path.isabs(value) else os.path.join(base, value)
+                if not _within(candidate, allowed):
+                    raise PathOutsideSurface(
+                        f"{parameter}={value!r} is outside the paths this account may {mode}"
+                    )
+
+        read_allowed = list(surfaces.get("read", []))
+        read_allowed.extend(d for d in (self._spill_dir, self._drops_dir) if d is not None)
+        # `paths` is the tool's main surface: write for a mutating tool, read
+        # for a read-only one. `read_paths` is explicit and never widened.
+        if tool.mutating:
+            check(tool.paths, "write", list(surfaces.get("write", [])))
+        else:
+            check(tool.paths, "read", read_allowed)
+        check(tool.read_paths, "read", read_allowed)
 
 
 def _load(manifests_dir: Path) -> dict[str, Tool]:
@@ -397,6 +412,8 @@ def _load(manifests_dir: Path) -> dict[str, Tool]:
             ),
             mutating=bool(section.get("mutating", False)),
             paths=_string_list(section.get("paths"), manifest, "paths"),
+            read_paths=_string_list(section.get("read_paths"), manifest, "read_paths"),
+            background=_bool(section.get("background"), False, manifest, "background"),
         )
     return tools
 

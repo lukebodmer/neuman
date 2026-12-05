@@ -1,4 +1,4 @@
-"""Replace exact regions of a file, leaving the rest alone.
+"""Replace regions of a file, leaving the rest alone.
 
 The tool the research session needed and did not have. `fs_write` can only
 replace a file whole, so iterating on one function meant re-sending the entire

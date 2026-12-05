@@ -280,10 +280,15 @@ more.
 - **Long-running commands become tracked background jobs.** Approval covers a
   command's words, not its duration. A `shell`, `python` or `git` call still
   running at its wait becomes a background job that may run for up to an hour
-  (D98). It is recorded when it detaches and when it ends, and the model, the
-  person or the client can stop it. Jobs are tracked by their process group: a
-  process that deliberately detaches itself (`setsid`) leaves that tracking, and
-  if the client itself is killed outright, its jobs run on until they finish.
+  (D98). A `shell` call may also ask to detach immediately (`background: true`),
+  which changes when the model gets control back, not whether the work is
+  tracked (D144). It is recorded when it detaches and when it ends, and the
+  model, the person or the client can stop it. An id the client no longer holds
+  — after a restart or a move — is reported as no longer tracked rather than
+  as an error; a job in another session is still refused. Jobs are tracked by
+  their process group: a process that deliberately detaches itself (`setsid`)
+  leaves that tracking, and if the client itself is killed outright, its jobs
+  run on until they finish.
 - **The record holds what each client reports.** A client's reported effects
   are chained in an order that cannot be altered afterwards, together with the
   client that reported them. The record is of the report; the effect itself
@@ -326,7 +331,12 @@ more.
   decides whether they are right.
 - **Browsing uses the client's own browser.** A Neuman-owned profile is the
   default; copying the person's own profile, with their signed-in sessions, is
-  an explicit opt-in (D31).
+  an explicit opt-in (D31). Opening a local mockup takes a path argument, not a
+  `file://` URL: the client checks it against the account's read surfaces and
+  the browser opens it (D143). `shot` writes to a path checked against the
+  write surfaces. A local page's JavaScript runs in Chromium's file origin,
+  which is the same reach the model already has through `fs_read` and `browse
+  eval`; no new socket or host is involved.
 - **A package's application runs as the person.** `blender` and `slicer` run
   Python the model writes inside the person's own Blender or 3D Slicer, with the
   reach of the `python` tool and an approval in front of it. Each `blender` call
@@ -351,11 +361,24 @@ more.
 - **A fork branches the conversation, not the world.** What happened before the
   fork (files written, approvals given) stays done, and the interface says so.
 - **An approved edit is checked again when it is written.** `fs_edit` refuses if
-  the text it was changing has moved since the preview. `fs_write` replaces a
-  file whole, including any change made while the person was deciding.
+  the text it was changing has moved since the preview. The client also refuses
+  an edit whose file changed since the session last read it, so a stale anchor
+  is named before the tool runs (D142). A narrow fuzzy match is allowed only
+  when it is unique; the replacement uses the file's actual bytes and the
+  preview and write are one plan, so the diff shown is the diff written. A
+  no-op edit succeeds without touching the inode. `fs_write` replaces a file
+  whole, including any change made while the person was deciding.
 - **Local models keep conversations on site; hosted ones do not.** A local model
   is served on loopback by `neuman-runtime`, so the conversation never leaves
   the machine. Anything sent to a hosted provider goes to that provider.
+- **A pasted credential is recorded, and the model is warned.** Session events
+  store what the person types, including a token or key. A recognised credential
+  shape logs a `secret_warning` event and the projection adds a Neuman notice to
+  the same turn: do not repeat it, tell the person it is in the transcript and
+  should be rotated if live. It is a warning, not redaction: the record keeps
+  the message, so the transcript is as sensitive as shell history and the
+  retention/purge controls apply. The alternative — rewriting the user's
+  message — would break the record and the next turn that needs the value.
 - **Two facts about the server are public.** `/healthz` and `/versions` answer
   without a session, because the callers that need them — a probe, and `doctor`
   on a machine whose session may be exactly what is broken — cannot present

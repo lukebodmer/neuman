@@ -44,6 +44,7 @@ import json
 import os
 import sys
 import tempfile
+import unicodedata
 from dataclasses import dataclass
 from typing import Any
 
@@ -91,6 +92,10 @@ class Plan:
     created: bool
     old_bytes: int
     new_bytes: int
+    # False when an edit resolved to the bytes already on disk. That is a
+    # success, not a refusal: the intended state holds. It is still a distinct
+    # state so the tool can say so and skip the write.
+    changed: bool = True
 
     def structured(self) -> dict[str, Any]:
         """The human-facing half of a result, for the structured channel."""
@@ -116,6 +121,8 @@ class Plan:
         no message, and editing the wording later must not be able to cause it.
         """
 
+        if not self.changed:
+            return f"no change: {self.path} already has this text"
         if preview:
             verb = "would create" if self.created else "would replace"
         else:
@@ -128,7 +135,11 @@ def _read(path: str) -> tuple[str, bool]:
     """Current contents, and whether the file is new."""
 
     try:
-        with open(path, encoding="utf-8") as stream:
+        # `newline=""` keeps a CRLF file's terminators in the text. The
+        # matcher and the writer then work on the bytes the file actually has;
+        # a plain text read would turn every CRLF into LF and silently rewrite
+        # the whole file on the first edit.
+        with open(path, encoding="utf-8", newline="") as stream:
             return stream.read(), False
     except FileNotFoundError:
         return "", True
@@ -142,14 +153,135 @@ def _read(path: str) -> tuple[str, bool]:
         ) from error
 
 
-def _closest_line(haystack: str, needle: str) -> str | None:
-    """The nearest existing line to a failed match, as a correction hint."""
+def _normalise_line(line: str) -> str:
+    """One line with the drift models introduce removed, not rewritten.
 
-    lines = needle.strip().splitlines()
-    if not lines:
+    The match is still required to be unique and the replacement still uses the
+    actual bytes in the file; this only decides *whether* a line is the one the
+    model meant. Trailing whitespace, indentation, smart quotes, Unicode dashes
+    and exotic spaces are the observed categories (Pi's edit chain names the
+    same ones).
+    """
+
+    text = unicodedata.normalize("NFKC", line).strip()
+    return (
+        text.replace("\u2018", "'")
+        .replace("\u2019", "'")
+        .replace("\u201a", "'")
+        .replace("\u201b", "'")
+        .replace("\u201c", '"')
+        .replace("\u201d", '"')
+        .replace("\u201e", '"')
+        .replace("\u201f", '"')
+        .replace("\u2010", "-")
+        .replace("\u2011", "-")
+        .replace("\u2012", "-")
+        .replace("\u2013", "-")
+        .replace("\u2014", "-")
+        .replace("\u2015", "-")
+        .replace("\u2212", "-")
+        .replace("\u00a0", " ")
+        .replace("\u202f", " ")
+        .replace("\u205f", " ")
+        .replace("\u3000", " ")
+    )
+
+
+def _fuzzy_locate(content: str, old: str) -> tuple[int, int, int] | None:
+    """Locate `old` allowing whitespace and typography drift.
+
+    Returns `(start, end, matches)` in original offsets, or None. The block is
+    matched line by line; a normalized line window that occurs once is safe to
+    replace because the caller writes the actual file text, not the normalized
+    view. More than one occurrence is refused rather than guessed.
+    """
+
+    wanted = [_normalise_line(line) for line in old.strip().splitlines()]
+    if not wanted or not any(wanted):
         return None
-    matches = difflib.get_close_matches(lines[0], haystack.splitlines(), n=1, cutoff=0.6)
-    return matches[0] if matches else None
+
+    lines = content.splitlines(keepends=True)
+    starts: list[int] = []
+    offset = 0
+    for line in lines:
+        starts.append(offset)
+        offset += len(line)
+    starts.append(offset)
+
+    matches: list[tuple[int, int]] = []
+    for index in range(0, len(lines) - len(wanted) + 1):
+        window = [_normalise_line(line) for line in lines[index : index + len(wanted)]]
+        if window == wanted:
+            matches.append((starts[index], starts[index + len(wanted)]))
+
+    if not matches:
+        return None
+    start, end = matches[0]
+    return start, end, len(matches)
+
+
+def _line_ending_at(content: str, offset: int) -> str:
+    """The line ending of the line containing `offset`."""
+
+    newline = content.find("\n", offset)
+    if newline <= 0:
+        return "\n"
+    return "\r\n" if content[newline - 1] == "\r" else "\n"
+
+
+def _preserve_indent(new: str, original: str) -> str:
+    """Carry the matched line's indentation onto `new` when it omitted it.
+
+    The fuzzy chain exists because a model reconstructs a block from memory;
+    the common loss is the leading indentation, not the tokens. If the model
+    supplied its own indentation, leave it alone — it may be intentionally
+    changing nesting.
+    """
+
+    first = original.splitlines()[0] if original.splitlines() else ""
+    indent = first[: len(first) - len(first.lstrip())]
+    if not indent or not new:
+        return new
+    if new[0].isspace():
+        return new
+    lines = new.splitlines()
+    body = "\n".join(indent + line if line.strip() else line for line in lines)
+    if new.endswith("\n"):
+        body += "\n"
+    return body
+
+
+def _closest_block(haystack: str, needle: str, *, context: int = 3) -> str | None:
+    """A copy-pasteable block around the nearest match, with line numbers.
+
+    A single closest line is often enough to identify the region and not enough
+    to repair the anchor: the model needs the exact whitespace and the lines
+    around it. The block is the actual file text, so the next `old_text` can be
+    copied from this refusal rather than reconstructed from memory.
+    """
+
+    lines = haystack.splitlines()
+    wanted = needle.strip().splitlines()
+    if not lines or not wanted:
+        return None
+
+    # Find the window whose normalized lines best match the wanted lines, not
+    # just the first line: a one-line hint can point at the wrong occurrence.
+    best_at = 0
+    best_score = -1.0
+    width = max(1, len(wanted))
+    for start in range(len(lines)):
+        window = [line.strip() for line in lines[start : start + width]]
+        score = difflib.SequenceMatcher(None, window, [line.strip() for line in wanted]).ratio()
+        if score > best_score:
+            best_score = score
+            best_at = start
+
+    start = max(0, best_at - context)
+    end = min(len(lines), best_at + width + context)
+    return "\n".join(
+        f"{number:>5} | {lines[number - 1]}" for number in range(start + 1, end + 1)
+    )
 
 
 def _resolve(content: str, edits: list[Any], path: str) -> str:
@@ -170,24 +302,69 @@ def _resolve(content: str, edits: list[Any], path: str) -> str:
                 "whole file; to insert, anchor on a line that is already there."
             )
         if old == new:
-            raise EditError(f"edits[{index}] changes nothing: old_text == new_text.")
+            # The intended state already holds. A refusal here costs a turn and
+            # teaches the model that re-applying an edit is an error; the file
+            # is not touched and the caller still gets the success it wanted.
+            # It holds only if the text is actually there: a no-op with a typo
+            # is a missed edit, not a success.
+            if content.count(old) == 0 and _fuzzy_locate(content, old) is None:
+                block = _closest_block(content, old)
+                advice = f"\nThe closest block in the file is:\n{block}" if block else ""
+                raise EditError(
+                    f"edits[{index}]: `old_text` does not appear in {path}, even "
+                    f"allowing for whitespace and typography differences.{advice}"
+                )
+            continue
 
         count = content.count(old)
         if count == 0:
-            hint = _closest_line(content, old)
-            advice = f" The closest line in the file is {hint!r}." if hint else ""
-            raise EditError(
-                f"edits[{index}]: `old_text` does not appear in {path}. It must match "
-                f"exactly, including whitespace and indentation.{advice}"
-            )
-        if count > 1:
-            raise EditError(
-                f"edits[{index}]: `old_text` appears {count} times in {path}. Include enough "
-                "surrounding context to name one place uniquely."
-            )
+            fuzzy = _fuzzy_locate(content, old)
+            if fuzzy is None:
+                block = _closest_block(content, old)
+                advice = f"\nThe closest block in the file is:\n{block}" if block else ""
+                raise EditError(
+                    f"edits[{index}]: `old_text` does not appear in {path}, even "
+                    f"allowing for whitespace and typography differences.{advice}"
+                )
+            start, end, matches = fuzzy
+            if matches > 1:
+                raise EditError(
+                    f"edits[{index}]: `old_text` appears {matches} times in {path} "
+                    "allowing for whitespace or typography differences. Include enough "
+                    "surrounding context to name one place uniquely."
+                )
+            # The match is in original offsets; keep the file's indentation
+            # and line ending rather than silently flattening or converting it.
+            original = content[start:end]
+            new = _preserve_indent(new, original)
+            ending = _line_ending_at(content, start)
+            # Normalise whatever the model sent before applying the file's own
+            # terminator; otherwise a CRLF `new_text` would become CRCRLF.
+            new = new.replace("\r\n", "\n").replace("\r", "\n")
+            if ending != "\n":
+                new = new.replace("\n", ending)
+            # A whole-line fuzzy match includes the line terminator. If the
+            # replacement is deleting the line, do not leave a blank one; if it
+            # has text without a terminator, keep the original so the edit does
+            # not join two lines.
+            if original.endswith("\n") and new and not new.endswith("\n"):
+                new += ending
+        else:
+            if count > 1:
+                raise EditError(
+                    f"edits[{index}]: `old_text` appears {count} times in {path}. Include "
+                    "enough surrounding context to name one place uniquely."
+                )
+            start = content.index(old)
+            end = start + len(old)
+            # An exact match can still be in a CRLF file; keep the replacement's
+            # own line breaks in the file's convention rather than mixing them.
+            ending = _line_ending_at(content, start)
+            new = new.replace("\r\n", "\n").replace("\r", "\n")
+            if ending != "\n":
+                new = new.replace("\n", ending)
 
-        start = content.index(old)
-        resolved.append((start, start + len(old), new))
+        resolved.append((start, end, new))
 
     resolved.sort()
     for (_, a_end, _), (b_start, _, _) in itertools.pairwise(resolved):
@@ -280,11 +457,32 @@ def number_diff(diff: str) -> list[dict[str, Any]]:
     return rows
 
 
+def _normalise_edits(edits: Any) -> list[Any]:
+    """Accept the shapes models actually send, then validate as one list.
+
+    Pi's edit tool found the same three shapes: a JSON string instead of an
+    array, a single edit object instead of a one-element array, and a legacy
+    top-level `old_text`/`new_text`. Normalising here is cheaper than refusing
+    a call the model meant, and it keeps `_resolve`'s input a single shape.
+    """
+
+    if isinstance(edits, str):
+        try:
+            edits = json.loads(edits)
+        except json.JSONDecodeError as error:
+            raise EditError(f"`edits` is a string that is not JSON: {error}") from None
+    if isinstance(edits, dict):
+        edits = [edits]
+    if not isinstance(edits, list):
+        raise EditError("`edits` must be a list, a single edit object, or a JSON string")
+    return edits
+
+
 def plan(
     path: str,
     *,
     content: str | None = None,
-    edits: list[Any] | None = None,
+    edits: Any = None,
 ) -> Plan:
     """What writing to `path` would do, and the bytes that would do it.
 
@@ -308,6 +506,7 @@ def plan(
                 f"{path} does not exist, so there is nothing to edit. Use fs_write to "
                 "create it."
             )
+        edits = _normalise_edits(edits)
         if not edits:
             raise EditError("`edits` is empty.")
         new = _resolve(current, edits, path)
@@ -322,6 +521,7 @@ def plan(
         created=created,
         old_bytes=len(current.encode("utf-8")),
         new_bytes=len(new.encode("utf-8")),
+        changed=new != current,
     )
 
 
@@ -372,13 +572,25 @@ def run(name: str, argv: list[str], *, whole_file: bool) -> int:
             intent = plan(path, content=content)
         else:
             edits = args.get("edits")
-            if not isinstance(edits, list):
-                print(f"{name}: `edits` must be a list", file=sys.stderr)
-                return 2
+            if edits is None and isinstance(args.get("old_text"), str):
+                # The legacy single-edit shape some models emit. It is cheaper
+                # to accept it than to spend a turn correcting the envelope.
+                edits = {
+                    "old_text": args.get("old_text"),
+                    "new_text": args.get("new_text"),
+                }
             intent = plan(path, edits=edits)
     except EditError as error:
         print(f"{name}: {error}", file=sys.stderr)
         return 1
+
+    if not intent.changed and not whole_file:
+        # The edit resolved to the bytes already on disk. Report the success and
+        # do not replace the inode for nothing. `fs_write` is not included: it
+        # promises to write the file, and a caller may be using it to create an
+        # empty file or to force a fresh inode.
+        report(intent, preview=preview)
+        return 0
 
     if preview:
         # The dry run. Nothing touches the filesystem after this point, which is

@@ -35,6 +35,7 @@ import base64
 import json
 import os
 import sys
+from pathlib import Path
 
 from browse_cdp import CdpError, Endpoint, Session, create_page, has_page
 
@@ -154,9 +155,29 @@ def _search(session: Session, args: dict) -> int:
 
 
 def _open(session: Session, args: dict) -> int:
+    open_path = args.get("open_path")
+    if isinstance(open_path, str) and open_path:
+        if not os.path.isabs(open_path):
+            print("browse: `open_path` must be an absolute path", file=sys.stderr)
+            return 2
+        if not os.path.isfile(open_path):
+            print(f"browse: no such file: {open_path}", file=sys.stderr)
+            return 1
+        # A file URI from the resolved path, not from a model-supplied string:
+        # the client tool host already checked the path argument against the
+        # readable surfaces, and this is the one conversion that keeps it a
+        # path check rather than a second URL parser.
+        session.navigate(Path(open_path).resolve().as_uri())
+        session.settle()
+        print(f"{session.evaluate('document.title')}\n{session.evaluate('location.href')}")
+        return 0
+
     url = args.get("url")
     if not isinstance(url, str) or not url.startswith(("http://", "https://")):
-        print("browse: `url` must be an http or https URL", file=sys.stderr)
+        print(
+            "browse: pass `url` (http or https) or `open_path` (a local file)",
+            file=sys.stderr,
+        )
         return 2
 
     session.navigate(url)

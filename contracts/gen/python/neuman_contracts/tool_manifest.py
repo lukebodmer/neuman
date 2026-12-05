@@ -94,6 +94,11 @@ SCHEMA = json.loads(r"""
     }
    ],
    "properties": {
+    "background": {
+     "default": false,
+     "description": "This tool's parameter schema offers a `background` boolean, and when a call sets it the client detaches immediately instead of waiting for `wait_ms`. Only a tool whose work is expected to outlive its wait should declare it \u2014 a shell command that starts a server is the case it exists for. The job is still recorded, capped by `lifetime_ms`, and stoppable (D98); the flag changes when the model gets control back, not whether the work is tracked.",
+     "type": "boolean"
+    },
     "critical": {
      "description": "Always ask for a verdict, even under auto_accept 'yolo'. Names the consequence rather than a property: it was `irreversible`, which was true of `move` and a lie about anything else needing a human in the loop \u2014 reading the whole appliance is critical without being undoable.",
      "type": "boolean"
@@ -161,7 +166,7 @@ SCHEMA = json.loads(r"""
      "type": "object"
     },
     "paths": {
-     "description": "Parameter names whose values are filesystem paths. The client resolves each with `realpath` and refuses one outside the account's declared surfaces before the tool runs, so a symlink inside a granted directory that points out of it is caught where a lexical check would miss it. A guardrail against a confused or injected model rather than a boundary: `shell` and `python` can reach anything the user can, and a tool that declares no paths is not checked at all.",
+     "description": "Parameter names whose values are filesystem paths. The client resolves each with `realpath` and refuses one outside the account's declared surfaces before the tool runs, so a symlink inside a granted directory that points out of it is caught where a lexical check would miss it. A guardrail against a confused or injected model rather than a boundary: `shell` and `python` can reach anything the user can, and a tool that declares no paths is not checked at all. A mutating tool checks `paths` against the write surfaces.",
      "items": {
       "type": "string"
      },
@@ -172,6 +177,14 @@ SCHEMA = json.loads(r"""
      "default": true,
      "description": "True (the default) means output past a small preview is written to a file in the client's spill directory, which the read tools reach whatever the account's surfaces, and the model is handed the preview plus the path. False is for tools that bound their own output by the caller's arguments and deliver it inline \u2014 a paging reader, a search result \u2014 and for tools whose stdout the server transforms rather than shows, such as an image's base64 or a write's diff. A tool that never declares it persists, because the failure of delivering a huge result inline is the one this field exists to prevent.",
      "type": "boolean"
+    },
+    "read_paths": {
+     "description": "Parameter names whose values are filesystem paths that are always checked against the account's *read* surfaces, even when the tool is mutating. This exists for a tool that both reads a local file and writes an output \u2014 `browse` opens a mockup named by `open_path` while `shot` writes a PNG named by `path` \u2014 so the read is checked against read reach rather than write reach. It does not change the tool's `needs`: a mutating tool still requires write to be offered at all. A tool with no `read_paths` is not checked for read-only path arguments.",
+     "items": {
+      "type": "string"
+     },
+     "type": "array",
+     "uniqueItems": true
     },
     "returns_image": {
      "default": false,

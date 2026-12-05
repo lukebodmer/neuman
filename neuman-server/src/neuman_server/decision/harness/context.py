@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -94,6 +95,12 @@ CHARS_PER_TOKEN = 4
 # does (`ESTIMATED_IMAGE_CHARS = 4800`, `packages/ai/src/utils/estimate.ts`).
 ESTIMATED_IMAGE_CHARS = 4800
 
+# A file read older than the kept tail is replaced by a pointer when it is large
+# enough to be worth the turn to re-read. The threshold is deliberately low:
+# the point is to stop a long session carrying every source file it ever looked
+# at, not to hide small snippets a later step may still be reasoning about.
+MASK_READ_TOKENS = 256
+
 # A base64 image URL in a content-part array. Matched on the scheme so the
 # redaction cannot catch ordinary text that happens to contain "image".
 _IMAGE_URL_PREFIX = "data:image/"
@@ -140,6 +147,53 @@ def _estimate_message_chars(message: dict[str, Any]) -> int:
     count = [0]
     chars = len(json.dumps(_redact_images(message, count), sort_keys=True))
     return chars + count[0] * ESTIMATED_IMAGE_CHARS
+
+
+def _read_call_paths(messages: Sequence[dict[str, Any]]) -> dict[str, str]:
+    """`tool_call_id` → path for every `fs_read` call in this history."""
+
+    paths: dict[str, str] = {}
+    for message in messages:
+        if message.get("role") != "assistant":
+            continue
+        for call in message.get("tool_calls") or []:
+            function = call.get("function") or {}
+            if function.get("name") != "fs_read":
+                continue
+            try:
+                arguments = json.loads(function.get("arguments") or "{}")
+            except (TypeError, ValueError):
+                continue
+            path = arguments.get("path")
+            call_id = call.get("id")
+            if isinstance(path, str) and path and isinstance(call_id, str) and call_id:
+                paths[call_id] = path
+    return paths
+
+
+# `fs_read`'s own paging footer, which names the range and the next offset.
+_READ_FOOTER = re.compile(
+    r"\[showing lines (\d+)-(\d+) of (\d+); use offset=(\d+) to continue\]"
+)
+
+
+def _read_stub(path: str, content: str) -> str:
+    """A pointer that keeps the path and page, not the bytes.
+
+    The event log still holds the result, and the file is on the user's disk;
+    a model that needs the text again spends a read, which is cheaper than
+    every later turn carrying it. The stub names the range so the re-read can
+    ask for the same page rather than the whole file.
+    """
+
+    match = _READ_FOOTER.search(content)
+    if match:
+        start, end, total, offset = match.groups()
+        return (
+            f"[older fs_read result elided: {path} lines {start}-{end} of {total}; "
+            f"read again with offset={offset} if needed]"
+        )
+    return f"[older fs_read result elided: {path}; read it again if needed]"
 
 
 def _render_content(content: Any) -> str:
@@ -417,6 +471,7 @@ class ContextManager:
 
         masked = list(messages)
         changed = False
+        read_paths = _read_call_paths(messages)
         for index in range(edge):
             message = masked[index]
             if message.get("role") != "tool":
@@ -426,6 +481,13 @@ class ContextManager:
             if stub is not None and stub != content:
                 masked[index] = {**message, "content": stub}
                 changed = True
+                continue
+            path = read_paths.get(str(message.get("tool_call_id") or ""))
+            if path is not None and estimate_tokens([message]) > MASK_READ_TOKENS:
+                stub = _read_stub(path, content)
+                if stub != content:
+                    masked[index] = {**message, "content": stub}
+                    changed = True
         return masked, changed
 
     # -- compact -------------------------------------------------------------

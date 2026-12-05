@@ -400,7 +400,9 @@ class FakeAgentSessions:
                 counts[row.account_id] = counts.get(row.account_id, 0) + 1
         return counts
 
-    async def list_for_account(self, account_id: str, *, sort: str, limit: int = 50):
+    async def list_for_account(
+        self, account_id: str, *, sort: str, limit: int = 50, offset: int = 0
+    ):
         """Scoped, ordered and limited the way the real statement is.
 
         The order and the limit are modelled rather than ignored because the
@@ -437,7 +439,14 @@ class FakeAgentSessions:
             ),
             reverse=True,
         )
-        return mine[:limit]
+        return mine[offset : offset + limit]
+
+    async def count_for_account(self, account_id: str) -> int:
+        return sum(
+            1
+            for row in self.rows.values()
+            if row.account_id == account_id and row.removed_at is None and not row.task_run_id
+        )
 
     async def search_for_account(
         self, account_id: str, query: str, *, sort: str, limit: int = 50
@@ -477,7 +486,7 @@ class FakeAgentSessions:
     async def reindex_search(self) -> int:
         return len(self.said)
 
-    async def list_all(self, *, limit: int = 50):
+    async def list_all(self, *, limit: int = 50, offset: int = 0):
         """Unscoped, like the real statement, and still excluding removed rows.
 
         Modelled rather than returning `self.rows.values()` because the removal
@@ -488,7 +497,10 @@ class FakeAgentSessions:
 
         live = [row for row in self.rows.values() if row.removed_at is None]
         live.sort(key=lambda row: row.created_at, reverse=True)
-        return live[:limit]
+        return live[offset : offset + limit]
+
+    async def count_all(self) -> int:
+        return sum(1 for row in self.rows.values() if row.removed_at is None)
 
     async def title_if_unnamed(self, session_id: str, account_id: str, title: str) -> bool:
         """The real store does this in one statement, and so must this.

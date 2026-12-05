@@ -1,4 +1,4 @@
-"""Resolve a flake development environment from what nix-direnv already cached.
+"""Resolve a project's development environment from a realised cache or a venv.
 
 The point of this module is what it refuses to do. A development environment is
 a *lookup*, not a privilege (D33): `nix-direnv` has already realised the flake
@@ -33,6 +33,11 @@ content-addressed and not writable by the project, so an interpreter from
 there is one the project cannot have planted. An entry outside it means
 something hand-wrote this cache, and the answer is to refuse rather than to
 guess what it wanted.
+
+A `.venv` or `venv` beside the project is a third shape: an interpreter the
+person already made, found by path rather than parsed out of repository text.
+It is a lookup too, and it does not relax the cache rule above; a project with
+both prefers the `.direnv` branch, because that is the one nix-direnv realised.
 """
 
 from __future__ import annotations
@@ -105,12 +110,20 @@ class EnvError(Exception):
     model can act on `env_unrealised` (ask the human to run `direnv allow`)
     where it cannot act on prose. The same instinct as the working-directory
     refusal naming `outside_policy` rather than returning a bare 403.
+
+    `manager` names the declaration that made the directory a project —
+    `direnv`, `nix-flake`, `nix-shell`, `venv`, `uv`, `poetry`, `conda` or
+    `node`. The reason says *what* is wrong; the manager says *whose words* the
+    human needs to hear. One sentence for every project shape is how a
+    flake-only repository got told to re-enter a directory that has no
+    `.envrc`.
     """
 
-    def __init__(self, reason: str, detail: str) -> None:
+    def __init__(self, reason: str, detail: str, manager: str = "none") -> None:
         super().__init__(f"{reason}: {detail}")
         self.reason = reason
         self.detail = detail
+        self.manager = manager
 
 
 @dataclass(frozen=True)
@@ -120,6 +133,10 @@ class Environment:
     rc_path: str
     profile: str
     env: dict[str, str]
+    # Always `direnv` today: a resolved environment is a nix-direnv cache.
+    # Kept explicit so a future resolver can add a second shape without the
+    # prompt having to infer the manager from a reason string.
+    manager: str = "direnv"
 
     @property
     def interpreter(self) -> str | None:
@@ -329,13 +346,81 @@ def _filter_store(name: str, value: str, rc_path: str) -> str:
 # What makes a directory a project rather than a folder. Any one of these means
 # somebody intended an environment here, so an unbuilt one is worth reporting
 # rather than silently working around.
-DECLARATIONS = (".envrc", "flake.nix", "shell.nix", "default.nix")
+def _venv_environment(project: str) -> Environment:
+    """A `.venv` or `venv` beside the project, as a direct interpreter.
+
+    This is a lookup, like the direnv cache: the interpreter already exists and
+    nothing is evaluated. It is not the direnv path — a project with both wins
+    the `.direnv` branch above — and it exists because a standard Python venv
+    was otherwise reported as `no_environment` and run by the system Python.
+    """
+
+    for name in (".venv", "venv"):
+        root = os.path.join(project, name)
+        interpreter = os.path.join(root, "bin", "python")
+        if os.path.isfile(interpreter) and os.access(interpreter, os.X_OK):
+            # A venv's own bin first, then the user's PATH for the tools the
+            # project has not installed. The environment is intentionally
+            # small: the interpreter and the user's PATH are what a script
+            # needs, and inheriting the daemon's PYTHONPATH would shadow the
+            # venv's site-packages.
+            env = {
+                "PATH": os.path.join(root, "bin") + os.pathsep + os.environ.get("PATH", ""),
+                "VIRTUAL_ENV": root,
+            }
+            return Environment(
+                rc_path=interpreter,
+                profile=root,
+                env=env,
+                manager="venv",
+            )
+
+    raise EnvError(
+        "env_unrealised",
+        f"{project} has a venv directory but no executable bin/python",
+        manager="venv",
+    )
 
 
-def _declares_an_environment(project: str) -> bool:
-    """Whether this directory means to have a development environment."""
+def declared_manager(project: str) -> str:
+    """The project shape that declares an environment, without building one.
 
-    return any(os.path.isfile(os.path.join(project, name)) for name in DECLARATIONS)
+    This is a read-only classification: `stat` on names in the directory, no
+    process and no evaluator. It is deliberately separate from `resolve`, which
+    is a lookup over an already realised cache (D33). The manager is what lets the prompt say “run `nix
+    develop -c`” for a flake and “ask the user to `direnv allow`” for a
+    `.envrc`, instead of giving one of them the other's advice.
+
+    Order matters. A `.envrc` can coexist with a flake; direnv is the thing
+    that realises it, so it wins. A flake is a stronger statement than a
+    `shell.nix`; a project with both is a flake project. A `.venv` is a
+    concrete interpreter and needs no package-manager executable, so it wins
+    over the lockfile managers. A lockfile is claimed whether or not its
+    program is on the daemon's PATH: naming `uv run` and failing visibly is
+    better than falling back to the system interpreter, which is the silent
+    wrong-interpreter failure N85 is about.
+    """
+
+    def present(name: str) -> bool:
+        return os.path.isfile(os.path.join(project, name))
+
+    if present(".envrc"):
+        return "direnv"
+    if present("flake.nix"):
+        return "nix-flake"
+    if present("shell.nix") or present("default.nix"):
+        return "nix-shell"
+    if present(".venv/bin/python") or present("venv/bin/python"):
+        return "venv"
+    if present("uv.lock"):
+        return "uv"
+    if present("poetry.lock"):
+        return "poetry"
+    if present("environment.yml") or present("environment.yaml"):
+        return "conda"
+    if present("package.json") and os.path.isdir(os.path.join(project, "node_modules")):
+        return "node"
+    return "none"
 
 
 def resolve(project: str) -> Environment:
@@ -366,25 +451,38 @@ def resolve(project: str) -> Environment:
         # advice about a file that does not exist. `no_environment` is raised
         # so the caller can choose, and the tool falls back to its own
         # interpreter.
-        if _declares_an_environment(project):
+        manager = declared_manager(project)
+        if manager == "venv":
+            return _venv_environment(project)
+        if manager not in ("none", "node"):
             raise EnvError(
                 "env_unrealised",
                 f"{project} declares a development environment that has not been "
                 f"built; nothing has realised it",
+                manager=manager,
             )
         raise EnvError(
             "no_environment",
             f"{project} declares no development environment",
         )
 
-    rc_path = _newest_rc(cache)
-    profile = _check_profile(rc_path)
-    _check_fresh(rc_path, project)
+    # A cache exists, so every refusal below is a refusal of *the cache*: its
+    # profile, its freshness, its text. The manager is direnv even when the
+    # declaration beside it is a flake, because a `.direnv` is the thing that
+    # was realised.
+    try:
+        rc_path = _newest_rc(cache)
+        profile = _check_profile(rc_path)
+        _check_fresh(rc_path, project)
 
-    parsed = _parse(rc_path)
-    env = {
-        name: _filter_store(name, value, rc_path) if name in PATH_LIKE else value
-        for name, value in parsed.items()
-    }
+        parsed = _parse(rc_path)
+        env = {
+            name: _filter_store(name, value, rc_path) if name in PATH_LIKE else value
+            for name, value in parsed.items()
+        }
+    except EnvError as error:
+        if error.manager == "none":
+            error.manager = "direnv"
+        raise
 
     return Environment(rc_path=rc_path, profile=profile, env=env)

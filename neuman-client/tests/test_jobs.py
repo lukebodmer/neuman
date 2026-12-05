@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import sys
+import time
 from pathlib import Path
 
 from neuman_client.daemon import ClientDaemon
@@ -73,6 +74,33 @@ async def test_a_run_outliving_its_wait_is_handed_over_still_running(tmp_path):
     assert sink.stdout == b"before\n"
     # The file holds the stream from its first byte, so it is the whole output.
     assert Path(outcome.persisted_out).read_bytes() == b"before\nafter\n"
+
+
+async def test_a_background_flag_detaches_without_paying_the_wait(tmp_path):
+    """A server asked for with `background` gets control back at once.
+
+    The job is the same one the wait would have produced; only the two minutes
+    of latency between spawn and hand-over are gone.
+    """
+
+    started = time.monotonic()
+    outcome = await Executor(spill_dir=tmp_path).run(
+        Command(
+            argv=program("import time; time.sleep(30)"),
+            name="shell-d1",
+            wait_ms=30_000,
+            lifetime_ms=60_000,
+            background=True,
+        ),
+        Recording(),
+        admit=lambda: True,
+    )
+    elapsed = time.monotonic() - started
+
+    assert outcome.background is not None
+    assert elapsed < 2, elapsed
+    outcome.background.kill()
+    await asyncio.wait_for(outcome.background.run(), timeout=10)
 
 
 async def test_a_run_with_no_slot_is_killed_at_its_wait_as_before(tmp_path):
@@ -260,6 +288,25 @@ async def test_another_sessions_job_is_not_found(tmp_path):
     assert text == refusal == f"no job {job.id!r} in this session, which has none"
     assert job.running
     await registry.kill_all()
+
+
+async def test_a_job_forgotten_after_a_restart_is_not_an_error(tmp_path):
+    """An id from before the client restarted is a fact, not a refusal.
+
+    The transcript still names it; the registry does not hold it. There is
+    nothing to look at and nothing to stop, so the model should be told to
+    re-run rather than spend a turn retrying an error.
+    """
+
+    registry = JobRegistry()
+
+    code, text = await look(registry, {"job_id": "abc123", "wait_s": 0})
+    killed, explanation = await job_kill(registry, {"job_id": "abc123"}, session_id="s1")
+
+    assert code == 0 and killed == 0
+    assert "no longer tracked" in text
+    assert "no longer tracked" in explanation
+    assert "Re-run" in text
 
 
 async def test_a_look_without_an_id_lists_the_sessions_jobs(tmp_path):

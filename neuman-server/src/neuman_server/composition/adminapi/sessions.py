@@ -93,7 +93,18 @@ async def _list(request: Request) -> Response:
 
     from starlette.responses import JSONResponse
 
-    account = request.query_params.get("account")
+    params = request.query_params
+    account = params.get("account")
+    try:
+        limit = int(params.get("limit", "50"))
+        offset = int(params.get("offset", "0"))
+    except ValueError:
+        return JSONResponse(
+            {"error": "invalid_request", "detail": "limit and offset must be integers"},
+            status_code=400,
+        )
+    limit = min(max(limit, 1), 200)
+    offset = max(offset, 0)
 
     async with connection(request) as conn:
         store = AgentSessionStore(conn)
@@ -106,11 +117,24 @@ async def _list(request: Request) -> Response:
             # By creation, like `list_all`: an operator's reading of what exists,
             # where a pin and "recently used" describe the owner's own list
             # rather than this one.
-            rows = [] if row is None else await store.list_for_account(row.id, sort="created")
+            rows = (
+                []
+                if row is None
+                else await store.list_for_account(
+                    row.id, sort="created", limit=limit, offset=offset
+                )
+            )
+            total = 0 if row is None else await store.count_for_account(row.id)
         else:
-            rows = await store.list_all()
+            rows = await store.list_all(limit=limit, offset=offset)
+            total = await store.count_all()
 
-        await _record(request, conn, "session.list", {"account": account or "all"})
+        await _record(
+            request,
+            conn,
+            "session.list",
+            {"account": account or "all", "limit": limit, "offset": offset},
+        )
         # What each conversation spent, from its own log. One query for the
         # page rather than one per row: the list can be every session on the
         # appliance, and a per-session read would be N round trips to draw one
@@ -133,7 +157,12 @@ async def _list(request: Request) -> Response:
                     "tokens": tokens.get(row.id, 0),
                 }
                 for row in rows
-            ]
+            ],
+            # The unfiltered count, so the CLI can say whether there is more
+            # rather than silently stopping at the default fifty.
+            "total": total,
+            "limit": limit,
+            "offset": offset,
         }
     )
 

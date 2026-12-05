@@ -410,7 +410,7 @@ class AgentSessionStore:
         return AgentSessionRow.of(row) if row else None
 
     async def list_for_account(
-        self, account_id: str, *, sort: str, limit: int = 50
+        self, account_id: str, *, sort: str, limit: int = 50, offset: int = 0
     ) -> Sequence[AgentSessionRow]:
         """The sessions this account can still see, in the order asked for.
 
@@ -447,11 +447,24 @@ class AgentSessionStore:
               {_OPEN_BRANCH}
              WHERE s.account_id = %s AND s.removed_at IS NULL AND s.task_run_id IS NULL
              ORDER BY {_order_by(sort)}
-             LIMIT %s
+             LIMIT %s OFFSET %s
             """,
-            (account_id, limit),
+            (account_id, limit, offset),
         )
         return [AgentSessionRow.of(row) for row in await cursor.fetchall()]
+
+    async def count_for_account(self, account_id: str) -> int:
+        """How many sessions `list_for_account` can show, before its window."""
+
+        cursor = await self._conn.execute(
+            """
+            SELECT count(*) AS n FROM agent_sessions
+             WHERE account_id = %s AND removed_at IS NULL AND task_run_id IS NULL
+            """,
+            (account_id,),
+        )
+        row = await cursor.fetchone()
+        return int(row["n"]) if row else 0
 
     async def active_for_account(
         self, account_id: str, *, cutoff: datetime
@@ -635,7 +648,7 @@ class AgentSessionStore:
             )
         return cursor.rowcount
 
-    async def list_all(self, *, limit: int = 50) -> Sequence[AgentSessionRow]:
+    async def list_all(self, *, limit: int = 50, offset: int = 0) -> Sequence[AgentSessionRow]:
         """Every account's sessions, newest first. For an admin only.
 
         Unscoped, which is the point: a business reads its own record, and the
@@ -655,11 +668,20 @@ class AgentSessionStore:
               {_OPEN_BRANCH}
              WHERE s.removed_at IS NULL
              ORDER BY s.created_at DESC
-             LIMIT %s
+             LIMIT %s OFFSET %s
             """,
-            (limit,),
+            (limit, offset),
         )
         return [AgentSessionRow.of(row) for row in await cursor.fetchall()]
+
+    async def count_all(self) -> int:
+        """How many sessions `list_all` can show, before its window."""
+
+        cursor = await self._conn.execute(
+            "SELECT count(*) AS n FROM agent_sessions WHERE removed_at IS NULL"
+        )
+        row = await cursor.fetchone()
+        return int(row["n"]) if row else 0
 
     async def counts_by_account(self, account_ids: Sequence[str]) -> dict[str, int]:
         """How many visible sessions each account has.

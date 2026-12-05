@@ -4245,6 +4245,23 @@ def test_the_admin_session_list_names_the_account(monkeypatch, surface, client):
         assert [row["account"] for row in response.json()["sessions"]] == ["alice"]
 
 
+def test_the_admin_session_list_pages_and_reports_the_total(monkeypatch, surface, client):
+    """The default window is fifty; an operator can see and pass the edge."""
+
+    surface.accounts.groups["eng"].add("alice")
+    surface.accounts.groups["neuman-admin"].add("alice")
+    as_peer(monkeypatch, client, 1001, "alice")
+    for _ in range(3):
+        surface.agent_sessions.seed(account_id="acct-alice")
+
+    response = client.get("/admin/sessions?limit=1&offset=1")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert len(body["sessions"]) == 1
+    assert body["limit"] == 1 and body["offset"] == 1
+    assert body["total"] == 3
+
+
 def test_the_admin_event_window_reads_a_window_and_not_the_log(monkeypatch, surface, client):
     """A press on `read` costs the page, not the session.
 
