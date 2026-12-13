@@ -1248,10 +1248,10 @@ def test_the_working_set_shows_only_the_callers_own_sessions(surface):
 def test_a_removed_session_leaves_the_working_set(surface):
     """A removed session must not come back as a row, turn or no turn.
 
-    Its turn keeps running — removal ends the viewing, not the work — so the
-    registry still names it. Without the listing's `removed_at` scope the rail
-    would put back a row the user tidied, and opening it would answer
-    `not_found`.
+    Removal stops the turn (D147), so the registry no longer names it either.
+    The listing's `removed_at` scope is still what keeps the rail from putting
+    back a row the user tidied; the cancelled turn is what keeps it from
+    running work nobody can see.
     """
 
     surface.gateway.scripts = [tool_reply("fs_write", "call_1"), text_reply()]
@@ -1274,7 +1274,12 @@ def test_a_removed_session_leaves_the_working_set(surface):
 
             assert _active(client) == {}
 
-            _answer_and_finish(socket)
+            # Cancellation lands at the task's next suspension, so the registry
+            # may name the turn for a moment after the route returns.
+            deadline = time.monotonic() + 2
+            while surface.services.running_turn(row.branch_id) is not None:
+                assert time.monotonic() < deadline, "the removed session's turn kept running"
+                time.sleep(0.01)
 
 
 def test_a_turn_with_nothing_pending_reads_as_running(surface):

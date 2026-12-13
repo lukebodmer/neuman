@@ -252,10 +252,17 @@ def _export(payload: Any) -> str:
 def _purge_result(payload: Any) -> str:
     if not payload.get("purged"):
         return "nothing to purge"
-    return (
+    text = (
         f"purged {payload['purged']} session(s), {payload.get('events', 0):,} event row(s); "
         f"collected {payload.get('images', 0):,} image(s), {payload.get('bytes', 0):,} bytes"
     )
+    stopped = payload.get("stopped") or 0
+    if stopped:
+        text += f"; stopped {stopped} running turn(s)"
+    still = payload.get("still_running") or 0
+    if still:
+        text += f" ({still} did not stop in time)"
+    return text
 
 
 def _upgrade_check(payload: Any) -> str:

@@ -823,6 +823,75 @@ class AgentSessionStore:
             for row in await cursor.fetchall()
         ]
 
+    async def removed(self, *, account_id: str | None = None) -> Sequence[PurgeCandidate]:
+        """Sessions their owner took off the list, oldest activity first.
+
+        `removed_at` is the owner's statement that they are done with the
+        conversation (D63), and the client has no un-remove, so no reader is
+        left. It is not itself a deletion: the row, the transcript and the
+        audit entries naming them stay until an operator purges them, which is
+        what this predicate is for.
+
+        No cutoff: the removal *is* the decision, and an age on top would keep
+        a session the owner is done with because it was removed recently.
+        `last_activity` is still computed, because the plan shows it and a
+        session can be removed while a turn was running.
+        """
+
+        sql = f"""
+            SELECT s.*,
+                   {_LAST_ACTIVITY} AS last_activity,
+                   {_BRANCH_COUNT} AS branch_count
+              FROM agent_sessions s
+              {_LAST_EVENT}
+             WHERE s.removed_at IS NOT NULL
+        """
+        params: list[Any] = []
+        if account_id is not None:
+            sql += " AND s.account_id = %s"
+            params.append(account_id)
+        sql += " ORDER BY last_activity"
+        cursor = await self._conn.execute(sql, tuple(params))
+        return [
+            PurgeCandidate(session=AgentSessionRow.of(row), last_activity=row["last_activity"])
+            for row in await cursor.fetchall()
+        ]
+
+    async def by_ids(
+        self, session_ids: Sequence[str], *, account_id: str | None = None
+    ) -> Sequence[PurgeCandidate]:
+        """These sessions, in the order asked, with the clock the plan shows.
+
+        An id names exactly one row, which is why the purge plan can take one
+        directly: the approval is the id itself. Rows that do not exist are
+        absent, and the route reports the difference — a typo must read as "no
+        such session", not as a successful purge of nothing.
+        """
+
+        ids = list(dict.fromkeys(session_ids))
+        if not ids:
+            return []
+        sql = f"""
+            SELECT s.*,
+                   {_LAST_ACTIVITY} AS last_activity,
+                   {_BRANCH_COUNT} AS branch_count
+              FROM agent_sessions s
+              {_LAST_EVENT}
+             WHERE s.id = ANY(%s)
+        """
+        params: list[Any] = [ids]
+        if account_id is not None:
+            sql += " AND s.account_id = %s"
+            params.append(account_id)
+        cursor = await self._conn.execute(sql, tuple(params))
+        found = {
+            row["id"]: PurgeCandidate(
+                session=AgentSessionRow.of(row), last_activity=row["last_activity"]
+            )
+            for row in await cursor.fetchall()
+        }
+        return [found[session_id] for session_id in ids if session_id in found]
+
     async def purge_ids(self, session_ids: Sequence[str]) -> int:
         """Delete these sessions by id; branches, events, search and refs cascade.
 

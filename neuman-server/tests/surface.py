@@ -27,6 +27,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from fakes import (
@@ -540,6 +541,72 @@ class FakeAgentSessions:
             return False
         row.removed_at = datetime.now(UTC)
         return True
+
+    @staticmethod
+    def _candidate(row: FakeAgentSessionRow):
+        """The plan's row: the session and the clock it is judged by.
+
+        Modelled on `PurgeCandidate`. The real store derives `last_activity`
+        from the newest branch and event; the fake uses the field a test sets,
+        falling back to creation the way the SQL's `coalesce` does.
+        """
+
+        return SimpleNamespace(session=row, last_activity=row.last_activity or row.created_at)
+
+    async def purgeable(self, cutoff: datetime, *, account_id: str | None = None):
+        """The real predicate: no activity since `cutoff`, optionally scoped.
+
+        A fake that filtered on `closed_at` instead — the predicate N149
+        replaced — would pass a test that the real query would fail on an
+        appliance where nothing ever closes.
+        """
+
+        rows = [
+            row
+            for row in self.rows.values()
+            if (account_id is None or row.account_id == account_id)
+            and (row.last_activity or row.created_at) < cutoff
+        ]
+        rows.sort(key=lambda row: row.last_activity or row.created_at)
+        return [self._candidate(row) for row in rows]
+
+    async def removed(self, *, account_id: str | None = None):
+        """Sessions their owner removed, which is the whole predicate (D147)."""
+
+        rows = [
+            row
+            for row in self.rows.values()
+            if row.removed_at is not None
+            and (account_id is None or row.account_id == account_id)
+        ]
+        rows.sort(key=lambda row: row.last_activity or row.created_at)
+        return [self._candidate(row) for row in rows]
+
+    async def by_ids(self, session_ids: Sequence[str], *, account_id: str | None = None):
+        """These rows, in the order asked; absent ids are simply absent."""
+
+        found = []
+        for session_id in dict.fromkeys(session_ids):
+            row = self.rows.get(session_id)
+            if row is not None and (account_id is None or row.account_id == account_id):
+                found.append(self._candidate(row))
+        return found
+
+    async def purge_ids(self, session_ids: Sequence[str]) -> int:
+        """Delete the rows and their branches. Events and images are not
+        modelled here; the routes count them through their own stores."""
+
+        removed = 0
+        for session_id in session_ids:
+            if self.rows.pop(session_id, None) is not None:
+                removed += 1
+                for branch_id in [
+                    branch.id
+                    for branch in self.branches.values()
+                    if branch.session_id == session_id
+                ]:
+                    self.branches.pop(branch_id, None)
+        return removed
 
     async def set_pinned(self, session_id: str, account_id: str, pinned: bool) -> bool:
         """Pin or unpin, with the real statements' guards.

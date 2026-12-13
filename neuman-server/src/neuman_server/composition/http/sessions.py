@@ -1144,10 +1144,11 @@ async def _remove_session(request: Request) -> Response:
     un-remove, by design.
 
     Deliberately *not* `DELETE`, which this surface already uses for closing.
-    Closing ends the conversation and starts the retention clock; removing ends
-    nothing. A session can be removed while one of its branches is still live,
-    and the rows, their transcripts and the audit entries naming them all
-    survive for the operator.
+    Closing marks the conversation over and starts the retention clock;
+    removing stops it now — every running turn, on every device, not only on
+    the one that asked (D63, D147). The rows, their transcripts and the audit
+    entries naming them all survive for the operator: stopping the turn is not
+    deleting the record.
     """
 
     from starlette.responses import JSONResponse
@@ -1174,5 +1175,12 @@ async def _remove_session(request: Request) -> Response:
     # Not conditional on `mark_removed`: it returns False for a session that was
     # already removed, and a second click must still read as success — the user
     # asked for a state the server is in.
+    #
+    # Cancel before dropping the inboxes: `cancel_turn` reads the registry, and
+    # the interrupt it posts denies a pending approval rather than leaving the
+    # turn blocked until its timeout. This is the server half of a rule the
+    # client already followed (it closes its own sockets on removal), and it is
+    # what makes the rule true when the session is open on another device.
+    services.stop_sessions([session_id])
     services.drop_inboxes(branch_ids)
     return JSONResponse({"ok": True})

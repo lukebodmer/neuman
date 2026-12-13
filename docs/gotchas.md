@@ -5514,3 +5514,34 @@ alternative on a machine with no third-party apt source is no browser at all.
   compact a step earlier than the masked request alone would require. An early
   summary costs one call and some lossy compression; a missed one grows until
   the provider refuses.
+
+### N226 — Removing a session on one device left its turn running on another
+- **What:** D63 says removing a session is “the one deliberate cancellation”,
+  and the window that removes does close its own sockets, so the last one
+  leaving posts an interrupt and cancels the turn (D119). But the cancel lived
+  in the client's teardown, not in the route. A session open in a second window
+  or on another device kept its socket — and its turn — after the owner removed
+  it; and because `_run_turn` began with `owned_by`, that stale socket could
+  start a *new* turn in a session whose owner had taken it off their list. The
+  route itself only called `drop_inboxes`, so the server's own record said
+  removal ended the viewing and nothing else.
+- **Cause:** a rule about server state was enforced by one client's cleanup.
+  Closing a socket was *a* way to reach “the last socket left”, not the rule;
+  the rule belonged where the session's lifecycle is owned. The docstring in
+  `ws.py` had already noticed the asymmetry — “removing ends the viewing, not
+  the turn” — and treated it as design, while D63 and the client comment said
+  the opposite.
+- **Fix:** `_remove_session` calls `Services.stop_sessions`, which posts the
+  interrupt (denying a pending approval) and cancels every turn in the
+  session, on every device. `_run_turn`'s start check is `visible_to`, so a
+  removed session admits no new turn from a socket that never heard. The purge
+  apply uses the same stop before deleting, and a purge plan marks a live
+  session so the operator sees what the deletion will end (D147).
+- **The lesson:** if a promise is about state, find which side owns the state
+  and enforce it there. A client-side cleanup can make a rule look true in the
+  case the developer tested — the window that acted — while the case that
+  matters is the second device that did nothing.
+- **The cost:** removing mid-answer now always loses the answer and denies a
+  parked approval immediately; before, both happened only when the removing
+  window was the last attached. The transcript still survives for the
+  operator.

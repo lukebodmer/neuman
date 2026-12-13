@@ -776,6 +776,18 @@ class FakeEvents:
         events.append(event)
         return event
 
+    async def count_for_sessions(self, session_ids: Sequence[str]) -> int:
+        """Events across these sessions, for the purge report.
+
+        The fake has no session-to-branch index; its seeded root branch shares
+        the session id (`FakeAgentSessions.seed`), so counting that key is exact
+        for the sessions these tests purge. A forked branch's rows are not
+        counted, and nothing here depends on them.
+        """
+
+        wanted = set(session_ids)
+        return sum(len(events) for branch, events in self.rows.items() if branch in wanted)
+
     async def copy_prefix(
         self,
         *,

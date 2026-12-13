@@ -83,6 +83,8 @@ def all_commands(fragment: str = "-") -> list[list[str]]:
         ["session", "events", "abc123"],
         ["session", "event", "abc123", "7"],
         ["session", "purge", "--older-than", "5d"],
+        ["session", "purge", "--removed"],
+        ["session", "purge", "--id", "abc123"],
         ["bootstrap", "--name", "alice", "--password-file", fragment],
         ["account", "list"],
         ["account", "create", "alice", "--password-file", fragment],
@@ -216,6 +218,45 @@ def test_purge_applies_exactly_the_ids_the_plan_named(monkeypatch):
     ]
     assert scripted.calls[0]["body"] == {"older_than_seconds": 432000, "account": None}
     assert scripted.calls[1]["body"] == {"session_ids": ["aaaa1111", "bbbb2222"]}
+
+
+def test_purge_removed_sends_the_removal_selector(monkeypatch):
+    """`--removed` is the owner's decision; it carries no age (D147)."""
+
+    scripted = Scripted([_plan("aaaa1111"), {"purged": 1, "events": 7}])
+    monkeypatch.setattr("neuman_admin.cli.AdminClient", lambda _path: scripted)
+
+    assert main(["session", "purge", "--removed", "--account", "alice", "--yes"]) == 0
+    assert scripted.calls[0]["body"] == {"removed": True, "account": "alice"}
+    assert scripted.calls[1]["body"] == {"session_ids": ["aaaa1111"]}
+
+
+def test_purge_by_id_applies_the_ids_it_named(monkeypatch):
+    """An id names one row; a second `--id` names another in the same act."""
+
+    scripted = Scripted([_plan("aaaa1111", "bbbb2222"), {"purged": 2, "events": 0}])
+    monkeypatch.setattr("neuman_admin.cli.AdminClient", lambda _path: scripted)
+
+    assert main(["session", "purge", "--id", "aaaa1111", "--id", "bbbb2222", "--yes"]) == 0
+    assert scripted.calls[0]["body"] == {
+        "session_ids": ["aaaa1111", "bbbb2222"],
+        "account": None,
+    }
+    assert scripted.calls[1]["body"] == {"session_ids": ["aaaa1111", "bbbb2222"]}
+
+
+def test_purge_by_id_refuses_when_one_id_is_missing(monkeypatch):
+    """A typo must delete nothing — not even the ids it did find."""
+
+    plan = _plan("aaaa1111")
+    plan["missing"] = ["bbbb2222"]
+    scripted = Scripted([plan])
+    monkeypatch.setattr("neuman_admin.cli.AdminClient", lambda _path: scripted)
+
+    with pytest.raises(SystemExit) as raised:
+        main(["session", "purge", "--id", "aaaa1111", "--id", "bbbb2222", "--yes"])
+    assert "bbbb2222" in str(raised.value)
+    assert [call["path"] for call in scripted.calls] == ["/admin/sessions/purge/plan"]
 
 
 def test_purge_asks_and_an_n_deletes_nothing(monkeypatch):

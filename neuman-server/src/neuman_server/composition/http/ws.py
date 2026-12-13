@@ -169,9 +169,9 @@ async def _branch_socket(websocket: WebSocket) -> None:
         # `visible_to` rather than `owned_by`: a branch of a session the user
         # removed is not reconnectable, so a tab holding a stale id gets 4404
         # ("no such branch") instead of resuming a conversation the user took
-        # off their list on another device. The *running* turn in a branch
-        # removed mid-flight still resolves it with `owned_by` below — removing
-        # ends the viewing, not the turn.
+        # off their list on another device. Removal also stops the turn that
+        # was running (D63, D147), so there is nothing left for a stale socket
+        # to reconnect to.
         branch = await BranchStore(conn).visible_to(branch_id, principal.account_id)
         if branch is None:
             await websocket.close(code=4404)
@@ -347,10 +347,13 @@ async def _run_turn(
 
     async with services.database.connection() as naming:
         branches = BranchStore(naming)
-        # `owned_by`, not `visible_to`: a session removed while its branch is
-        # running still has a title to derive and events to append. The branch
-        # row is also where this turn's settings live.
-        branch = await branches.owned_by(branch_id, principal.account_id)
+        # `visible_to`, not `owned_by`: a removed session accepts no new turn.
+        # Removal cancels the turn that was running (D63, D147), and a stale
+        # socket on another device must not start another one in a conversation
+        # its owner has taken off their list. A turn already past this point
+        # keeps writing through the row it holds; this is the start, not a
+        # continuation.
+        branch = await branches.visible_to(branch_id, principal.account_id)
         if branch is None:
             await websocket.send_json({"type": "error", "code": "not_found"})
             return

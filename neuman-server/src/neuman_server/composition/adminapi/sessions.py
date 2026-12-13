@@ -29,6 +29,8 @@ N32).
 
 from __future__ import annotations
 
+import asyncio
+import time
 from typing import TYPE_CHECKING, Any
 
 from ...adapters.persistence import (
@@ -48,6 +50,14 @@ if TYPE_CHECKING:  # pragma: no cover
     from starlette.responses import Response
 
 __all__ = ["admin_session_routes"]
+
+# How long an apply waits for a cancelled turn to actually end before deleting
+# the rows it was writing to. Cancellation lands at the task's next suspension,
+# so this is generous; the bound exists so a tool that ignores it cannot hold an
+# operator's deletion open forever. A turn still running after this is reported
+# rather than silently forgiven.
+_STOP_TIMEOUT_S = 5.0
+_STOP_POLL_S = 0.02
 
 
 def admin_session_routes() -> list[Any]:
@@ -317,13 +327,18 @@ async def _read(request: Request) -> Response:
 
 
 async def _purge_plan(request: Request) -> Response:
-    """The sessions a purge older than `older_than_seconds` would take.
+    """What a purge would take, chosen one of three ways.
 
-    "Older than" is *idle* for the duration — no activity in the window — not
-    "closed before" (`AgentSessionStore.purgeable`). An open session nobody has
-    touched for the window is what an operator is asking to remove, and the
-    closed-only predicate this replaces matched nothing on a real appliance
-    because the client never closes a session (N149).
+    `older_than_seconds` is *idle* for the duration — no activity in the window
+    — not "closed before" (`AgentSessionStore.purgeable`). An open session
+    nobody has touched for the window is what an operator is asking to remove,
+    and the closed-only predicate this replaces matched nothing on a real
+    appliance because the client never closes a session (N149).
+
+    `removed` is the owner's own decision: `removed_at` is set, there is no
+    un-remove, and no reader is left. `session_ids` is one or more ids the
+    operator named; those ids are the approval, and an id that does not exist
+    comes back under `missing` so a typo cannot read as success (D147).
 
     A read, so it records nothing: it lists sessions the way `session.list`
     does, and the destructive act — the one that belongs in the chain — is the
@@ -335,29 +350,75 @@ async def _purge_plan(request: Request) -> Response:
     from starlette.responses import JSONResponse
 
     body = await _body(request)
-    try:
-        seconds = int(body.get("older_than_seconds", 0))
-    except (TypeError, ValueError):
-        seconds = 0
-    if seconds <= 0:
+    raw_ids = body.get("session_ids")
+    removed_only = body.get("removed", False)
+    if not isinstance(removed_only, bool):
+        return JSONResponse(
+            {"error": "invalid_request", "detail": "removed must be a boolean"},
+            status_code=400,
+        )
+    if raw_ids is not None and removed_only:
         return JSONResponse(
             {
                 "error": "invalid_request",
-                "detail": "older_than_seconds must be a positive integer",
+                "detail": "choose one of session_ids, removed, or older_than_seconds",
             },
             status_code=400,
         )
+    if raw_ids is not None:
+        if not isinstance(raw_ids, list) or not all(
+            isinstance(item, str) and item for item in raw_ids
+        ):
+            return JSONResponse(
+                {
+                    "error": "invalid_request",
+                    "detail": "session_ids must be a list of session ids",
+                },
+                status_code=400,
+            )
+        if not raw_ids:
+            return JSONResponse(
+                {"error": "invalid_request", "detail": "session_ids must not be empty"},
+                status_code=400,
+            )
+        selector = "ids"
+    elif removed_only:
+        selector = "removed"
+    else:
+        try:
+            seconds = int(body.get("older_than_seconds", 0))
+        except (TypeError, ValueError):
+            seconds = 0
+        if seconds <= 0:
+            return JSONResponse(
+                {
+                    "error": "invalid_request",
+                    "detail": "older_than_seconds must be a positive integer",
+                },
+                status_code=400,
+            )
+        selector = "age"
+        cutoff = datetime.now(UTC) - timedelta(seconds=seconds)
+
     account_name = body.get("account")
-    cutoff = datetime.now(UTC) - timedelta(seconds=seconds)
 
     async with connection(request) as conn:
         account_id: str | None = None
         if account_name:
             row = await AccountStore(conn).by_name(account_name)
             if row is None:
-                return JSONResponse({"sessions": [], "count": 0, "events": 0})
+                empty: dict[str, Any] = {"sessions": [], "count": 0, "events": 0}
+                if selector == "ids":
+                    empty["missing"] = list(dict.fromkeys(raw_ids))
+                return JSONResponse(empty)
             account_id = row.id
-        candidates = await AgentSessionStore(conn).purgeable(cutoff, account_id=account_id)
+        store = AgentSessionStore(conn)
+        if selector == "ids":
+            candidates = await store.by_ids(raw_ids, account_id=account_id)
+        elif selector == "removed":
+            candidates = await store.removed(account_id=account_id)
+        else:
+            candidates = await store.purgeable(cutoff, account_id=account_id)
         events = await EventStore(conn).count_for_sessions(
             [candidate.session.id for candidate in candidates]
         )
@@ -366,22 +427,34 @@ async def _purge_plan(request: Request) -> Response:
             [candidate.session.account_id for candidate in candidates]
         )
 
-    return JSONResponse(
-        {
-            "sessions": [
-                {
-                    "id": candidate.session.id,
-                    "account": names[candidate.session.account_id],
-                    "title": candidate.session.title,
-                    "created_at": candidate.session.created_at.isoformat(),
-                    "last_activity": candidate.last_activity.isoformat(),
-                }
-                for candidate in candidates
-            ],
-            "count": len(candidates),
-            "events": events,
-        }
-    )
+    # A session a purge will stop mid-answer must say so before the operator
+    # says yes; otherwise the plan reads as a list of old rows and the apply
+    # kills a reply nobody was warned about (D147).
+    running = services_of(request).running_session_ids()
+    payload: dict[str, Any] = {
+        "sessions": [
+            {
+                "id": candidate.session.id,
+                "account": names[candidate.session.account_id],
+                "title": candidate.session.title,
+                "created_at": candidate.session.created_at.isoformat(),
+                "last_activity": candidate.last_activity.isoformat(),
+                "removed_at": (
+                    candidate.session.removed_at.isoformat()
+                    if candidate.session.removed_at is not None
+                    else None
+                ),
+                "running": candidate.session.id in running,
+            }
+            for candidate in candidates
+        ],
+        "count": len(candidates),
+        "events": events,
+    }
+    if selector == "ids":
+        found = {candidate.session.id for candidate in candidates}
+        payload["missing"] = [i for i in dict.fromkeys(raw_ids) if i not in found]
+    return JSONResponse(payload)
 
 
 async def _purge_apply(request: Request) -> Response:
@@ -413,6 +486,20 @@ async def _purge_apply(request: Request) -> Response:
             status_code=400,
         )
 
+    # Stop before deleting. `cancel_turn` denies a pending approval, so a turn
+    # blocked on a person ends now rather than at the approval timeout, and the
+    # poll gives the cancellation a chance to land before the rows it writes to
+    # go. Deleted under a running turn, its next event would fail on the
+    # foreign key and surface as a turn error on a client that is probably the
+    # one being cleaned up after.
+    tasks = services_of(request).stop_sessions(ids)
+    if tasks:
+        deadline = time.monotonic() + _STOP_TIMEOUT_S
+        while not all(task.done() for task in tasks) and time.monotonic() < deadline:
+            await asyncio.sleep(_STOP_POLL_S)
+    stopped = sum(1 for task in tasks if task.done())
+    still_running = len(tasks) - stopped
+
     async with connection(request) as conn:
         async with conn.transaction():
             # Counted before the delete, because after it there is nothing to
@@ -429,12 +516,18 @@ async def _purge_apply(request: Request) -> Response:
                     "ids": ids,
                     "images": swept.images,
                     "image_bytes": swept.bytes,
+                    # A purge of a live session is also the stop of a turn;
+                    # the chain says so rather than reading as a quiet delete.
+                    "stopped": stopped,
+                    "still_running": still_running,
                 },
             )
 
     return JSONResponse(
         {
             "purged": removed,
+            "stopped": stopped,
+            "still_running": still_running,
             "events": events,
             "images": swept.images,
             "bytes": swept.bytes,

@@ -1725,9 +1725,11 @@ Three properties follow from that being a server fact rather than a browser one:
 Removing is **not** closing. `DELETE /api/sessions/{id}` sets `closed_at`, which
 means the conversation is over and is what makes a row eligible for scheduled
 retention. Tidying a sidebar must not arm a deletion timer on a transcript the
-audit chain refers to, so the two stay separate — a session can be removed while
-it is still live. Reconnecting to a removed session is refused (4404) so a stale
-tab on another device cannot resurrect it.
+audit chain refers to, so the two stay separate. Removing while a turn is
+running stops that turn — on every device, not only the one that removed it
+(D147) — but leaves `closed_at` alone, so it does not start the retention
+clock. Reconnecting to a removed session is refused (4404) so a stale tab on
+another device cannot resurrect it.
 
 The menu is positioned `fixed` from the row's own rect and parented to `body`,
 because `#sessions-list` scrolls and clips — anchored inside a row it would be

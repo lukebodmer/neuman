@@ -389,7 +389,14 @@ neuman-admin baseline set baseline.json
 
 ```
 neuman-admin session purge --older-than 90d
+neuman-admin session purge --removed              # what people took off their lists
+neuman-admin session purge --id <session-id>      # one named transcript
 ```
+
+`--removed` is the one to reach for when a conversation should not stay on the
+appliance: its owner has already said they are done with it, and there is no
+un-remove. `--id` names a session directly; the plan fails before deleting if
+any named id does not exist. Both still show a plan and ask before acting.
 
 ## The command line
 

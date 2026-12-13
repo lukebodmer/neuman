@@ -19,7 +19,6 @@ import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -1290,6 +1289,30 @@ def test_a_removed_session_leaves_the_listing(surface, client):
 
     listed = {row["id"] for row in client.get("/api/sessions").json()["sessions"]}
     assert created["id"] not in listed
+
+
+def test_removing_a_session_stops_its_running_turn(surface, client):
+    """D63: removal is the one deliberate cancellation, on every device.
+
+    The client closes its own sockets, which stops a turn when that window is
+    the only one attached. This route is what makes the rule true when another
+    device is still watching, so the cancel has to happen here rather than in
+    the window that asked.
+    """
+
+    csrf = authenticate(surface, client)
+    created = client.post(
+        "/api/sessions", json={"machine": "ernest"}, headers={"x-csrf-token": csrf}
+    ).json()
+    row = surface.agent_sessions.rows[created["id"]]
+    task = _running_turn(surface, row)
+
+    response = client.post(
+        f"/api/sessions/{created['id']}/remove", headers={"x-csrf-token": csrf}
+    )
+    assert response.status_code == 200, response.text
+    assert task.cancelled
+    assert surface.services.running_turn(row.branch_id) is None
 
 
 def test_removing_does_not_close_the_conversation(surface, client):
@@ -4219,26 +4242,108 @@ def test_the_purge_plan_names_the_account(monkeypatch, surface, client):
     surface.accounts.groups["neuman-admin"].add("alice")
     as_peer(monkeypatch, client, 1001, "alice")
     row = surface.agent_sessions.seed(account_id="acct-alice")
-    now = datetime.now(UTC)
-    candidate = SimpleNamespace(
-        session=SimpleNamespace(
-            id=row.id, account_id=row.account_id, title=None, created_at=now
-        ),
-        last_activity=now,
-    )
-
-    async def purgeable(cutoff, *, account_id=None):
-        return [candidate]
-
-    async def count_for_sessions(ids):
-        return 0
-
-    monkeypatch.setattr(surface.agent_sessions, "purgeable", purgeable, raising=False)
-    monkeypatch.setattr(surface.events, "count_for_sessions", count_for_sessions, raising=False)
+    row.created_at = datetime.now(UTC) - timedelta(days=2)
+    row.last_activity = row.created_at
 
     response = client.post("/admin/sessions/purge/plan", json={"older_than_seconds": 60})
     assert response.status_code == 200, response.text
     assert [entry["account"] for entry in response.json()["sessions"]] == ["alice"]
+
+
+def test_the_purge_plan_takes_only_removed_sessions(monkeypatch, surface, client):
+    """`--removed` is the owner's decision, not an age (D147)."""
+
+    surface.accounts.groups["eng"].add("alice")
+    surface.accounts.groups["neuman-admin"].add("alice")
+    as_peer(monkeypatch, client, 1001, "alice")
+    kept = surface.agent_sessions.seed(account_id="acct-alice")
+    gone = surface.agent_sessions.seed(account_id="acct-alice")
+    gone.removed_at = datetime.now(UTC)
+
+    response = client.post("/admin/sessions/purge/plan", json={"removed": True})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert [entry["id"] for entry in body["sessions"]] == [gone.id], body
+    assert body["sessions"][0]["removed_at"] is not None
+    assert kept.id not in {entry["id"] for entry in body["sessions"]}
+
+
+def test_the_purge_plan_reports_an_unknown_id(monkeypatch, surface, client):
+    """A typo must read as missing, not as a successful purge of nothing."""
+
+    surface.accounts.groups["eng"].add("alice")
+    surface.accounts.groups["neuman-admin"].add("alice")
+    as_peer(monkeypatch, client, 1001, "alice")
+    row = surface.agent_sessions.seed(account_id="acct-alice")
+
+    response = client.post(
+        "/admin/sessions/purge/plan", json={"session_ids": [row.id, "0" * 32]}
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert [entry["id"] for entry in body["sessions"]] == [row.id]
+    assert body["missing"] == ["0" * 32]
+
+
+class _Stoppable:
+    """A task-shaped stand-in whose cancellation lands immediately."""
+
+    def __init__(self) -> None:
+        self.cancelled = False
+
+    def done(self) -> bool:
+        return self.cancelled
+
+    def cancel(self) -> None:
+        self.cancelled = True
+
+
+def _running_turn(surface, row):
+    from neuman_server.composition.app import RunningTurn
+
+    task = _Stoppable()
+    surface.services.turns[row.branch_id] = RunningTurn(
+        account="alice",
+        account_id="acct-alice",
+        session_id=row.id,
+        machine="ernest",
+        inbox=surface.services.inbox_for(row.branch_id),
+        task=task,
+    )
+    return task
+
+
+def test_the_purge_plan_says_when_it_will_stop_a_turn(monkeypatch, surface, client):
+    """A live answer is part of what the operator is approving."""
+
+    surface.accounts.groups["eng"].add("alice")
+    surface.accounts.groups["neuman-admin"].add("alice")
+    as_peer(monkeypatch, client, 1001, "alice")
+    row = surface.agent_sessions.seed(account_id="acct-alice")
+    _running_turn(surface, row)
+
+    response = client.post("/admin/sessions/purge/plan", json={"session_ids": [row.id]})
+    assert response.status_code == 200, response.text
+    assert response.json()["sessions"][0]["running"] is True
+
+
+def test_purging_stops_a_running_turn_then_deletes(monkeypatch, surface, client):
+    """The turn is stopped before the rows it writes to are gone (D147)."""
+
+    surface.accounts.groups["eng"].add("alice")
+    surface.accounts.groups["neuman-admin"].add("alice")
+    as_peer(monkeypatch, client, 1001, "alice")
+    row = surface.agent_sessions.seed(account_id="acct-alice")
+    task = _running_turn(surface, row)
+
+    response = client.post("/admin/sessions/purge/apply", json={"session_ids": [row.id]})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["purged"] == 1
+    assert body["stopped"] == 1
+    assert body["still_running"] == 0
+    assert task.cancelled
+    assert row.id not in surface.agent_sessions.rows
 
 
 def test_the_admin_session_list_names_the_account(monkeypatch, surface, client):

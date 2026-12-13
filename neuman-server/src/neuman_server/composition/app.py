@@ -73,9 +73,9 @@ class RunningTurn:
     `account_id`, `session_id` and `machine` are carried so a turn can be found
     by the account it belongs to and shown where it runs without a query, and
     `inbox` is *this turn's* mailbox rather than whatever `inbox_for` would
-    return now: removing or closing a session drops the registry's entry while
-    the turn keeps running, so a fresh lookup answers "nothing pending" about a
-    turn that is blocked (D63).
+    return now: closing a session drops the inbox registry's entry while the
+    turn keeps running (removing cancels it, D147), so `inbox_for` answers
+    "nothing pending" about a turn that is blocked (D63).
     """
 
     account: str
@@ -231,7 +231,11 @@ class Services:
         task.add_done_callback(lambda _done: self.end_turn(branch_id, task))
 
     def cancel_turn(self, branch_id: str) -> None:
-        """Stop the branch's turn because its last window has left (D119).
+        """Stop the branch's turn: the last window left (D119), its session was
+        removed (D63/D147), or an operator is about to delete it.
+
+        Named for the last-window case first because that is where it started;
+        the denial of a pending approval is the part every caller needs.
 
         The interrupt is posted before the task is cancelled so an approval the
         turn is blocked on is denied rather than left hanging: the cancellation
@@ -245,6 +249,35 @@ class Services:
             return
         turn.inbox.post(InboxMessage(kind="interrupt"))
         turn.task.cancel()
+
+    def running_session_ids(self) -> set[str]:
+        """Sessions with a turn running right now.
+
+        For the purge plan: an operator approving a deletion should see when it
+        will stop a live answer, not only when the row was last used. Done
+        tasks are excluded for the same reason `running_turn` prunes them — the
+        registry's removal waits for `call_soon`, and a finished turn is not
+        running.
+        """
+
+        return {turn.session_id for turn in self.turns.values() if not turn.task.done()}
+
+    def stop_sessions(self, session_ids: Sequence[str]) -> list[asyncio.Task[Any]]:
+        """Stop every turn running in these sessions, returning the tasks.
+
+        Removal calls this without awaiting: the cancellation lands at the
+        task's next suspension, and the socket that was watching is already
+        gone. A purge awaits the returned tasks (bounded) because it is about
+        to delete the rows they write to; the caller decides how long to wait.
+        """
+
+        wanted = set(session_ids)
+        tasks: list[asyncio.Task[Any]] = []
+        for branch_id, turn in list(self.turns.items()):
+            if turn.session_id in wanted and not turn.task.done():
+                tasks.append(turn.task)
+                self.cancel_turn(branch_id)
+        return tasks
 
     def live_turns(self, account_id: str) -> list[dict[str, Any]]:
         """What this account has running, wherever it was started.

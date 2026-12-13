@@ -181,13 +181,26 @@ def build_parser() -> argparse.ArgumentParser:
     sessions_event.set_defaults(handler=_session_event)
 
     sessions_purge = sessions.add_parser(
-        "purge", help="delete sessions with no activity for a duration, with their images"
+        "purge",
+        help="delete sessions by age, by removal, or by id, with their images",
     )
-    sessions_purge.add_argument(
+    purge_by = sessions_purge.add_mutually_exclusive_group(required=True)
+    purge_by.add_argument(
         "--older-than",
-        required=True,
         metavar="DURATION",
         help="e.g. 5d, 12h, 30m — measured from each session's last activity",
+    )
+    purge_by.add_argument(
+        "--removed",
+        action="store_true",
+        help="only sessions their owner removed from the list",
+    )
+    purge_by.add_argument(
+        "--id",
+        action="append",
+        dest="ids",
+        metavar="SESSION",
+        help="delete this session; repeat for more than one",
     )
     sessions_purge.add_argument("--account", help="only this account's")
     sessions_purge.add_argument(
@@ -498,12 +511,13 @@ def _parse_duration(text: str) -> int:
 
 def _print_purge_plan(plan: Any) -> None:
     sessions = plan["sessions"]
-    print(f"{len(sessions)} session(s) with no activity in the window:")
+    print(f"{len(sessions)} session(s) to purge:")
     for row in sessions:
         title = (row.get("title") or "").strip() or "(untitled)"
+        live = "  [running — will be stopped]" if row.get("running") else ""
         print(
             f"  {row['id'][:12]}  {row['account']}  "
-            f"{(row.get('last_activity') or '')[:19]}  {title[:60]}"
+            f"{(row.get('last_activity') or '')[:19]}  {title[:60]}{live}"
         )
     print(f"  {plan.get('events', 0):,} event row(s) go with them, and their images.")
 
@@ -515,14 +529,23 @@ def _session_purge(client: AdminClient, args: Any) -> Any:
     the ids it named, so what an operator approved is what is deleted even if a
     session closes (or the hourly retention pass runs) in between. A single
     request could not bind the approval to a set.
+
+    The selector decides only how the plan is produced. `--id` names the rows
+    themselves, so an id that does not exist fails before anything is applied:
+    a typo must delete nothing, not the ids it did find (D147).
     """
 
-    seconds = _parse_duration(args.older_than)
-    plan = client.request(
-        "POST",
-        "/admin/sessions/purge/plan",
-        body={"older_than_seconds": seconds, "account": args.account},
-    )
+    if args.ids:
+        body: dict[str, Any] = {"session_ids": args.ids, "account": args.account}
+    elif args.removed:
+        body = {"removed": True, "account": args.account}
+    else:
+        body = {"older_than_seconds": _parse_duration(args.older_than), "account": args.account}
+
+    plan = client.request("POST", "/admin/sessions/purge/plan", body=body)
+    missing = plan.get("missing") or []
+    if missing:
+        raise SystemExit("neuman-admin: no such session: " + ", ".join(missing))
     sessions = plan.get("sessions") or []
     if not sessions:
         return {"purged": 0, "events": 0, "images": 0, "bytes": 0}

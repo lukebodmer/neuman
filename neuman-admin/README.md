@@ -17,6 +17,12 @@ table prints a "showing X-Y of N" footer when there is more. The cap was
 invisible before this: an operator could not tell a complete list from the first
 page of a longer one.
 
+`session purge` takes exactly one selector: `--older-than DURATION` (no
+activity for that long), `--removed` (the owner took it off their list), or
+`--id SESSION` (repeatable). All three produce a plan, ask, and apply the ids
+the plan named; `--id` fails before applying anything if one id does not exist,
+and the plan marks a session whose turn will be stopped (D147).
+
 ## Private surface
 
 `format.py`. How a response is printed is not a contract; `--json` is.

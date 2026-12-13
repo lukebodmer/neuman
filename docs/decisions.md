@@ -1650,7 +1650,10 @@ Final until explicitly reversed here, with a new entry.
   does not keep the first alive. *Amended by D119:* the owner is no longer a
   single socket. The turn belongs to the branch while at least one socket is
   attached; any of them may steer or stop it, and the last one leaving is the
-  Stop. Watching still does not admit a second turn.
+  Stop. Watching still does not admit a second turn. *Amended by D147:* the
+  cancellation is the server's, not only the removing window's: removal stops
+  every turn in the session on every device, and a removed session admits no
+  new one.
 
   **The rail reports the account's work, not only this window's.** What a window
   holds is its own — views, sockets, transcripts, scroll, composer — but what is
@@ -5023,6 +5026,39 @@ Final until explicitly reversed here, with a new entry.
   step's anchor all read the same shape whether the endpoint is a local
   `llama-server` that reports only the three totals or a hosted DeepSeek that
   also reports `prompt_cache_hit_tokens` / `prompt_cache_miss_tokens`.
+
+- **D147 — Deletion has selectors, and removing a session stops its turn on
+  every device.** A purge could only take a whole age class, which left two
+  real jobs without a command: an owner's "remove from list" is a decision,
+  not an age (D63), and an operator asked to take one session out of the
+  database had no verb for it. `session purge` now takes exactly one of
+  `--older-than`, `--removed` or `--id`, and all three produce the same plan →
+  confirm → apply of a named id set, so there is one delete, one image sweep
+  and one `session.purge` entry however the set was chosen (N149). `--removed`
+  reads `removed_at IS NOT NULL`: there is no un-remove, no reader is left, and
+  the transcript that stays behind is exactly the copy an operator is being
+  asked to take. `--id` names the rows themselves; an id that does not exist
+  fails the plan before anything is applied, because a typo that deletes the
+  ids it did find is worse than no command at all. The plan marks a session
+  with a running turn and the apply stops it before deleting: cancellation
+  lands at the task's next suspension, a blocked approval is denied rather
+  than left to time out, and the delete then cannot race the writes of a turn
+  that is already over.
+
+  **The removal half is a promise the client was keeping alone.** D63 says
+  removal is the one deliberate cancellation, and the window that removes does
+  close its own sockets, so the last one leaving cancels the turn (D119). But
+  that is true only of the device that asked: a session open on another device
+  kept running after it was removed, and a stale socket could start a *new*
+  turn in a session its owner had taken off their list. The route now calls
+  `Services.stop_sessions`, and a turn's start check uses `visible_to`, so
+  removal stops and stays stopped on every device.
+
+  **The cost:** removing mid-answer loses that answer, where before it was lost
+  only when the removing window was the last one attached; a turn blocked on an
+  approval is denied at once rather than after its timeout. The transcript is
+  still not deleted — only the viewing and the turn end — and it stays in the
+  operator's record until a purge takes it.
 
 ## Platform ground truth
 

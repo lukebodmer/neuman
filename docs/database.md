@@ -184,6 +184,10 @@ it, so the same row keeps the session in the working set for the account's
 reading on one device has to clear the badge on another — and because the rail's
 membership and order are the account's, not a window's.
 
+`removed_at` is the owner taking the conversation off the rail. There is no
+un-remove, and it is the predicate `session purge --removed` reads (D147): the
+row and its transcript stay for the operator until a purge takes them.
+
 **`session_branches`** — one transcript inside a session. A session always has
 at least one (the root, created with it), and a fork inserts another. Deletion
 cascades from its session, and the whole session is what retention purges.
