@@ -343,7 +343,10 @@ Neuman owns these tables rather than bundling a proxy framework (D20).
 `reserved`. Counting only completed calls is not enough, because an account at
 199k of a 200k cap can overshoot by a full completion; a call reserves its
 `max_tokens` before dispatch and settles against reported usage afterwards, or
-releases on failure.
+releases on failure. The ledger holds the total the cap is enforced against.
+The per-call split — input, cached input, output, reasoning — lives on the
+`response_final` row for a turn and in the compaction event's `usages`, in the
+canonical shape `tokens.py` gives every provider.
 
 **`usage_reservations`** — the individual reservations, so settle and release
 are idempotent by id and a reservation orphaned by a crash can be swept by age.

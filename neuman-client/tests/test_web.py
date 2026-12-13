@@ -4521,13 +4521,16 @@ def test_the_gauge_opens_the_reading_instead_of_carrying_a_caption():
     # One reading, two renderers: the fill and the panel must compute the same
     # numbers, or the gauge says 41% while the panel says something else.
     reading = re.search(
-        r"function contextReading\(usage, capacity, compactsAbove\)\s*\{(.*?)\n\}",
+        r"function contextReading\(usage, capacity, compactsAbove, historyTokens\)\s*\{(.*?)\n\}",
         code,
         re.S,
     )
     assert reading, "contextReading is gone"
     assert "summarizes ? compactsAbove : capacity" in reading.group(1), (
         "the reading does not measure against the compaction point"
+    )
+    assert "historyTokens" in reading.group(1), (
+        "the reading measures the whole prompt against a history budget"
     )
     assert "if (!ceiling || ceiling <= 0 || used == null) return null;" in reading.group(1), (
         "the gauge draws without a denominator"
@@ -4540,7 +4543,7 @@ def test_the_gauge_opens_the_reading_instead_of_carrying_a_caption():
     assert "contextReading(" in body, "the panel computes its numbers separately"
 
     # What the panel has to show: the figures the gauge cannot, and both prices.
-    for fragment in ("until summarizing", "in context", "model window"):
+    for fragment in ("until summarizing", "in context", "model window", "cached input"):
         assert fragment in body, f"the panel does not show {fragment!r}"
     assert "Last model call" in markup, "the panel does not caption the last call"
     assert "costLine(cost)" in body, "the panel does not show the branch's day"
@@ -4582,6 +4585,9 @@ def test_the_context_bar_reads_the_field_the_server_sends():
     )
     assert "frame && frame.compacts_above" in script, (
         "the usage handler does not pass the compaction point to the gauge"
+    )
+    assert "frame && frame.history_tokens" in script, (
+        "the usage handler does not pass the measured history to the gauge"
     )
 
     # The bar and its fill exist, and the fill is what gets sized.

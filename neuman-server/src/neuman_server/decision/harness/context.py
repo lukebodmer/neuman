@@ -48,6 +48,7 @@ from ...foundation.logging import get_logger
 from .ports import ModelGateway, ReasoningControl
 from .reasoning import summariser_fields
 from .spill import elided_stub
+from .tokens import normalise_usage
 
 _log = get_logger("neuman.server.harness.context")
 
@@ -226,11 +227,29 @@ def estimate_tokens(messages: Sequence[dict[str, Any]]) -> int:
     """Characters/4 over every message, with images bounded. Use
     `measured_tokens` where possible.
 
-    Kept for the first turn of a session, when no reply has been received and
-    there is therefore nothing measured to anchor to.
+    Kept for a branch with no measured reply yet — the first request of a new
+    session — and for the small tail appended since the last measurement. It is
+    not a fit decision on its own: its error is content-dependent and runs in
+    both directions, which is why the anchor exists (N91, N95).
     """
 
     return sum(_estimate_message_chars(message) for message in messages) // CHARS_PER_TOKEN
+
+
+def estimate_value_tokens(value: Any) -> int:
+    """Characters/4 over an arbitrary JSON value, for request parts that are
+    not messages.
+
+    Tool schemas are the reason this exists: they travel beside `messages` in
+    the request and the provider counts them, but the history estimate cannot
+    see them because they are rebuilt from policy on every step. The result is
+    an estimate, like every other CHARS_PER_TOKEN figure here; it is used only
+    to subtract the fixed part from a provider count, not as a measurement.
+    """
+
+    if not value:
+        return 0
+    return len(json.dumps(value, ensure_ascii=False, sort_keys=True)) // CHARS_PER_TOKEN
 
 
 def measured_tokens(
@@ -347,6 +366,7 @@ class ContextManager:
         keep_tokens: int | None = None,
         prompt_tokens: int | None = None,
         measured_upto: int = 0,
+        fixed_tokens: int = 0,
         force: bool = False,
         model: str | None = None,
         endpoint: str | None = None,
@@ -365,6 +385,13 @@ class ContextManager:
         `keep_tokens` is how much recent history survives a compaction, derived
         per turn from the same window for the same reason (D40): a proportion of
         the model's own window with a floor, never a constant.
+
+        `prompt_tokens` is the provider's count for the whole request, not for
+        history alone; `fixed_tokens` is the system prompt and tool schemas that
+        count included. Subtracting it puts the anchor in the same units as
+        `budget_tokens`, which is a history budget. The subtraction is an
+        estimate of the fixed part, so the result is still anchored to a real
+        count rather than estimated end to end (N95).
 
         This parameter is the fix for N86. The configured default was 96,000
         and nothing ever overrode it, so a 16,384-token model had its history
@@ -385,21 +412,23 @@ class ContextManager:
         # the next turn re-derives exactly the same masking from the same log,
         # so there is nothing for an event to preserve (compaction is an
         # event for the opposite reason: summarization is not reproducible).
-        messages, masked = self._mask_stale(
-            messages, keep_tokens or self.config.keep_recent_tokens
-        )
+        messages = self._mask_stale(messages, keep_tokens or self.config.keep_recent_tokens)
 
-        # The fit check. After masking, the provider's last count describes a
-        # prompt with previews that are no longer in it, so the estimator over
-        # the masked history is the truer measure — and the only way it can err
-        # is by over-counting, which compacts early rather than late.
+        # The fit check. Masking edits the projected list, but it only removes
+        # content, so the provider's last count is an upper bound on what the
+        # next request can weigh. Keep the anchor: discarding it here is N95 —
+        # the fit check falling back to the estimator it was built to replace.
+        # Over-stating compacts a little early; under-stating never compacts,
+        # which is the failure this session had.
+        anchored = (
+            max(prompt_tokens - fixed_tokens, 0)
+            if prompt_tokens is not None and prompt_tokens > fixed_tokens
+            else None
+        )
         fits = (
-            estimate_tokens(messages)
-            if masked
-            else measured_tokens(
-                messages, prompt_tokens=prompt_tokens, measured_upto=measured_upto
-            )
-        ) <= budget
+            measured_tokens(messages, prompt_tokens=anchored, measured_upto=measured_upto)
+            <= budget
+        )
 
         # `force` skips the fit check and compacts regardless.
         #
@@ -428,7 +457,7 @@ class ContextManager:
 
     def _mask_stale(
         self, messages: list[dict[str, Any]], keep_tokens: int
-    ) -> tuple[list[dict[str, Any]], bool]:
+    ) -> list[dict[str, Any]]:
         """Replace old spilled tool previews with the path they point at.
 
         Tool output is most of what a long history weighs, and the largest
@@ -452,7 +481,7 @@ class ContextManager:
         """
 
         if not messages:
-            return messages, False
+            return messages
 
         # The earliest index whose tail still fits the kept window — the same
         # boundary `_cut_point` targets, so what masking drops is exactly what a
@@ -470,7 +499,6 @@ class ContextManager:
         edge = min(edge, len(messages) - 1)
 
         masked = list(messages)
-        changed = False
         read_paths = _read_call_paths(messages)
         for index in range(edge):
             message = masked[index]
@@ -480,15 +508,13 @@ class ContextManager:
             stub = elided_stub(content)
             if stub is not None and stub != content:
                 masked[index] = {**message, "content": stub}
-                changed = True
                 continue
             path = read_paths.get(str(message.get("tool_call_id") or ""))
             if path is not None and estimate_tokens([message]) > MASK_READ_TOKENS:
                 stub = _read_stub(path, content)
                 if stub != content:
                     masked[index] = {**message, "content": stub}
-                    changed = True
-        return masked, changed
+        return masked
 
     # -- compact -------------------------------------------------------------
 
@@ -601,7 +627,10 @@ class ContextManager:
                 reasoning=reasoning,
             )
             if usage:
-                usages.append(usage)
+                # The summariser is a model call like any other; its tokens are
+                # stored with the compaction event and priced from there, so
+                # they get the same canonical shape as a turn request.
+                usages.append(normalise_usage(usage))
             if merged:
                 current = merged
                 merged_anything = True

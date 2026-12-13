@@ -81,17 +81,18 @@ the tail the model was left with (D48).
 ## Fitting the window
 
 Prompt and completion share one window, and the history is only one of the three
-things that need room. Every budget is derived from the acting model's own
-window rather than from a constant (D40), because one number cannot serve a
-65,536-token local model and a 1,048,576-token hosted one. For a local Qwen
-entry started at 65,536 tokens — the Q4 preset's fallback and its measured
-3090 window — with a 16,384-token reply ceiling, the arithmetic is:
+things that need room. Every budget that cannot be measured is derived from the
+acting model's own window rather than from a constant (D40), because one number
+cannot serve a 65,536-token local model and a 1,048,576-token hosted one; the
+fixed prompt is measured instead (D146). For a local Qwen entry started at
+65,536 tokens — the Q4 preset's fallback and its measured 3090 window — with a
+16,384-token reply ceiling, the arithmetic is:
 
 | quantity | value | derivation |
 |---|---|---|
 | margin (estimation error) | 6,553 | `max(512, ctx // 10)` |
-| overhead (system prompt, tool schemas) | 4,096 | `max(2048, ctx // 16)` |
-| prompt budget | 38,503 | `ctx − reply − margin − overhead` |
+| fixed prompt (system prompt, tool schemas) | 4,096 in this preset | `estimate_tokens(system) + estimate_value_tokens(tools)` |
+| prompt budget | 38,503 | `ctx − reply − margin − fixed` |
 | compaction reserve | 8,192 | `max(2048, ctx // 8)` |
 | **compaction fires above** | **30,311** | `prompt budget − reserve` |
 | **kept verbatim through a compaction** | **8,192** | `max(8192, ctx // 16)` |
@@ -99,6 +100,26 @@ entry started at 65,536 tokens — the Q4 preset's fallback and its measured
 So compaction fires at roughly 46% of the nominal window, while there is still
 room to perform it. Waiting until the arithmetic has already failed is what ends
 a turn at the provider (N116).
+
+The fixed prompt is **measured** from an empty request rather than reserved as
+`ctx // 16` (D146). The old proportion was 65,536 on a 1M model against a real
+4,000, so the bar read full with 60,000 tokens of history still available; on a
+16k local model it reserved 2,048 against roughly 4,000, so the budget
+over-promised. The bar's numerator is the same history figure
+(`history_tokens`, the provider's prompt count less this measurement); the raw
+input count, including the fixed part, stays in the panel's detail.
+
+Every call stores its provider usage verbatim and gains one canonical shape
+from `tokens.py`: `prompt_tokens` (input, including the cached subset),
+`completion_tokens` (output, including reasoning),
+`prompt_tokens_details.cached_tokens` and
+`completion_tokens_details.reasoning_tokens`. A local `llama-server` that
+reports only the three totals, a hosted DeepSeek that also reports
+`prompt_cache_hit_tokens` / `prompt_cache_miss_tokens`, and an endpoint using
+the Responses API's `input_tokens` / `output_tokens` therefore reach the log
+and the spend ledger with the same figures under the same names. Compaction's
+summariser calls are stored with the compaction event and priced there, for the
+same reason: a call is a call whether or not it produced a turn.
 
 ## The two moves
 
@@ -124,6 +145,15 @@ same masking from the same log, so there is nothing for the log to preserve.
 Compaction is an event for the opposite reason. Masking cannot lose data,
 because the file is still there to read, and it frequently frees enough on its
 own that no summarization call is needed at all.
+
+The fit check keeps the provider's last count after masking. Masking only
+removes content, so that count is an upper bound on the next request; using the
+masked estimate instead was N95 recurring — the estimator said 562k against a
+616k budget while the provider counted 638k, so every step said "fits" and a
+1M-token session never compacted (D146). The check may therefore compact a step
+earlier than the masked request alone would require. That is the safe
+direction: an early summary costs one call, a missed one grows until the
+provider refuses.
 
 ### Compact
 

@@ -1406,7 +1406,8 @@ is the record of both.
 - **The prompt's own cost was unaccounted for.** `_prompt_budget` reserved `max_tokens`
   and a margin, and the system prompt carries every granted tool's description and
   parameter schema — thousands of tokens built per request and never projected from the
-  log. Now reserved as `max(2048, window/16)`.
+  log. At the time this was reserved as `max(2048, window/16)`; D146 later
+  replaced the guess with a measurement from the request skeleton.
 - **Overflow was fatal rather than recoverable.** It is the one model error with an
   obvious remedy: compact and send it again. Neuman returned `MODEL_ERROR` and ended
   the turn. Now classified from the provider's text (pi's pattern list, ~25 providers;
@@ -2640,6 +2641,11 @@ Spill keeps the per-step rework, and that is tolerable where prune's was not: it
 is idempotent, and the anchor rule added in N119 — take the provider's count
 only when the outgoing request was *not* edited — keeps it from corrupting the
 measurement.
+
+N225 later narrowed that rule for masking. Masking edits the projection after
+the count is taken, but it only removes content, so the count is still an upper
+bound on what will be sent; discarding it there was N95 recurring. The "not
+edited" rule still applies to an edit that can add content. Masking cannot.
 
 The capacity bar measures against the compaction point now, rather than the
 model's window. It had reported only `context_tokens`, so on a 65,536-token
@@ -5477,3 +5483,34 @@ alternative on a machine with no third-party apt source is no browser at all.
 - **The cost:** opening a local mockup checks read reach, not write reach; a
   person whose write reach is narrower than their read reach can preview
   without being widened. `browse` itself still requires write to be offered.
+
+### N225 — The bar said 100% and compaction never ran
+- **What:** a 929-message session on a 1,048,576-token model showed “100% used,
+  0 until summarizing” with 638,526 input tokens against a 616,039 compaction
+  point, and had never compacted. The last provider count was above the point,
+  so the panel was not stale and the model was not over its window.
+- **Cause:** two measurements were in different units and one of them was
+  discarded. `compacts_above` is a history budget, but the bar used
+  `usage.prompt_tokens` (the whole prompt, including system prompt and tool
+  schemas). The fit check used the whole prompt too when it had an anchor, then
+  fell back to `estimate_tokens` whenever `_mask_stale` changed anything — which
+  is every step once old spilled output exists. On this history the masked
+  estimate was 562k against the 616k budget while the provider counted 638k, so
+  every step said “fits”. The bare estimate was also the first check of every
+  turn, because a `Harness` is built per turn and `prompt_tokens` started None.
+- **Fix:** measure the fixed prompt from an empty request and subtract it from
+  the provider count (`history_tokens`); keep the provider's count as an upper
+  bound after masking rather than replacing it with the estimator; seed the
+  anchor at turn start from the last `response_final` and the message count it
+  covered; store `history_tokens`/`measured_upto` on the row and send
+  `history_tokens` on the frame so the bar and the trigger use one quantity
+  (D146).
+- **The lesson:** an estimate near a threshold is a coin toss with a known bias.
+  N95 fixed the fallback once; masking reintroduced it because the edit looked
+  like a reason to distrust the count. Edits that only remove content leave the
+  count as an upper bound, and over-stating is the safe direction.
+- **The cost:** the fixed prompt is estimated rather than tokenised, so
+  `history_tokens` carries a small error; after masking the fit check may
+  compact a step earlier than the masked request alone would require. An early
+  summary costs one call and some lossy compression; a missed one grows until
+  the provider refuses.

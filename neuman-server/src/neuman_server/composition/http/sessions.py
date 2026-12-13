@@ -514,6 +514,11 @@ async def _get_session(request: Request) -> Response:
                 "context_tokens": payload.get("context_tokens"),
                 "compacts_above": payload.get("compacts_above"),
             }
+            # Added with D146. Omitted on rows written before it so a client
+            # reading an old branch sees the shape it was written with; the
+            # gauge falls back to `usage.prompt_tokens` for those.
+            if payload.get("history_tokens") is not None:
+                last_usage["history_tokens"] = payload["history_tokens"]
         # The row this projection can be trusted through, and the one a socket
         # resuming this branch must be cut at (D113). Equal to `max(seq)` on an
         # idle branch; on a running one it is the last durable boundary, so the

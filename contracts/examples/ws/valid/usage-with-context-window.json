@@ -1,1 +1,1 @@
-{"type": "usage", "usage": {"prompt_tokens": 12431, "completion_tokens": 240, "total_tokens": 12671}, "context_tokens": 32768}
+{"type": "usage", "usage": {"prompt_tokens": 12431, "completion_tokens": 240, "total_tokens": 12671, "prompt_tokens_details": {"cached_tokens": 9000}, "completion_tokens_details": {"reasoning_tokens": 120}}, "context_tokens": 32768, "compacts_above": 30311, "history_tokens": 8300}

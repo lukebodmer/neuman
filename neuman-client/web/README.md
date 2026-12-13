@@ -954,8 +954,12 @@ aesthetic.
 ## The context bar
 
 Below the composer, in the status line: a small fill bar showing how close the
-model's context is to being summarized. `prompt_tokens` from the `usage` frame,
-over the compaction point — not the model's window (N119, N120).
+model's context is to being summarized. `history_tokens` from the `usage`
+frame, over the compaction point — not the model's window (N119, N120). History,
+not `prompt_tokens`, because the compaction point is a history budget: the
+provider's input count also includes the system prompt and tool schemas, which
+on a 16k local model is a quarter of the window. Rows written before the field
+existed fall back to `prompt_tokens`, which is what the old bar drew (D146).
 
 **The gauge is a control, not a caption.** It is a pressable mark the size of
 the chips beside it, and the press opens the reading it stands for: the counts,
@@ -968,9 +972,10 @@ last call's split, the branch's day, the session's day. None of that fits above
 a bar; all of it fits behind one.
 
 **The panel has two sections, because there are two questions.** *Context* is
-how much room is left — "17,880 tokens until summarizing", "12,431 of
-30,311", the model's window when it is a different number, and the last call's
-`in · out`. *Today* is what it cost: this branch's own spend since 00:00 UTC,
+  how much room is left — "17,880 tokens until summarizing", "12,431 of
+  30,311", the model's window when it is a different number, and the last call's
+  input, cached input, output and reasoning counts. *Today* is what it cost:
+  this branch's own spend since 00:00 UTC,
 and the session's when the two differ — a fork, or two branches that both ran
 today. The gauge and the panel are drawn from one function (`contextReading`),
 so the fill and the figures cannot describe different numbers.
@@ -981,8 +986,8 @@ remainder made the smallest number in the panel the loudest thing in it.
 
 **Open on open.** A `usage` frame is only spoken while a turn runs, so the
 branch payload carries `last_usage` — the last `response_final` row's counts,
-window and compaction point — and the gauge is there when a conversation is
-opened rather than only after its next message. The spend rides with it as
+measured history, window and compaction point — and the gauge is there when a
+conversation is opened rather than only after its next message. The spend rides with it as
 `cost_today` (D37).
 
 It is deliberately small, and it is diagnostic rather than decorative. Two
@@ -999,8 +1004,10 @@ ceiling — which is the same mistake in a more reassuring form. Two thresholds
 summarize" are the states worth telling apart.
 
 The figure describes the turn that just finished, not the one being typed: it
-is the provider's own count for the last request, which is the real number
-rather than an estimate.
+is the provider's own count for the last request less the measured fixed
+prompt, which is the real history number rather than an estimate. The raw
+`prompt_tokens`, cached-input subset and output count stay in the panel's
+detail.
 
 **What the branch has spent today** is the panel's second section, when the
 model has rates. The server sums the price each step recorded — `response_final`
@@ -1024,11 +1031,15 @@ sends `message`, `steer`, `approval`, `interrupt`; the server sends `token`,
 `done`.
 
 The `usage` frame carries `context_tokens` alongside the counts when the
-resolved model's window is known, which is what the context bar is sized
-against, and `compacts_above` — where summarising begins, which is the
-ceiling the bar actually measures. It carries `cost_today` when anything of
-the branch could be priced, and omits it otherwise. Every one of these is
-optional, and absent means unknown rather than zero.
+resolved model's window is known, and `compacts_above` — where summarising
+begins. `history_tokens` is the numerator the bar measures: the provider's
+input count less the system prompt and tool schemas, in the same units as
+`compacts_above`. The `usage` object keeps the provider's `prompt_tokens`,
+`completion_tokens` and `total_tokens`, with `prompt_tokens_details.cached_tokens`
+and `completion_tokens_details.reasoning_tokens` filled in from whichever
+dialect the endpoint used. It carries `cost_today` when anything of the branch
+could be priced, and omits it otherwise. Every one of these is optional, and
+absent means unknown rather than zero.
 
 Two choices worth knowing:
 

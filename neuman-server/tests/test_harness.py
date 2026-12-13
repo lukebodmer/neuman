@@ -3032,28 +3032,33 @@ def test_an_image_is_bounded_not_measured():
     )
 
 
-def test_the_budget_reserves_room_for_the_system_prompt():
+def test_the_budget_subtracts_the_measured_fixed_prompt():
     """Three things share the window and only one of them is history.
 
     The system prompt carries every granted tool's description and parameter
     schema — thousands of tokens that the history estimate never sees, because
-    it is built per request rather than projected from the log. Unreserved, the
-    budget over-promised by exactly that amount.
+    it is built per request rather than projected from the log. It is measured
+    from the request skeleton and subtracted, not reserved as a proportion: the
+    old `ctx // 16` was 65,536 on a 1M model against a measured 4,000, which made
+    the bar read full with 60,000 tokens of history still available (D146).
     """
 
     harness = _harness(config=HarnessConfig(max_tokens=4096))
-    budget = harness._prompt_budget(
-        ModelTarget(name="m", provider_model="m", context_tokens=32768)
-    )
+    target = ModelTarget(name="m", provider_model="m", context_tokens=32768)
 
+    budget = harness._prompt_budget(target, fixed_tokens=2048)
     assert budget is not None
 
     # Asserted against each reserve by name, because the window minus the reply
     # alone is satisfied by the margin on its own — an earlier version of this
     # test passed with the overhead set to zero.
     margin = max(512, 32768 // 10)
-    overhead = max(2048, 32768 // 16)
-    assert budget == 32768 - 4096 - margin - overhead, budget
+    assert budget == 32768 - 4096 - margin - 2048, budget
+
+    # A larger measured prompt leaves less room for history; the old constant
+    # could not tell a one-tool session from a twenty-tool one.
+    smaller = harness._prompt_budget(target, fixed_tokens=8192)
+    assert smaller is not None and smaller < budget
     # And still most of the window, or compaction would run constantly.
     assert budget > 32768 // 2, budget
 
@@ -3586,7 +3591,11 @@ async def test_a_summarisation_reports_what_every_call_spent():
 
     compact = next(a for a in actions if a.kind == "compact")
     assert len(gateway.requests) > 1, "the fixture no longer folds in pieces"
-    assert compact.detail["usages"] == [usage] * len(gateway.requests)
+    # The stored usage is canonical: the provider sent prompt/completion, and
+    # the total it omitted is filled in so every later reader has one figure.
+    assert compact.detail["usages"] == [
+        {**usage, "total_tokens": 1230} for _ in gateway.requests
+    ]
 
 
 async def test_a_summarisation_that_returned_nothing_still_reports_its_usage():
@@ -3605,7 +3614,9 @@ async def test_a_summarisation_that_returned_nothing_still_reports_its_usage():
     _, actions = await manager.manage(list(history), gateway, budget_tokens=50, model="m")
 
     failed = next(a for a in actions if a.kind == "compact_failed")
-    assert failed.detail["usages"] == [usage] * len(gateway.requests)
+    assert failed.detail["usages"] == [
+        {**usage, "total_tokens": 1230} for _ in gateway.requests
+    ]
     assert len(gateway.requests) > 0
 
 
@@ -3939,9 +3950,8 @@ def test_old_spilled_output_is_masked_but_the_newest_is_not():
         {"role": "tool", "tool_call_id": "c2", "content": "y" * 8000 + "\n" + new},
     ]
 
-    masked, changed = manager._mask_stale(messages, keep_tokens=100)
+    masked = manager._mask_stale(messages, keep_tokens=100)
 
-    assert changed
     assert masked[2]["content"] == old, masked[2]["content"]
     assert masked[4]["content"] == "y" * 8000 + "\n" + new, masked[4]["content"][:80]
 
@@ -3993,9 +4003,8 @@ def test_old_fs_read_results_are_masked_with_a_path_and_page():
         {"role": "tool", "tool_call_id": "r2", "content": "y" * 4000},
     ]
 
-    masked, changed = manager._mask_stale(messages, keep_tokens=100)
+    masked = manager._mask_stale(messages, keep_tokens=100)
 
-    assert changed
     assert "older fs_read result elided: /srv/a.py lines 1-80 of 400" in masked[2]["content"]
     assert "offset=81" in masked[2]["content"]
     assert masked[4]["content"] == "y" * 4000
@@ -4041,6 +4050,136 @@ async def test_masking_alone_can_avoid_a_summary_call():
     assert actions == [], [a.kind for a in actions]
     stub = next(m for m in messages if m.get("role") == "tool")["content"]
     assert stub == note, stub
+
+
+async def test_masking_does_not_discard_the_provider_anchor():
+    """The regression this change exists for.
+
+    Masking edits the projected list, and the old fit check treated that as a
+    reason to discard the provider's count and re-estimate the masked history.
+    On this appliance's real blog session that estimate was 562k against a 616k
+    budget while the provider counted 638k — so every step said "fits" and the
+    session never compacted. The anchor is an upper bound after masking, not a
+    stale number (N95).
+    """
+
+    from neuman_server.decision.harness.spill import persisted_note
+
+    gateway = _RecordingGateway()
+    manager = ContextManager(
+        config=ContextConfig(context_budget_tokens=800, keep_recent_tokens=50)
+    )
+    note = persisted_note("/home/alice/.local/share/neuman/client/spill/shell-big.out", False)
+    history = [
+        {"role": "user", "content": "TASK"},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": "c1",
+                    "type": "function",
+                    "function": {"name": "shell", "arguments": "{}"},
+                }
+            ],
+        },
+        {"role": "tool", "tool_call_id": "c1", "content": "x" * 8000 + "\n" + note},
+    ]
+    history += [{"role": "user", "content": f"recent {index}"} for index in range(30)]
+
+    # The estimator alone would fit this after masking; the provider's count
+    # says it does not. `fixed_tokens` is the system prompt/tool schema part of
+    # that count and must be subtracted, not compared as history.
+    _, actions = await manager.manage(
+        list(history),
+        gateway,
+        budget_tokens=800,
+        prompt_tokens=9_000,
+        measured_upto=len(history),
+        fixed_tokens=1_000,
+        model="m",
+    )
+
+    assert any(a.kind == "compact" for a in actions), [a.kind for a in actions]
+    assert gateway.requests, "the provider's over-budget count was ignored"
+
+
+async def test_a_new_turn_seeds_the_anchor_from_the_last_response():
+    """A Harness is per turn; the measurement is not.
+
+    Before D146 every new user message started with `prompt_tokens=None`, so
+    the first fit check of every turn was the bare characters/4 estimate — the
+    exact fallback N95 removed, once per message. The last `response_final` has
+    the provider's count and the history length it covered; the next turn reads
+    both instead of asking the estimator again.
+    """
+
+    seen: list[tuple[int | None, int]] = []
+
+    class Recording(ContextManager):
+        async def manage(
+            self,
+            messages,
+            gateway,
+            *,
+            budget_tokens=None,
+            prompt_tokens=None,
+            measured_upto=0,
+            **kwargs,
+        ):
+            seen.append((prompt_tokens, measured_upto))
+            return messages, []
+
+    harness = _harness(
+        context=Recording(),
+        gateway=FakeGateway(
+            [[Chunk("content", {"text": "ok"}), Chunk("finish", {"reason": "stop"})]]
+        ),
+    )
+    await harness._log("s1", "user_message", {"content": "old"})
+    await harness._log(
+        "s1",
+        "response_final",
+        {
+            "message": {"role": "assistant", "content": "old reply"},
+            "usage": {"prompt_tokens": 9_000, "completion_tokens": 10},
+            "measured_upto": 1,
+        },
+    )
+
+    await harness.run_turn(
+        branch_id="s1", actor=ACTOR, message="new", model="m", inbox=Inbox("s1")
+    )
+
+    assert seen, "the context manager never ran"
+    assert seen[0] == (9_000, 1), seen[0]
+
+
+async def test_a_compaction_after_the_last_response_discards_its_anchor():
+    """A turn can compact and then fail before its response is recorded.
+
+    The last response_final then describes a history the compaction has
+    replaced. Anchoring to it would measure a prefix that no longer exists; the
+    next turn starts from the estimator instead, which is the only honest
+    answer.
+    """
+
+    harness = _harness()
+    target = ModelTarget(name="m", provider_model="m", context_tokens=32768)
+    await harness._log("s1", "user_message", {"content": "old"})
+    await harness._log(
+        "s1",
+        "response_final",
+        {
+            "message": {"role": "assistant", "content": "old reply"},
+            "usage": {"prompt_tokens": 9_000, "completion_tokens": 10},
+            "measured_upto": 1,
+        },
+    )
+    await harness._log("s1", "harness_event", {"type": "compaction", "messages": []})
+
+    events = await harness.event_repository.read("s1")
+    assert harness._last_measurement(events, target) == (None, 0, 0)
 
 
 async def test_the_harness_ends_the_turn_when_compaction_cannot_free_room():
@@ -6573,11 +6712,13 @@ def test_a_full_window_compacts_rather_than_starving_the_reply():
 
     harness = _harness(config=HarnessConfig(max_tokens=16384))
     target = ModelTarget(name="d", provider_model="d", context_tokens=262144, max_tokens=32768)
+    budget = harness._compaction_budget(target)
 
+    assert budget is not None
     # The shape of the session that died: history nearly filling the window.
-    assert harness._needs_compaction(target, 255_547)
+    assert 255_547 > budget
     # And a healthy session, which must not compact on every step.
-    assert not harness._needs_compaction(target, 20_000)
+    assert 20_000 < budget
 
 
 def test_what_survives_a_compaction_is_derived_from_the_window():
@@ -6683,7 +6824,7 @@ def test_a_reply_the_window_squeezed_is_reported(caplog):
     # them. They travel in `fields` rather than the message, which is what
     # `foundation.logging` requires of structured context.
     fields = getattr(caplog.records[-1], "neuman_fields", {})
-    assert fields.get("history_tokens") == 255_547, fields
+    assert fields.get("prompt_tokens") == 255_547, fields
     assert fields.get("context_tokens") == 262_144, fields
 
     # A healthy session says nothing: a warning on every turn is not a warning.
@@ -6818,12 +6959,12 @@ def _log_like(messages: list[dict]) -> list:
 async def test_a_compaction_tells_the_client_it_happened():
     """An unexplained drop in the capacity bar reads as a defect.
 
-    The bar reports the provider's own `prompt_tokens` for the last request, so
-    a compaction takes most of its width away between one step and the next.
-    While pruning re-ran unrecorded every step the bar alternated between two
-    values with nothing on screen accounting for either (N119); compaction is
-    now the only thing that moves it downward, so it is the thing that has to
-    say so.
+    The bar reports the last request's measured history (`history_tokens`, or
+    the legacy `prompt_tokens` on an old row), so a compaction takes most of
+    its width away between one step and the next. While masking re-ran
+    unrecorded every step the bar alternated between two values with nothing on
+    screen accounting for either (N119); compaction is now the only thing that
+    moves it downward, so it is the thing that has to say so.
 
     Advisory, like `truncated`: a client ignoring it is correct, just less
     informative. Declared in `contracts/schemas/ws.schema.json` because the
@@ -6915,6 +7056,61 @@ async def test_a_compacted_request_does_not_become_the_measurement():
     # handed the first request's count, because that request was compacted.
     assert len(seen) >= 2, seen
     assert seen[1] == (None, 0), seen
+
+
+async def test_the_response_and_frame_carry_the_measured_history():
+    """The bar's numerator is history, not the whole prompt (D146).
+
+    The provider counts the system prompt and tool schemas beside the history.
+    On a 1M model those few thousand tokens barely move the bar; on a 16k local
+    one they are a quarter of the window. Both the log and the live frame carry
+    the same measured history, so opening a session later and watching a turn
+    now draw the same reading.
+    """
+
+    emitted: list[dict] = []
+
+    async def emit(frame):
+        emitted.append(frame)
+
+    harness = _harness(
+        gateway=FakeGateway(
+            [
+                [
+                    Chunk("content", {"text": "done"}),
+                    Chunk(
+                        "usage",
+                        {
+                            "prompt_tokens": 9_000,
+                            "completion_tokens": 10,
+                            "prompt_cache_hit_tokens": 6_000,
+                        },
+                    ),
+                    Chunk("finish", {"reason": "stop"}),
+                ]
+            ]
+        ),
+        resolve_model=_sized_model(32768),
+        emit=emit,
+    )
+    await harness.run_turn(
+        branch_id="s1", actor=ACTOR, message="go", model="local", inbox=Inbox("s1")
+    )
+
+    final = next(
+        event
+        for event in await harness.event_repository.read("s1")
+        if event.kind == "response_final"
+    )
+    fixed = final.payload["fixed_prompt_tokens"]
+    assert fixed > 0, "the system prompt/tool schemas measured as nothing"
+    assert final.payload["history_tokens"] == 9_000 - fixed
+    assert final.payload["measured_upto"] == 1
+    assert final.payload["usage"]["prompt_tokens_details"]["cached_tokens"] == 6_000
+
+    frame = next(frame for frame in emitted if frame.get("type") == "usage")
+    assert frame["history_tokens"] == final.payload["history_tokens"]
+    assert frame["compacts_above"] == final.payload["compacts_above"]
 
 
 # -- a task run is a standing approval ---------------------------------------

@@ -763,10 +763,18 @@ Final until explicitly reversed here, with a new entry.
   claim unchecked.
 
 - **D40 — Harness sizing derives from the window, never from a constant.**
-  Every token budget the harness holds — the compaction reserve, the margin,
-  the prompt overhead, how much recent history survives a compaction — is a
+  Every token budget the harness holds that cannot be measured — the compaction
+  reserve, the margin, how much recent history survives a compaction — is a
   proportion of the acting model's own context window with a floor, in the shape
-  `max(floor, context_tokens // n)`. No budget is a bare number.
+  `max(floor, context_tokens // n)`. No such budget is a bare number.
+
+  The prompt overhead used to be in that list, and it was the exception that
+  proved the rule: the system prompt and tool schemas are built per request, so
+  their size is a fact the harness can measure, not a budget it has to guess.
+  Reserving `ctx // 16` for it was wrong in both directions — 65,536 tokens on a
+  1M model against a measured 4,000, and 2,048 on a 16k model against roughly
+  4,000. D146 records the measurement and the units fix; D40 still governs the
+  quantities that cannot be measured.
 
   A constant cannot be right across the catalog, and the error is silent in
   both directions. A fixed 16,384-token reserve is 25% of a 65,536-token local
@@ -1769,9 +1777,10 @@ Final until explicitly reversed here, with a new entry.
   need to be — the text appears verbatim in the system prompt of every request
   the harness logs, which is where a reader would look for it.
 
-  **Bounded at 2,000 characters.** Roughly 500 tokens, inside the 2,048-token
-  floor of the prompt overhead `_prompt_budget` reserves even on a 16k window,
-  so the feature cannot by itself make the arithmetic wrong. The route answers
+  **Bounded at 2,000 characters.** Roughly 500 tokens, and part of the fixed
+  prompt measured from the request skeleton and subtracted by `_prompt_budget`
+  (D146), so it cannot by itself make the arithmetic wrong on any window. The
+  route answers
   400 with the limit and the column's CHECK is the backstop — one number held
   together across the store, the markup, the client and the migration by a
   test. No per-session copy: the chat itself is the per-turn override, and two
@@ -4976,6 +4985,44 @@ Final until explicitly reversed here, with a new entry.
   and a disconnected machine is a fact from `available`, not a live heartbeat —
   it can go stale between the probe and the first call. Redaction was rejected
   because it would break the record and the next turn that needs the value.
+
+- **D146 — The bar and the compactor use one measurement, and it is history.**
+  `compacts_above` is a history budget. The provider's `prompt_tokens` includes
+  the system prompt and tool schemas, which are request overhead rather than
+  conversation: a few thousand tokens on a 1M hosted model, a quarter of a 16k
+  local one. The server now measures the fixed part from an empty request, sends
+  `history_tokens` (provider count less that measurement) on the `usage` frame
+  and stores it on `response_final`; the client's bar uses it and keeps the raw
+  `prompt_tokens` in the panel's detail. The fit check subtracts the same fixed
+  measurement before comparing with its budget, so the number on the bar and
+  the number that decides to compact are the same quantity.
+
+  **The anchor survives masking, and survives the turn.** Masking edits the
+  projected list, but it only removes content, so the provider's last count is
+  an upper bound on the next request; discarding it there was N95 recurring —
+  the fit check falling back to characters/4 precisely when the history was
+  large. And a `Harness` is built per turn, so the last `response_final` is now
+  read back as the next turn's anchor (`usage.prompt_tokens` and the message
+  count it covered). Without that, every user message started with no
+  measurement at all and the estimator decided the first, largest step.
+
+  **The cost:** the fixed prompt is estimated, not tokenised, so subtracting it
+  leaves a small error in `history_tokens`; a measured history is an upper bound
+  after masking, so compaction may run a step earlier than the masked request
+  alone would require. The old count and the fixed prompt it covered are stored
+  together, so a policy or tool-selection change between turns does not corrupt
+  the anchor; the new step's budget uses the newly measured fixed part. The
+  alternative is a bar in one unit and a trigger in another, which is how a
+  1M-token session sat at 100% while nothing compacted.
+
+  **Token accounting is canonical, not provider-shaped.** `tokens.py` adds
+  `prompt_tokens`, `completion_tokens`, `total_tokens`,
+  `prompt_tokens_details.cached_tokens` and
+  `completion_tokens_details.reasoning_tokens` to the provider's dict and
+  leaves the raw keys in place. The log, the spend ledger, the bar and the next
+  step's anchor all read the same shape whether the endpoint is a local
+  `llama-server` that reports only the three totals or a hosted DeepSeek that
+  also reports `prompt_cache_hit_tokens` / `prompt_cache_miss_tokens`.
 
 ## Platform ground truth
 

@@ -2062,6 +2062,7 @@ function paintUsage(view) {
     frame && frame.usage,
     frame && frame.context_tokens,
     frame && frame.compacts_above,
+    frame && frame.history_tokens,
   );
   // The panel is a second view of the same reading, and it may be on screen
   // while a turn runs: repaint it from the frame that just arrived rather than
@@ -9926,8 +9927,15 @@ const CONTEXT_BAD = 0.9;
 //
 // One function for the gauge and the panel, so the fill and the figures cannot
 // describe different numbers.
-function contextReading(usage, capacity, compactsAbove) {
-  const used = usage && usage.prompt_tokens;
+function contextReading(usage, capacity, compactsAbove, historyTokens) {
+  // `compacts_above` is a history budget, so the numerator has to be history:
+  // `prompt_tokens` also counts the system prompt and tool schemas, which on a
+  // 16k local model is a quarter of the window. Older rows predate
+  // `history_tokens`, so they keep the old reading rather than showing nothing.
+  const used =
+    historyTokens != null && historyTokens >= 0
+      ? historyTokens
+      : usage && usage.prompt_tokens;
   const summarizes = Boolean(compactsAbove && compactsAbove > 0);
   const ceiling = summarizes ? compactsAbove : capacity;
   if (!ceiling || ceiling <= 0 || used == null) return null;
@@ -9946,9 +9954,9 @@ function contextReading(usage, capacity, compactsAbove) {
 
 // The gauge on the status line. It says one thing — how close the context is to
 // being summarized — and everything else about it is in the panel it opens.
-function showContext(usage, capacity, compactsAbove) {
+function showContext(usage, capacity, compactsAbove, historyTokens) {
   const chip = $("context-chip");
-  const reading = contextReading(usage, capacity, compactsAbove);
+  const reading = contextReading(usage, capacity, compactsAbove, historyTokens);
   if (!reading) {
     chip.classList.add("hidden");
     $("context-menu").classList.add("hidden");
@@ -9987,7 +9995,13 @@ function showContext(usage, capacity, compactsAbove) {
 function renderContextMenu(view) {
   const frame = view && view.usageFrame;
   const reading =
-    frame && contextReading(frame.usage, frame.context_tokens, frame.compacts_above);
+    frame &&
+    contextReading(
+      frame.usage,
+      frame.context_tokens,
+      frame.compacts_above,
+      frame.history_tokens,
+    );
   if (!reading) return;
   $("context-percent").textContent = `${reading.percent}% used`;
 
@@ -10012,10 +10026,15 @@ function renderContextMenu(view) {
     facts.append(el("dd", null, value));
   };
   const usage = frame.usage || {};
-  if (usage.prompt_tokens != null) fact("prompt", usage.prompt_tokens.toLocaleString());
+  if (usage.prompt_tokens != null) fact("input", usage.prompt_tokens.toLocaleString());
+  const cached = usage.prompt_tokens_details && usage.prompt_tokens_details.cached_tokens;
+  if (cached != null) fact("cached input", cached.toLocaleString());
   if (usage.completion_tokens != null) {
-    fact("reply", usage.completion_tokens.toLocaleString());
+    fact("output", usage.completion_tokens.toLocaleString());
   }
+  const reasoning =
+    usage.completion_tokens_details && usage.completion_tokens_details.reasoning_tokens;
+  if (reasoning != null) fact("of which reasoning", reasoning.toLocaleString());
   if (reading.capacity) fact("model window", `${reading.capacity.toLocaleString()} tokens`);
 
   // The spend: this branch's day, and the session's when the two differ. The

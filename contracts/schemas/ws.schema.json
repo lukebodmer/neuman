@@ -392,15 +392,42 @@
           "properties": {
             "prompt_tokens": {
               "type": "integer",
-              "minimum": 0
+              "minimum": 0,
+              "description": "Input tokens for this request, including tokens that hit a provider cache."
             },
             "completion_tokens": {
               "type": "integer",
-              "minimum": 0
+              "minimum": 0,
+              "description": "Output tokens for this request, including any reasoning tokens the provider reports inside the completion count."
             },
             "total_tokens": {
               "type": "integer",
               "minimum": 0
+            },
+            "prompt_tokens_details": {
+              "type": "object",
+              "description": "Provider-reported breakdown of the input. `cached_tokens` is a subset of `prompt_tokens`, not an additional count; it is present when the endpoint reports a cache hit.",
+              "properties": {
+                "cached_tokens": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            "completion_tokens_details": {
+              "type": "object",
+              "description": "Provider-reported breakdown of the output. `reasoning_tokens` is a subset of `completion_tokens` where the provider reports it.",
+              "properties": {
+                "reasoning_tokens": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            "cost": {
+              "type": "number",
+              "minimum": 0,
+              "description": "A provider-computed charge for this request, when the endpoint reports one (OpenRouter does). It already reflects that provider's cache pricing and is believed over a rate table."
             }
           }
         },
@@ -413,6 +440,11 @@
           "type": "integer",
           "minimum": 1,
           "description": "The history size, in tokens, above which this turn will summarize the oldest span and continue. This is what a capacity bar should measure against, not `context_tokens`: the window reserves room for the reply, a margin and the compaction reserve before the conversation gets any, so on a 65,536-token model compaction fires at 30,311 and a bar against the window sat a little under half full at the moment it happened — which reads as a defect rather than as the designed behaviour. `context_tokens` remains the fact models are compared on and belongs in the detail; this is the number being approached. Absent when the window is unknown, like `context_tokens`."
+        },
+        "history_tokens": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The history size of the last request, in the same units as `compacts_above`: the provider's `prompt_tokens` less the system prompt and tool schemas, which are request overhead rather than conversation. This is the numerator a capacity bar should use; `usage.prompt_tokens` remains in the detail because it is what the provider billed. Absent from an older server or a response recorded before this field existed."
         },
         "cost_today": {
           "type": "object",

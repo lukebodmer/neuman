@@ -999,20 +999,30 @@ def test_a_branch_carries_its_last_reading_so_the_gauge_is_there_on_open(surface
             kind="response_final",
             payload={
                 "message": {"role": "assistant", "content": "done"},
-                "usage": {"prompt_tokens": 1200, "completion_tokens": 30},
+                "usage": {
+                    "prompt_tokens": 1200,
+                    "completion_tokens": 30,
+                    "prompt_tokens_details": {"cached_tokens": 900},
+                },
                 "cost_usd": 0.01,
                 "cost_estimated": False,
                 "context_tokens": 32768,
                 "compacts_above": 15000,
+                "history_tokens": 1000,
             },
         )
     )
 
     opened = client.get(f"/api/sessions/{row.id}").json()
     assert opened["branch"]["last_usage"] == {
-        "usage": {"prompt_tokens": 1200, "completion_tokens": 30},
+        "usage": {
+            "prompt_tokens": 1200,
+            "completion_tokens": 30,
+            "prompt_tokens_details": {"cached_tokens": 900},
+        },
         "context_tokens": 32768,
         "compacts_above": 15000,
+        "history_tokens": 1000,
     }
 
     # A conversation that has not had a call yet has nothing to draw.

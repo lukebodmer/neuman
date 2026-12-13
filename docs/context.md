@@ -24,8 +24,11 @@ window, and the model's window is shown in its tooltip.
 
 The two numbers are different because the window also has to hold the reply and
 a safety margin. On a 65,536-token local model, a summary happens at about
-30,000 tokens of conversation. A full bar means a summary is near. It does not
-mean anything is about to fail.
+30,000 tokens of conversation, plus a few thousand tokens of system prompt and
+tool descriptions. The bar measures the conversation itself; the panel's detail
+shows the full input count, including the fixed part and any cached input the
+provider reports. A full bar means a summary is near. It does not mean anything
+is about to fail.
 
 ## What a summary keeps, and what it loses
 

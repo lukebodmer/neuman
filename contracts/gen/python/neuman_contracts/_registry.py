@@ -3222,18 +3222,50 @@ RESOURCES["ws.schema.json"] = json.loads(r"""
      ],
      "type": "object"
     },
+    "history_tokens": {
+     "description": "The history size of the last request, in the same units as `compacts_above`: the provider's `prompt_tokens` less the system prompt and tool schemas, which are request overhead rather than conversation. This is the numerator a capacity bar should use; `usage.prompt_tokens` remains in the detail because it is what the provider billed. Absent from an older server or a response recorded before this field existed.",
+     "minimum": 0,
+     "type": "integer"
+    },
     "type": {
      "const": "usage"
     },
     "usage": {
      "properties": {
       "completion_tokens": {
+       "description": "Output tokens for this request, including any reasoning tokens the provider reports inside the completion count.",
        "minimum": 0,
        "type": "integer"
       },
+      "completion_tokens_details": {
+       "description": "Provider-reported breakdown of the output. `reasoning_tokens` is a subset of `completion_tokens` where the provider reports it.",
+       "properties": {
+        "reasoning_tokens": {
+         "minimum": 0,
+         "type": "integer"
+        }
+       },
+       "type": "object"
+      },
+      "cost": {
+       "description": "A provider-computed charge for this request, when the endpoint reports one (OpenRouter does). It already reflects that provider's cache pricing and is believed over a rate table.",
+       "minimum": 0,
+       "type": "number"
+      },
       "prompt_tokens": {
+       "description": "Input tokens for this request, including tokens that hit a provider cache.",
        "minimum": 0,
        "type": "integer"
+      },
+      "prompt_tokens_details": {
+       "description": "Provider-reported breakdown of the input. `cached_tokens` is a subset of `prompt_tokens`, not an additional count; it is present when the endpoint reports a cache hit.",
+       "properties": {
+        "cached_tokens": {
+         "minimum": 0,
+         "type": "integer"
+        }
+       },
+       "type": "object"
       },
       "total_tokens": {
        "minimum": 0,

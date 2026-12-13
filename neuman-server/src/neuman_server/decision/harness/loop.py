@@ -29,6 +29,7 @@ import re
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -40,7 +41,12 @@ from ..policy.compose import EffectivePolicy
 from ..policy.paths import expand_paths
 from ..policy.ports import ToolRegistry
 from . import events, projection
-from .context import ContextManager, estimate_tokens, measured_tokens
+from .context import (
+    ContextManager,
+    estimate_tokens,
+    estimate_value_tokens,
+    measured_tokens,
+)
 from .inbox import Inbox
 from .jobs import JOB_KILL, JOB_OUTPUT, detached_note, refused_note
 from .ports import (
@@ -59,6 +65,7 @@ from .prompt import DEFAULT_NAME, build_request, selected, wrap_untrusted
 from .reasoning import UnknownLevel, reasoning_fields, resolve_level
 from .secrets import find_secrets
 from .spill import persisted_note
+from .tokens import input_tokens, normalise_usage, total_tokens
 
 __all__ = ["Harness", "HarnessConfig", "TurnResult"]
 
@@ -670,16 +677,7 @@ async def _probe_environment(
 def _tokens_of(usage: dict[str, Any] | None) -> int:
     """One request's tokens, as the provider counted them."""
 
-    if not usage:
-        return 0
-    total = usage.get("total_tokens")
-    if isinstance(total, int):
-        return total
-    return sum(
-        value
-        for value in (usage.get("prompt_tokens"), usage.get("completion_tokens"))
-        if isinstance(value, int)
-    )
+    return total_tokens(usage)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1011,6 +1009,8 @@ class Harness:
         # content-dependent and reaches 4x on identifiers (N91).
         prompt_tokens: int | None = None
         measured_upto = 0
+        anchored_fixed = 0
+        measurement_seeded = False
         overflow_retries = 0
         force_compaction = False
         # Whether the previous step ended at the token cap, and how many empty
@@ -1115,6 +1115,87 @@ class Harness:
                 # on every turn. Derived from the window like the token tail.
                 keep_images=self._keep_images(target),
             )
+
+            # The log outlives the Harness, and a Harness is built per turn. Seed
+            # the anchor from the last response the branch recorded, or every
+            # turn would start as if the session had never called a model — the
+            # same characters/4 guess N95 removed, once per user message. Only
+            # the first step of this turn: later steps have a fresher anchor, and
+            # after a compacting step the old anchor is deliberately kept (the
+            # test `a_compacted_request_does_not_become_the_measurement`).
+            if not measurement_seeded:
+                prompt_tokens, measured_upto, anchored_fixed = self._last_measurement(
+                    session_events, target
+                )
+                measurement_seeded = True
+
+            available_tools = self.execution.available(actor.name, actor.machine)
+
+            build_for = partial(
+                build_request,
+                model=target.provider_model,
+                user=actor.name,
+                policy=policy,
+                registry=self.registry,
+                # A hint, not a grant: the profile below is still built from
+                # policy, so this tells the model where to look and cannot
+                # change where it may look.
+                working_dir=working_dir,
+                attachments=attachments,
+                name=self.config.agent_name,
+                # Where this turn runs. The model is told the machine's
+                # name, so "the user's machine" stops being a phrase it has
+                # to guess at: the same conversation reopened on another
+                # computer used to arrive with a path from the first one and
+                # no way to know.
+                machine=actor.machine,
+                machine_notes=actor.machine_notes,
+                operator_prompt=self.config.operator_prompt,
+                account_prompt=account_prompt,
+                project_context=project_context,
+                environment_note=environment_note,
+                # The reach the model is told about must be the reach a
+                # dispatch will actually get, which means expanded the same
+                # way the working-directory check expands it. Telling it the
+                # raw entry sent it to a home directory that is never named
+                # wholesale.
+                expanded_read=expand_paths(
+                    policy.files_read,
+                    home=actor.home,
+                ),
+                expanded_write=expand_paths(
+                    policy.files_write,
+                    home=actor.home,
+                ),
+                # Narrows the advertisement, never the authority. Passed on
+                # every step rather than resolved once per turn, for the
+                # reason the whole loop re-reads policy: the selection is
+                # read from the session row at turn start, so a tool the
+                # user deselects takes effect on their next message the way
+                # a revocation does (D50).
+                tool_selection=tool_selection,
+                # The other half of the handshake. The client said which
+                # tools it can run when it connected; intersecting that here
+                # means the model is not told about a tool the machine in
+                # front of it has no program for. `None` when no client is
+                # connected, which advertises the granted set and lets the
+                # dispatch report what is actually wrong. The same fact is
+                # stated in the prompt, so a session that moved computers
+                # learns it before the first failed call rather than one
+                # refusal at a time.
+                available=available_tools,
+                machine_connected=available_tools is not None,
+            )
+
+            # The system prompt and tool schemas are part of the request the
+            # provider counts, but not of the projected history. Measuring them
+            # from an empty request is what lets the budget subtract the real
+            # fixed cost instead of a proportional guess (D40, D146).
+            skeleton = build_for(messages=[], max_tokens=0)
+            fixed_tokens = estimate_tokens(skeleton["messages"]) + estimate_value_tokens(
+                skeleton.get("tools")
+            )
+
             history, actions = await self.context.manage(
                 history,
                 self.gateway,
@@ -1124,10 +1205,15 @@ class Harness:
                 # against the whole of it leaves no space to answer in — and
                 # budgeting it against the whole *remainder* leaves no space to
                 # compact in, which is the same mistake one level down (N116).
-                budget_tokens=self._compaction_budget(target),
+                budget_tokens=self._compaction_budget(target, fixed_tokens),
                 keep_tokens=self._keep_tokens(target),
                 prompt_tokens=prompt_tokens,
                 measured_upto=measured_upto,
+                # The fixed part that count actually covered, which may differ
+                # from this step's if the tool selection or policy changed at
+                # the turn boundary. Subtracting today's figure from yesterday's
+                # count would overstate or understate history by the diff.
+                fixed_tokens=anchored_fixed,
                 force=force_compaction,
                 # The turn's own model and endpoint. Their absence was the bug:
                 # the summarisation request named no model, so the gateway fell
@@ -1182,13 +1268,27 @@ class Harness:
             # (N91). Re-derived here rather than returned by `manage`, because
             # the clamp is about the request that is about to be sent and the
             # manager may have compacted since the count was taken.
+            #
+            # `history_tokens` is the figure the compaction budget is in: the
+            # provider's count less the system prompt and tool schemas it also
+            # counted. `prompt_tokens_estimate` puts that fixed part back for
+            # the reply clamp, which is against the whole window. The two are
+            # deliberately separate; subtracting one and forgetting the other is
+            # how a 16k local model and a 1M hosted one get different arithmetic
+            # from the same code.
+            anchored_prompt = (
+                max(prompt_tokens - anchored_fixed, 0)
+                if prompt_tokens is not None and prompt_tokens > anchored_fixed
+                else None
+            )
             history_tokens = (
                 measured_tokens(
-                    history, prompt_tokens=prompt_tokens, measured_upto=measured_upto
+                    history, prompt_tokens=anchored_prompt, measured_upto=measured_upto
                 )
                 if not actions
                 else estimate_tokens(history)
             )
+            prompt_tokens_estimate = history_tokens + fixed_tokens
 
             reservation = await self.usage.reserve(
                 account_id=actor.account_id,
@@ -1210,62 +1310,10 @@ class Harness:
             # the model running out of cap — a different problem with a
             # different remedy (N92, N148).
             requested_reply, window_squeezed = self._reply_budget_and_window(
-                target, history_tokens, reservation.tokens
+                target, prompt_tokens_estimate, reservation.tokens
             )
 
-            available_tools = self.execution.available(actor.name, actor.machine)
-            request = build_request(
-                model=target.provider_model,
-                user=actor.name,
-                policy=policy,
-                registry=self.registry,
-                messages=history,
-                max_tokens=requested_reply,
-                # A hint, not a grant: the profile below is still built from
-                # policy, so this tells the model where to look and cannot change
-                # where it may look.
-                working_dir=working_dir,
-                attachments=attachments,
-                name=self.config.agent_name,
-                # Where this turn runs. The model is told the machine's name, so
-                # "the user's machine" stops being a phrase it has to guess at:
-                # the same conversation reopened on another computer used to
-                # arrive with a path from the first one and no way to know.
-                machine=actor.machine,
-                machine_notes=actor.machine_notes,
-                operator_prompt=self.config.operator_prompt,
-                account_prompt=account_prompt,
-                project_context=project_context,
-                environment_note=environment_note,
-                # The reach the model is told about must be the reach a dispatch
-                # will actually get, which means expanded the same way the
-                # working-directory check expands it. Telling it the raw entry
-                # sent it to a home directory that is never named wholesale.
-                expanded_read=expand_paths(
-                    policy.files_read,
-                    home=actor.home,
-                ),
-                expanded_write=expand_paths(
-                    policy.files_write,
-                    home=actor.home,
-                ),
-                # Narrows the advertisement, never the authority. Passed on
-                # every step rather than resolved once per turn, for the reason
-                # the whole loop re-reads policy: the selection is read from the
-                # session row at turn start, so a tool the user deselects takes
-                # effect on their next message the way a revocation does (D50).
-                tool_selection=tool_selection,
-                # The other half of the handshake. The client said which tools it
-                # can run when it connected; intersecting that here means the
-                # model is not told about a tool the machine in front of it has
-                # no program for. `None` when no client is connected, which
-                # advertises the granted set and lets the dispatch report what is
-                # actually wrong. The same fact is stated in the prompt, so a
-                # session that moved computers learns it before the first failed
-                # call rather than one refusal at a time.
-                available=available_tools,
-                machine_connected=available_tools is not None,
-            )
+            request = build_for(messages=history, max_tokens=requested_reply)
             # Asked for in this provider's dialect, which is the only thing
             # `reasoning_fields` knows how to decide. Merged after the request
             # is built rather than threaded through `build_request`: the fields
@@ -1338,9 +1386,20 @@ class Harness:
             # the last of these rows; without them it would have no denominator
             # until its next model call (D37).
             context_tokens = target.context_tokens if target.context_tokens > 0 else None
-            compacts_above = self._compaction_budget(target)
+            compacts_above = self._compaction_budget(target, fixed_tokens)
             if compacts_above is not None and compacts_above <= 0:
                 compacts_above = None
+            # What the provider actually counted on the wire, less the fixed
+            # prompt it also counted. This is the history size the budget above
+            # is in, and the number the bar should draw. Prefer the provider's
+            # count for this request over the pre-call estimate: the estimate
+            # decided whether to send, this records what was sent.
+            counted_prompt = input_tokens(outcome.usage)
+            measured_history = (
+                counted_prompt - fixed_tokens
+                if counted_prompt > fixed_tokens
+                else history_tokens
+            )
             await self._log(
                 branch_id,
                 "response_final",
@@ -1355,6 +1414,17 @@ class Harness:
                     "cost_estimated": step_cost.estimated,
                     "context_tokens": context_tokens,
                     "compacts_above": compacts_above,
+                    # The measured history this request carried, and the fixed
+                    # prompt estimate subtracted to get it. Kept together so a
+                    # later reader can recompute the canonical history count
+                    # without knowing which model dialect produced it.
+                    "history_tokens": measured_history,
+                    "fixed_prompt_tokens": fixed_tokens,
+                    # How many leading messages the provider's count covered.
+                    # The next turn seeds its anchor from these two fields, so a
+                    # count without it is unusable; stored rather than derived
+                    # because the projection is cheaper to trust than to re-run.
+                    "measured_upto": len(history),
                 },
             )
             # The window goes out beside the counts, because a token total with
@@ -1374,6 +1444,13 @@ class Harness:
                 # and it belongs in the detail rather than in the gauge.
                 if compacts_above is not None:
                     usage_frame["compacts_above"] = compacts_above
+                    # The history the last request carried, in the same units as
+                    # `compacts_above`. The bar used `usage.prompt_tokens`, which
+                    # also includes the system prompt and tool schemas — a few
+                    # hundred tokens on a 1M model, but a quarter of a 16k local
+                    # one. Sending both lets the gauge use the one the budget is
+                    # about and still show the raw provider count in the detail.
+                    usage_frame["history_tokens"] = measured_history
 
             # This turn's own total, for the caller that records one per turn
             # rather than per branch: a task step (D97). Per step rather than
@@ -1425,10 +1502,11 @@ class Harness:
             # single step, and keeping the previous anchor when there was one, is
             # because the history it described is still a prefix of what is
             # projected now.
-            counted = outcome.usage.get("prompt_tokens")
-            if isinstance(counted, int) and counted > 0 and not actions:
+            counted = input_tokens(outcome.usage)
+            if counted > 0 and not actions:
                 prompt_tokens = counted
                 measured_upto = len(history)
+                anchored_fixed = fixed_tokens
 
             truncated = outcome.finish_reason == FINISH_LENGTH
 
@@ -1729,7 +1807,11 @@ class Harness:
             return _StreamOutcome(failure=MODEL_ERROR)
 
         waiting.cancel()
-        await self.usage.settle(reservation, int(usage.get("total_tokens") or 0))
+        # One canonical shape for every provider before anything reads it: the
+        # log, the spend ledger, the bar and the next step's anchor all get the
+        # same three counts even when the endpoint names them differently.
+        usage = normalise_usage(usage)
+        await self.usage.settle(reservation, total_tokens(usage))
 
         message: dict[str, Any] = {"role": "assistant", "content": "".join(content)}
         # Blank-stripped: whitespace-only reasoning is a model that thought
@@ -1798,16 +1880,16 @@ class Harness:
             }
         )
 
-    def _reply_budget(self, target: ModelTarget, history_tokens: int, requested: int) -> int:
+    def _reply_budget(self, target: ModelTarget, prompt_tokens: int, requested: int) -> int:
         """How large a reply this window can still hold. See
         `_reply_budget_and_window` for the reasoning; this is its number alone,
         for the callers that only need the size.
         """
 
-        return self._reply_budget_and_window(target, history_tokens, requested)[0]
+        return self._reply_budget_and_window(target, prompt_tokens, requested)[0]
 
     def _reply_budget_and_window(
-        self, target: ModelTarget, history_tokens: int, requested: int
+        self, target: ModelTarget, prompt_tokens: int, requested: int
     ) -> tuple[int, bool]:
         """How large a reply this window can still hold, at most `requested`.
 
@@ -1849,7 +1931,7 @@ class Harness:
         if target.context_tokens <= 0:
             return requested, False
 
-        available = target.context_tokens - history_tokens - CONTEXT_SAFETY_TOKENS
+        available = target.context_tokens - prompt_tokens - CONTEXT_SAFETY_TOKENS
 
         # A reply the window has squeezed is worth saying out loud.
         #
@@ -1871,7 +1953,7 @@ class Harness:
                 "the window squeezed the reply",
                 fields={
                     "model": target.name,
-                    "history_tokens": history_tokens,
+                    "prompt_tokens": prompt_tokens,
                     "context_tokens": target.context_tokens,
                     "requested": requested,
                     "available": max(MIN_REPLY_TOKENS, available),
@@ -1879,6 +1961,64 @@ class Harness:
             )
 
         return min(requested, max(MIN_REPLY_TOKENS, available)), squeezed
+
+    def _last_measurement(
+        self, events: list[EventRecord], target: ModelTarget
+    ) -> tuple[int | None, int, int]:
+        """The last provider count this branch recorded, what it covered, and the
+        fixed prompt it included.
+
+        A `Harness` is built per turn, so the in-memory anchor cannot survive to
+        the next user message. The log can: `response_final` records both the
+        count and, since D146, the number of leading messages it covered. An
+        older row has no `measured_upto`, so the prefix is projected and counted
+        the same way the next request would be — one extra projection per turn,
+        only for rows written before the field existed.
+
+        The assistant message the row itself carries is not part of the prompt
+        that produced it, hence the `- 1`. If the row is a compacting step, the
+        projection has already replayed the compaction event before it, so the
+        prefix is the replacement list that was actually sent.
+        """
+
+        for index in range(len(events) - 1, -1, -1):
+            event = events[index]
+            if (
+                event.kind == "harness_event"
+                and (event.payload or {}).get("type") == "compaction"
+            ):
+                # A compaction after the last response means the history on
+                # screen is the replacement list, not the prefix that count
+                # measured. A turn that compacted and then failed before its
+                # response leaves exactly this shape; starting from the
+                # estimate is the only honest answer. A response after the
+                # compaction would have been found first, so nothing later in
+                # this scan can be valid.
+                return None, 0, 0
+            if event.kind != "response_final":
+                continue
+            payload = event.payload or {}
+            usage = payload.get("usage")
+            if not isinstance(usage, dict):
+                continue
+            counted = input_tokens(usage)
+            if counted <= 0:
+                continue
+            covered = payload.get("measured_upto")
+            if not isinstance(covered, int) or covered <= 0:
+                prefix = projection.project(
+                    events[: index + 1],
+                    reasoning=target.reasoning,
+                    keep_images=self._keep_images(target),
+                )
+                covered = len(prefix) - 1
+            if covered > 0:
+                # The fixed part that count actually covered. An older row
+                # predates `fixed_prompt_tokens`; 0 overstates history by that
+                # amount, which is the safe direction (D146).
+                fixed = payload.get("fixed_prompt_tokens")
+                return counted, covered, fixed if isinstance(fixed, int) else 0
+        return None, 0, 0
 
     @staticmethod
     def _handoff_at(max_iterations: int) -> int:
@@ -1929,13 +2069,20 @@ class Harness:
             return target.max_tokens
         return self.config.max_tokens
 
-    def _prompt_budget(self, target: ModelTarget) -> int | None:
-        """Tokens available for the prompt on this model, or None if unknown.
+    def _prompt_budget(self, target: ModelTarget, fixed_tokens: int = 0) -> int | None:
+        """Tokens available for history on this model, or None if unknown.
 
         Prompt and completion share one window, so the prompt may not have all
         of it: the reply's ceiling has to fit alongside. The reserve is that
-        plus a margin, because `estimate_tokens` is characters/4 — close enough
-        to trim against, not close enough to sit on the edge of.
+        plus a margin, because the tail of history is still estimated.
+
+        `fixed_tokens` is the measured system prompt and tool schemas — the
+        part of the request the history estimate never sees because it is built
+        per step rather than projected from the log. It is subtracted here
+        because the budget is a *history* budget: the provider's prompt count
+        includes the fixed part, and treating the whole prompt as history is
+        how a 16k local model ends up with a bar that reads 100% at two-thirds
+        of its window (D146).
 
         None when the model's window was never recorded. The manager then keeps
         its own default, which is the pre-existing behaviour; what it must not
@@ -1952,18 +2099,13 @@ class Harness:
         #     up: a 65k local model should not give up a 1M model's output
         #     allowance);
         #   * the system prompt, which carries every granted tool's full
-        #     description and parameter schema — a few thousand tokens that the
-        #     history estimate never sees, because it is built per request
-        #     rather than projected from the log;
+        #     description and parameter schema. Measured from the request
+        #     skeleton rather than reserved as a proportion: it is a fact, and
+        #     D40's proportions are for quantities that cannot be measured
+        #     (D146);
         #   * a margin, because the tail of history is still estimated.
-        #
-        # The prompt's cost was unaccounted for, so the budget over-promised by
-        # exactly the amount nobody was counting (N91). Reserved as a
-        # proportion with a floor, like the margin: a 16k window cannot spare
-        # 4,000 tokens of overhead, and a 128k one should not reserve only 512.
         margin = max(512, target.context_tokens // 10)
-        overhead = max(2048, target.context_tokens // 16)
-        budget = target.context_tokens - self._reply_ceiling(target) - margin - overhead
+        budget = target.context_tokens - self._reply_ceiling(target) - margin - fixed_tokens
 
         # A window too small to hold a reply plus any history at all. Floor it
         # rather than going negative: a non-positive budget would make the
@@ -1983,7 +2125,7 @@ class Harness:
         tool call before compaction ran at all (N116).
 
         A proportion of the window with a floor, like `_prompt_budget`'s margin
-        and overhead above, and for the identical reason (D40). `pi` reserves a
+        above, and for the identical reason (D40). `pi` reserves a
         flat 16,384 (`shouldCompact`), which is a quarter of this appliance's
         local qwen and 1.6% of DeepSeek's 1M window — one literal cannot be
         both "ample" and "too late".
@@ -2025,7 +2167,7 @@ class Harness:
             return self.context.config.keep_recent_images
         return max(self.context.config.keep_recent_images, target.context_tokens // 65_536)
 
-    def _compaction_budget(self, target: ModelTarget) -> int | None:
+    def _compaction_budget(self, target: ModelTarget, fixed_tokens: int = 0) -> int | None:
         """The size history is actually managed against: the prompt budget less
         the reserve.
 
@@ -2039,26 +2181,12 @@ class Harness:
         configured default" — assuming a number is the N86 bug.
         """
 
-        budget = self._prompt_budget(target)
+        budget = self._prompt_budget(target, fixed_tokens)
         if budget is None:
             return None
         # Never below the floor `_prompt_budget` already defends: a reserve that
         # ate the whole budget would compact every turn to nothing.
         return max(budget - self._compaction_reserve(target), target.context_tokens // 4)
-
-    def _needs_compaction(self, target: ModelTarget, history_tokens: int) -> bool:
-        """Whether history has reached the point of compacting on this model.
-
-        The same comparison `manage` makes against `_compaction_budget`, named
-        so a test can assert the threshold directly rather than inferring it
-        from whether a fake summariser was called. Unknown windows never trigger
-        — there is nothing to measure against, which is the N86 rule.
-        """
-
-        budget = self._compaction_budget(target)
-        if budget is None:
-            return False
-        return history_tokens > budget
 
     async def _resolve_model(self, name: str) -> ModelTarget | None:
         """The local name, translated to what the provider is sent.
