@@ -42,6 +42,8 @@ let
           "fs_search"
           "fs_write"
           "shell"
+          # The one generated page per branch, answered in the core.
+          "canvas"
           # A command past its two-minute wait keeps running as a job the
           # model can follow and stop, rather than being killed (D98).
           "job_output"

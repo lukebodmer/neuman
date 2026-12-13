@@ -348,6 +348,45 @@
           "type": "boolean",
           "description": "The result carries a picture (fs_image), which is not in this frame. Present rather than sending megabytes of base64 over the socket: the client fetches the bytes from /api/branches/{id}/tools/{call_id}/image. Absent when there is no image."
         },
+        "canvas": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["revision", "title", "interactive", "present"],
+          "description": "The result is the branch's canvas, at this revision. The HTML is not in this frame; the client fetches it from /api/branches/{id}/tools/{call_id}/canvas-source. One canvas per branch: revision orders the results, and a fork inherits the history.",
+          "properties": {
+            "revision": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "title": {
+              "type": "string"
+            },
+            "interactive": {
+              "type": "boolean"
+            },
+            "present": {
+              "type": "boolean"
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "assets": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name", "path", "media_type"],
+                "properties": {
+                  "name": {"type": "string"},
+                  "path": {"type": "string"},
+                  "media_type": {"type": "string"}
+                }
+              }
+            }
+          }
+        },
         "structured": {
           "type": [
             "object",

@@ -5545,3 +5545,44 @@ alternative on a machine with no third-party apt source is no browser at all.
   parked approval immediately; before, both happened only when the removing
   window was the last attached. The transcript still survives for the
   operator.
+
+### N227 — Every task with an agent step failed once `machine` became required
+- **What:** running a task whose recipe had an agent step raised
+  `TypeError: AgentSessionStore.create() missing 1 required keyword-only
+  argument: 'machine'` before the model was called. `create` had been made to
+  require the branch's machine (D112), but `_run_agent` was the one caller that
+  still relied on the old default; the chat route and fork already passed one.
+- **Cause:** the test double's `create` defaulted `machine` to `"ernest"`, so
+  the fake supplied the argument the production call forgot. The task tests
+  ran, and asserted the session belonged to the run rather than to chat, but
+  never asserted which machine its branch named.
+- **Fix:** `_run_agent` passes `machine=task.machine` — the same label its
+  `Actor` carries and its dispatches use — and the fake's `create` now requires
+  the argument as the real store does. A run test asserts the step's branch
+  names the task's machine rather than the fake's default.
+- **The lesson:** a default in a double is a fallback that guesses, and it hides
+  exactly the call site that forgot to choose. A required argument has to be
+  required in the fake's signature too (N35).
+- **The cost:** every test that creates a session through the fake must now name
+  a machine; the helpers that need one state it, rather than inheriting a label
+  that may not be what the code under test should send.
+
+### N228 — A canvas document URL without a trailing slash sent every asset to the wrong route
+- **What:** the first shell path was `/…/canvas/{token}`. The model's
+  `assets/route` then resolved against `/…/canvas/`, not
+  `/…/canvas/{token}/`, so the request was `/…/canvas/assets/route`. It matched
+  neither the token-scoped asset route nor anything else and 404'd; the page
+  showed a broken image with no useful clue.
+- **Cause:** a URL is a base as well as an address. The token looked like a
+  directory because it was the last segment, but without a trailing slash the
+  browser treated it as the document's file name and took its parent as the
+  base. The asset route was written as if the token were a directory.
+- **Fix:** the shell lives at `/…/canvas/{token}/` and the asset route at
+  `/…/canvas/{token}/assets/{name}`. The parent builds the trailing slash; the
+  route regex requires it. A missing slash is a 404 rather than a silent
+  fallback, and the UI test pins the shape.
+- **The lesson:** when a generated document uses relative URLs, the document's
+  own URL is part of the contract. Test where a relative link actually lands,
+  not only that the handler exists.
+- **The cost:** the shell route is one character longer and a hand-written URL
+  without the slash fails instead of being repaired; the failure is explicit.

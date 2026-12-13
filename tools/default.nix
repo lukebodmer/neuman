@@ -32,7 +32,7 @@ let
 in
 stdenvNoCC.mkDerivation {
   pname = "neuman-tools";
-  version = "0.4.1";
+  version = "0.5.0";
   src = ./.;
 
   dontBuild = true;

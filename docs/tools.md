@@ -55,6 +55,7 @@ safeguard, is in the security model's
 | `slicer_view` | client | read | no | Look at the Slicer layout, one slice view, or the 3D view, as a picture |
 | `job_output` | client (daemon) | none | no | Follow a background job: wait for it, and see the output not yet shown |
 | `job_kill` | client (daemon) | none | no | Stop a background job and its process tree |
+| `canvas` | server-native | none | no | Show one generated HTML page per branch in a sandboxed canvas; static by default, local media by declaration |
 | `session_query` | server-native | none | no | Read your own sessions and their branches: what was said, which tools ran, why a turn ended |
 | `env_probe` | client | read | no | Report a directory's development environment. **Granted to no role** (below) |
 
@@ -488,10 +489,12 @@ tool directory. The server gates the call, asks for approval where required,
 and sends it; the client runs it and streams the output back.
 
 **`server-native`**: answered by the decision core before any dispatch exists.
-`session_query` is the only one: it touches no filesystem and never leaves the
-core, which is why its `needs` is empty. The loop dispatches on kind, and a
-manifest claiming `server-native` with no registered handler fails closed
-rather than falling through to a client. There is no third kind.
+There are two: `session_query`, which reads the user's own sessions, and
+`canvas`, which validates and records one model-authored HTML document per
+branch. Neither touches the filesystem or leaves the core, which is why their
+`needs` is empty. The loop dispatches on kind, and a manifest claiming
+`server-native` with no registered handler fails closed rather than falling
+through to a client. There is no third kind.
 
 **`daemon = true`** marks a `client` tool the client daemon answers itself, with
 no process: `job_output` and `job_kill`, which read and stop the background jobs

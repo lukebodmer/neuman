@@ -32,7 +32,7 @@ from ...decision.ops import fork as fork_op
 from ...decision.policy import gate
 from ...decision.policy.fragments import AUTO_ACCEPT_MODES, auto_accept_rank
 from ...decision.policy.ops import preview_policy
-from ...decision.policy.paths import attachable, within_reach
+from ...decision.policy.paths import attachable, expand_paths, within_reach
 from .deps import (
     Unauthorized,
     connection,
@@ -97,6 +97,11 @@ def session_routes() -> list[Any]:
         Route(
             "/api/branches/{branch_id}/tools/{tool_call_id}/image",
             _tool_image,
+            methods=["GET"],
+        ),
+        Route(
+            "/api/branches/{branch_id}/tools/{tool_call_id}/canvas-source",
+            _canvas_source,
             methods=["GET"],
         ),
     ]
@@ -643,6 +648,66 @@ def _image_for(events: Any, call_id: str) -> dict[str, Any] | None:
         if isinstance(image, dict) and image.get("sha256"):
             return image
     return None
+
+
+async def _canvas_source(request: Request) -> Response:
+    """One completed canvas revision, as JSON rather than as an HTML document.
+
+    The browser does not load this response into a frame. The client serves a
+    fixed shell at the canvas URL and posts this document into it, which keeps
+    the shell's policy in one place and lets the model's HTML be a full document
+    without becoming the response's policy. The HTML is fetched only after the
+    client has authenticated and the core has checked `visible_to`.
+
+    The read surfaces travel with the source because the client is the only side
+    that can read the user's disk. They are the expanded `files_read` paths for
+    the branch's machine; the asset route checks every declared path against
+    them before serving a byte.
+    """
+
+    from starlette.responses import JSONResponse
+
+    from ...decision.ops import canvas as canvas_ops
+
+    branch_id = request.path_params["branch_id"]
+    call_id = request.path_params["tool_call_id"]
+    services = services_of(request)
+
+    async with connection(request) as conn:
+        try:
+            principal = await require_principal(request, conn)
+        except Unauthorized as exc:
+            return JSONResponse({"error": exc.reason}, status_code=exc.status)
+
+        branch = await BranchStore(conn).visible_to(branch_id, principal.account_id)
+        if branch is None:
+            return JSONResponse({"error": "not_found"}, status_code=404)
+
+        events = await EventStore(conn).read(branch_id, kinds=("tool_proposal", "tool_result"))
+        source = canvas_ops.source_for(events, call_id)
+        if source is None:
+            return JSONResponse({"error": "not_found"}, status_code=404)
+
+        policy = await preview_policy(
+            principal.name,
+            source=services.policy_source(),
+            directory=services.directory,
+            grants=GrantStore(conn),
+        )
+        facts = await machine_facts(conn, services, principal, branch.machine)
+        read_surfaces = expand_paths(policy.files_read, home=facts.home)
+
+    return JSONResponse(
+        {
+            **source,
+            "branch_id": branch_id,
+            "tool_call_id": call_id,
+            "working_dir": branch.working_dir,
+            "machine": branch.machine,
+            "read_surfaces": read_surfaces,
+        },
+        headers={"cache-control": "no-store"},
+    )
 
 
 async def _patch_session(request: Request) -> Response:

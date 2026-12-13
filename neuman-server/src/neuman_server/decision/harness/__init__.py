@@ -2,7 +2,7 @@
 
 from .context import ContextConfig, ContextManager
 from .inbox import Inbox, InboxMessage
-from .loop import Actor, Harness, HarnessConfig, TurnResult
+from .loop import Actor, Harness, HarnessConfig, ServerNativeResult, TurnResult
 from .projection import PROJECTION_KINDS, project, resolve_images
 
 __all__ = [
@@ -14,6 +14,7 @@ __all__ = [
     "HarnessConfig",
     "Inbox",
     "InboxMessage",
+    "ServerNativeResult",
     "TurnResult",
     "project",
     "resolve_images",

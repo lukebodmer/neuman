@@ -1,7 +1,8 @@
 # Query your own Neuman sessions, including what was actually said and done.
 #
-# The only server-native tool: the decision core answers it directly and no
-# dispatch ever crosses to a client (docs/decisions.md D13). That is why `needs` is
+# One of the server-native tools: the decision core answers it directly and no
+# dispatch ever crosses to a client (docs/decisions.md D13). `canvas` is the
+# other, and it records one generated document per branch. That is why `needs` is
 # empty — it touches no filesystem and never leaves the core, so there is no
 # reach to require. A user with no granted paths at all can still ask what they
 # have run.

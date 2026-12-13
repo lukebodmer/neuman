@@ -286,6 +286,8 @@ def project(
                     message["name"] = payload.get("name", "")
                     message["exit_code"] = payload.get("exit_code")
                     message["has_image"] = True
+                    if payload.get("canvas") is not None:
+                        message["canvas"] = payload["canvas"]
                     if payload.get("persisted") is not None:
                         message["persisted"] = payload["persisted"]
                     messages.append(shown(message, None))
@@ -323,6 +325,8 @@ def project(
                     message["exit_code"] = payload.get("exit_code")
                     if payload.get("structured") is not None:
                         message["structured"] = payload["structured"]
+                    if payload.get("canvas") is not None:
+                        message["canvas"] = payload["canvas"]
                     if payload.get("persisted") is not None:
                         message["persisted"] = payload["persisted"]
                 messages.append(shown(message, None))
@@ -665,10 +669,60 @@ def _assistant(
         projected.update(replay_fields(reasoning, thought))
     tool_calls = message.get("tool_calls")
     if tool_calls:
-        projected["tool_calls"] = (
-            [_sendable_call(call) for call in tool_calls] if truncated else tool_calls
-        )
+        projected["tool_calls"] = [
+            _mask_canvas_call(_sendable_call(call)) if truncated else _mask_canvas_call(call)
+            for call in tool_calls
+        ]
     return projected
+
+
+CANVAS_TOOL = "canvas"
+CANVAS_HTML_MASK = (
+    "[canvas HTML omitted from history to save context; call canvas action='read' "
+    "if you need the current source]"
+)
+
+
+def mask_canvas_arguments(name: Any, arguments: Any) -> Any:
+    """Keep a canvas document out of a projection or a browser frame.
+
+    The raw event keeps the HTML; this is observation masking, the same bargain
+    a spilled tool result makes. The title, assets and mode stay so a card can
+    be drawn, and `canvas action="read"` is the way back to the source.
+    """
+
+    if name != CANVAS_TOOL or not isinstance(arguments, dict):
+        return arguments
+    if "html" not in arguments:
+        return arguments
+    return {**arguments, "html": CANVAS_HTML_MASK}
+
+
+def _mask_canvas_call(call: dict[str, Any]) -> dict[str, Any]:
+    function = call.get("function") or {}
+    if function.get("name") != CANVAS_TOOL:
+        return call
+    raw = function.get("arguments")
+    if isinstance(raw, dict):
+        return {
+            **call,
+            "function": {**function, "arguments": mask_canvas_arguments(CANVAS_TOOL, raw)},
+        }
+    if not isinstance(raw, str):
+        return call
+    try:
+        arguments = json.loads(raw)
+    except (TypeError, ValueError):
+        return call
+    if not isinstance(arguments, dict) or "html" not in arguments:
+        return call
+    return {
+        **call,
+        "function": {
+            **function,
+            "arguments": json.dumps(mask_canvas_arguments(CANVAS_TOOL, arguments)),
+        },
+    }
 
 
 def _sendable_call(call: dict[str, Any]) -> dict[str, Any]:

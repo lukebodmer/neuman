@@ -39,6 +39,7 @@ __all__ = [
     "Tool",
     "ToolHost",
     "ToolHostError",
+    "within_surfaces",
 ]
 
 DEFAULT_WAIT_MS = 120_000
@@ -326,7 +327,7 @@ class ToolHost:
                     # report; this check is about reach, not shape.
                     continue
                 candidate = value if os.path.isabs(value) else os.path.join(base, value)
-                if not _within(candidate, allowed):
+                if not within_surfaces(candidate, allowed):
                     raise PathOutsideSurface(
                         f"{parameter}={value!r} is outside the paths this account may {mode}"
                     )
@@ -480,7 +481,7 @@ def _string_list(value: object, manifest: Path, field: str) -> tuple[str, ...]:
     return tuple(value)
 
 
-def _within(candidate: str, surfaces: Sequence[str]) -> bool:
+def within_surfaces(candidate: str, surfaces: Sequence[str]) -> bool:
     """Is `candidate`, symlinks resolved, inside one of these surfaces?"""
 
     resolved = os.path.realpath(candidate)

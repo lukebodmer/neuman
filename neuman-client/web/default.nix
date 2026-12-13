@@ -5,7 +5,7 @@
 # the API it calls share one origin.
 #
 # There is no build step, and that is the design rather than a shortcut. The
-# client is four files with no dependencies, so "edit and reload" is the
+# client is a handful of static files with no dependencies, so "edit and reload" is the
 # whole iteration loop — no bundler, no lockfile, no transpile, and nothing
 # that can be out of date with respect to the source. These files are the
 # untrusted tier (§3); a dependency tree here is attack surface that has to
@@ -14,7 +14,7 @@
 
 stdenvNoCC.mkDerivation {
   pname = "neuman-web-client";
-  version = "0.4.1";
+  version = "0.5.0";
   src = ./src;
 
   dontBuild = true;

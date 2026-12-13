@@ -226,6 +226,78 @@ def test_an_unknown_call_id_has_no_image(surface, client):
     assert client.get(f"/api/branches/{row.id}/tools/nope/image").status_code == 404
 
 
+def _seed_canvas(surface, branch_id: str, call_id: str = "call-1") -> dict:
+    html = "<!doctype html><p>hello</p>"
+    meta = {
+        "revision": 1,
+        "title": "Board",
+        "interactive": False,
+        "assets": [{"name": "route", "path": "route.gif", "media_type": "image/gif"}],
+        "present": True,
+    }
+    asyncio.run(
+        surface.events.append(
+            branch_id=branch_id,
+            kind="tool_proposal",
+            payload={
+                "tool_call_id": call_id,
+                "name": "canvas",
+                "arguments": {
+                    "action": "show",
+                    "title": "Board",
+                    "html": html,
+                    "assets": meta["assets"],
+                },
+            },
+        )
+    )
+    asyncio.run(
+        surface.events.append(
+            branch_id=branch_id,
+            kind="tool_result",
+            payload={
+                "tool_call_id": call_id,
+                "name": "canvas",
+                "content": "canvas shown",
+                "exit_code": 0,
+                "canvas": meta,
+            },
+        )
+    )
+    return {"html": html, **meta}
+
+
+def test_the_canvas_source_is_json_for_its_owner(surface, client):
+    row = surface.agent_sessions.seed(account_id="acct-alice")
+    seeded = _seed_canvas(surface, row.id)
+    authenticate(surface, client, "alice")
+
+    response = client.get(f"/api/branches/{row.id}/tools/call-1/canvas-source")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["html"] == seeded["html"]
+    assert body["revision"] == 1
+    assert body["interactive"] is False
+    assert body["assets"][0]["name"] == "route"
+    assert isinstance(body["machine"], str)
+    assert isinstance(body["read_surfaces"], list)
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_another_users_canvas_source_is_a_404(surface, client):
+    bob = surface.agent_sessions.seed(account_id="acct-bob")
+    _seed_canvas(surface, bob.id)
+    authenticate(surface, client, "alice")
+    assert client.get(f"/api/branches/{bob.id}/tools/call-1/canvas-source").status_code == 404
+
+
+def test_a_non_canvas_call_has_no_canvas_source(surface, client):
+    row = surface.agent_sessions.seed(account_id="acct-alice")
+    _seed_canvas(surface, row.id)
+    authenticate(surface, client, "alice")
+    assert client.get(f"/api/branches/{row.id}/tools/nope/canvas-source").status_code == 404
+
+
 def test_one_user_cannot_close_anothers_session(surface, client):
     bob = surface.agent_sessions.seed(account_id="acct-bob")
     csrf = authenticate(surface, client, "alice")

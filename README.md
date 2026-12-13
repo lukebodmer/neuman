@@ -41,7 +41,7 @@ admin CLI and the contracts — with every platform's artifact published togethe
 
 | What you are installing | Where |
 |---|---|
-| Server on NixOS | `github:lukebodmer/neuman/v0.4.1`, `services.neuman` |
+| Server on NixOS | `github:lukebodmer/neuman/v0.5.0`, `services.neuman` |
 | Server on Ubuntu 24.04 | the `.deb` from the release, or the apt repository |
 | Local models on Ubuntu 24.04 | `neuman-llama-cpu` or `neuman-llama-cuda12`; `sudo neuman-setup --local-models` chooses and installs one |
 | Client on NixOS | the same tag, `homeModules.neuman-client` |
@@ -224,6 +224,8 @@ exercising the code was a fake that agreed with it.
 - [`docs/tools.md`](docs/tools.md): what the tools let you do, every shipped
   tool and package, what happens between the model proposing a call and the
   human's own machine running it, and one message that tries them all
+- [`docs/canvas.md`](docs/canvas.md): the one generated HTML page per branch,
+  its sandbox, the private event port, and the declared local media route
 - [`docs/tasks.md`](docs/tasks.md): work Neuman does on a schedule or on demand,
   from commands you write and agent steps inside limits you set
 - [`docs/context.md`](docs/context.md): what happens when a conversation
@@ -254,7 +256,7 @@ public URL.
 
 ## Status
 
-`0.4.1`, and in daily use on real hardware. The schema and the wire contracts
+`0.5.0`, and in daily use on real hardware. The schema and the wire contracts
 are frozen from 0.1.0: a change is a new migration (D103) or a new contract
 version. Today the appliance:
 

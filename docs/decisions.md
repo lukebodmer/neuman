@@ -914,6 +914,14 @@ Final until explicitly reversed here, with a new entry.
   iframe would be the live document by another name, and a sanitiser is the
   library this client does not carry.
 
+  **The canvas is the narrow exception, and it is not a fetched page.** D148
+  shows model-authored HTML in an iframe, but the document is supplied by the
+  model rather than fetched from a site, it is served into a fixed shell with
+  its own opaque-origin policy, and it is the one surface a person explicitly
+  asked Neuman to draw. The distinction is the input and the boundary, not the
+  element: a fetched page would still be a window onto somebody else's site
+  inside the transcript.
+
 - **D46 — A reopened session shows the thinking a live one did.** The display
   projection carries an assistant turn's chain of thought under a reader-only
   `reasoning` field, and `replay` draws it as the same thinking row the live path
@@ -4419,9 +4427,9 @@ Final until explicitly reversed here, with a new entry.
   sentence explaining it cannot drift — the panel had `gigabytes(gpu_mib)` where
   every other call site used `gibibytes`, so the one tile with a measurement said
   "fits 0.0 GB" on a 24 GB card. The page's own contribution is a filter, **Runs
-  here**, and not a recommendation: the choice set is four presets, ranking them
-  is a sort, and a computed score would be the first place in this tree where a
-  number nobody verified is presented as a fact about a model (D39).
+  here**, and not a recommendation: the choice set is a handful of presets,
+  ranking them is a sort, and a computed score would be the first place in this
+  tree where a number nobody verified is presented as a fact about a model (D39).
 
   **What it costs.** The system's memory is read from `/proc/meminfo` by the
   server, which holds no device (D30) and now does not have to: it is a number,
@@ -5059,6 +5067,74 @@ Final until explicitly reversed here, with a new entry.
   approval is denied at once rather than after its timeout. The transcript is
   still not deleted — only the viewing and the turn end — and it stays in the
   operator's record until a purge takes it.
+
+- **D148 — A canvas is one generated document per branch, shown in an opaque
+  sandbox and stored in the log.** The `canvas` tool is server-native and
+  non-mutating: the model sends a complete HTML document, the core validates it
+  and records the call, and the result carries only `revision`, `title`,
+  `interactive`, `assets` and `present`. There is no canvas table. The tool
+  call is the record, a fork inherits it with the rest of the history, and a
+  purge removes it with the session. Every projection and every browser frame
+  masks the HTML; `canvas action="read"` is the way back to the source. The
+  cost: one 64 KiB document sits in the event row (bounded, and paid once), and
+  an update costs a `read` before the model can see what it is changing.
+
+  **The browser never loads the model's HTML as a response.** The client serves
+  a fixed shell at the canvas URL; the parent fetches the document as JSON from
+  `/canvas-source` and posts it into the shell, which writes it with
+  `document.open/write/close`. A `srcdoc` frame would inherit the chat page's
+  `script-src 'self'` and a response carrying the model's HTML would need its
+  policy to travel through the proxy. The shell carries its own policy, chosen
+  once: static is `script-src 'nonce-<per-load>'`, so only the shell's own
+  script runs; interactive is `script-src 'unsafe-inline' 'unsafe-eval'`, so the
+  model's scripts do. Both are `sandbox allow-scripts` **without
+  `allow-same-origin`**, and the iframe repeats the sandbox. The origin is
+  opaque, the host DOM, cookies and storage are unreachable, and `connect-src
+  'none'`, `img-src data: blob: <client-origin>`, `media-src data: blob:
+  <client-origin>` and `frame-src 'none'` keep ordinary network and third-party
+  loading out. Static is the default; a mockup should not run code, and a game
+  can ask for interactive. An interactive document talks to the host over a
+  `MessageChannel` handed over with its ready message, not over window
+  `postMessage`: the document shares the window, so a window event could be
+  forged, while the port lives in the shell's closure and only the
+  gesture-gated bridge can reach it.
+
+  **Local media is declared, not ambient.** A canvas may name up to eight
+  assets and reference them as `assets/<name>`. The client serves them from a
+  local route only when the token was minted for this branch/call, the name is
+  in the result's asset list, and the resolved path passes the same `fs_read`
+  surface check. The route is read-only and media-only (no HTML, JavaScript or
+  CSS), and its CSP is `default-src 'none'; sandbox`. The core never sees the
+  bytes, and the model never carries them: an animation is made with `python`
+  or `ffmpeg`, saved, and shown. The cost: a canvas can display any media file
+  the model can already read, because the asset route is that read reach with a
+  renderer; the file is available only on the branch's machine, so another
+  device sees a missing asset rather than its own file at the same path; the
+  header still says the page is generated, and the source view lists what it
+  references.
+
+  **The window is one canvas, owned by the branch.** A wide window gives it a
+  real column that narrows the chat and collapses to a grip; a small window
+  gives it a floating square that opens a lightbox. The model may ask to open
+  or collapse it with `present`, but an explicit user collapse wins for that
+  revision. One page per branch is deliberate: the model can put tabs or
+  sections inside it, the transcript cards are the version history, and the
+  user has one thing to float. A second independent canvas would need an id,
+  a gallery and a second focus model; that is a later product, not this one.
+
+  **The cost.** A canvas cannot load CDNs, external images, video or fonts, or
+  a live third-party page; `browse` remains the browser. A followed link can
+  still navigate the frame, and browser channels outside CSP (WebRTC,
+  navigation) are not a confidentiality boundary, so a canvas must not be used
+  for passwords or secrets. The shell's chrome is outside the iframe for exactly
+  that reason, and a second load (a followed link or a meta refresh) raises a
+  host note rather than passing silently. CSP names a host, not a path, so the
+  shell can also issue same-origin GETs for images/media outside the asset
+  route; their responses are opaque to the frame and no state-changing route is
+  a GET, while the asset route itself still requires its token. A separate
+  asset origin would narrow that to one route; it is the next hardening step if
+  the host-scoped allowance becomes a problem. The alternative — a trusted component library — would be safer
+  but would not be "any HTML", and the user asked for a generated surface.
 
 ## Platform ground truth
 

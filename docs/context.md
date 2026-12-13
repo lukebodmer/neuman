@@ -58,6 +58,12 @@ file on your machine and the agent is shown a preview and the file's location.
 Once that output is old, only the location is kept, and the agent can read the
 file again whenever it needs to. Nothing is lost that way.
 
+A canvas document is masked the same way, but it has nowhere else to go: the
+tool call in the record is the source, and every projection and browser frame
+replaces its `html` with a pointer. The model calls `canvas action="read"` when
+it needs the current source to edit it. The document is at most 64 KiB, so the
+record pays for it once and no later request does.
+
 ## Nothing is lost from the record
 
 A summary shortens what the *model* sees, not what Neuman keeps. Every message,

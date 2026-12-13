@@ -40,7 +40,7 @@ from ...adapters.persistence import (
     SessionStore,
     UsageStore,
 )
-from ...decision.harness import Actor, Harness, HarnessConfig
+from ...decision.harness import Actor, Harness, HarnessConfig, ServerNativeResult
 from ...decision.harness.inbox import InboxMessage
 from ...decision.identity import resolve_session
 from ...decision.policy.ops import preview_policy
@@ -473,10 +473,12 @@ async def _run_turn(
 def _server_native_handlers(conn: Any, current_branch: str) -> dict[str, Any]:
     """Tools the core answers itself, never dispatching (docs/decisions.md D13).
 
-    One tool, and it is the *user-facing* one: a person asking about their own
-    sessions. An admin reading anyone's goes through `neuman-admin session`,
-    which is the one admin surface — so there is no second implementation here
-    and no authority check, because this handler has no wider scope to gate.
+    Two tools, and both are the *user-facing* kind: `session_query` answers a
+    person asking about their own sessions, and `canvas` validates and records
+    one model-authored document per branch. An admin reading anyone's sessions
+    goes through `neuman-admin session`, which is the one admin surface — so
+    there is no second implementation here and no authority check, because these
+    handlers have no wider scope to gate.
 
     `session_query` is branch-aware. A model asking about "this conversation"
     means the branch it is running in, which is why the handler is built with
@@ -486,7 +488,26 @@ def _server_native_handlers(conn: Any, current_branch: str) -> dict[str, Any]:
 
     import json
 
+    from ...decision.ops import canvas as canvas_ops
     from ...decision.ops import sessions as session_ops
+
+    async def canvas(actor: Actor, args: dict[str, Any], branch_id: str) -> ServerNativeResult:
+        """The branch's one generated page: validate it, and read it back.
+
+        The canvas document is model output, so it belongs in the tool call the
+        log already records. This handler only decides whether the call is
+        well-formed and what revision it is; it never touches the browser or
+        the client's disk. A canvas asset later passes through the client's own
+        `fs_read` path check, not this handler.
+        """
+
+        del actor  # The branch was resolved for this actor before the turn began.
+        events = await EventStore(conn).read(branch_id, kinds=("tool_proposal", "tool_result"))
+        try:
+            outcome = canvas_ops.show(args, events)
+        except canvas_ops.CanvasError as exc:
+            return ServerNativeResult(f"error: {exc}")
+        return ServerNativeResult(outcome.content, canvas=outcome.canvas)
 
     async def session_query(actor: Actor, args: dict[str, Any], branch_id: str) -> str:
         branches = BranchStore(conn)
@@ -567,7 +588,7 @@ def _server_native_handlers(conn: Any, current_branch: str) -> dict[str, Any]:
             )
         return json.dumps({"sessions": out})
 
-    return {"session_query": session_query}
+    return {"canvas": canvas, "session_query": session_query}
 
 
 def _origin_ok(websocket: WebSocket, settings: Any) -> bool:

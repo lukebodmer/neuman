@@ -3102,6 +3102,60 @@ RESOURCES["ws.schema.json"] = json.loads(r"""
     "cancelled": {
      "type": "boolean"
     },
+    "canvas": {
+     "additionalProperties": false,
+     "description": "The result is the branch's canvas, at this revision. The HTML is not in this frame; the client fetches it from /api/branches/{id}/tools/{call_id}/canvas-source. One canvas per branch: revision orders the results, and a fork inherits the history.",
+     "properties": {
+      "assets": {
+       "items": {
+        "additionalProperties": false,
+        "properties": {
+         "media_type": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "path": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "name",
+         "path",
+         "media_type"
+        ],
+        "type": "object"
+       },
+       "maxItems": 8,
+       "type": "array"
+      },
+      "bytes": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "interactive": {
+       "type": "boolean"
+      },
+      "present": {
+       "type": "boolean"
+      },
+      "revision": {
+       "minimum": 1,
+       "type": "integer"
+      },
+      "title": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "revision",
+      "title",
+      "interactive",
+      "present"
+     ],
+     "type": "object"
+    },
     "content": {
      "type": "string"
     },

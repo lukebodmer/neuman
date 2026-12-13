@@ -29,7 +29,7 @@
 
 python3.pkgs.buildPythonApplication {
   pname = "neuman-client";
-  version = "0.4.1";
+  version = "0.5.0";
   src = ./.;
   format = "pyproject";
 

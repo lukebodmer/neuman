@@ -1,6 +1,6 @@
 # neuman-client/web
 
-The chat window: four files, no build step, no dependencies.
+The chat window: static files, no build step, no dependencies.
 
 ## Public surface
 
@@ -21,6 +21,15 @@ Because the point is iteration. The chat window is the part of Neuman most
 likely to be rewritten, thrown away, or replaced by a native app — the slot this
 directory reserves — and a toolchain would make every experiment cost a build.
 Editing a file and reloading a tab is the whole loop.
+
+**`canvas-shell.html` is the second document, and it earns its place.** It is
+not a second app: it is the fixed frame an iframe loads so a generated canvas
+can have its own CSP without inheriting the chat page's `script-src 'self'`.
+It has no dependencies and is copied with the rest of `src/`; keeping it a
+separate file is what lets the static and interactive modes share one frame and
+one policy rather than building HTML in JavaScript. The chat page still loads
+`neuman.js`, `neuman.css` and `palette.css`; the shell loads only its own inline
+script and style, under the canvas CSP.
 
 It is also the untrusted tier (§3). A dependency tree on the browser surface is
 attack surface that has to earn its place, and a chat window does not need one.
@@ -70,8 +79,12 @@ describe a *person* rather than a browser are on the account instead (D53).
 
 One column and a composer: the transcript, with the composer beneath it so the
 box you write into and the prose it writes into share a measure. There is no
-second pane — the live step's detail is in the run's foot card and history opens under its row (see below) — so
-nothing competes with the reading measure for width. A conversation shorter than
+second pane for the live step — the live step's detail is in the run's foot card
+and history opens under its row (see below) — so nothing competes with the
+reading measure for width. The canvas is the one deliberate exception: while a
+canvas is open on a wide window it takes a track and the chat narrows, because
+an overlay would cover the composer. The rail stays an overlay at every width;
+a canvas is a work surface, not a glance. A conversation shorter than
 the window sits at the foot of the transcript, beside the composer: the first
 child's `margin-top: auto` takes the free space, so a new chat starts where the
 message box is and the work stage is at the bottom from its first step. Once the
@@ -490,6 +503,79 @@ The state line names who decided — `running · you` or `running · auto` — r
 than printing the `consent` boolean, which rendered as `running · false` and
 reads as the opposite of what it means.
 
+## Canvas
+
+One canvas per branch. A canvas call is a tool call like any other, so the
+timeline gets a card with its title, revision, mode and an **Open canvas**
+button; the document itself is never in the transcript. The card is the history
+entry for that revision; opening an older card shows that revision in the
+panel, so the transcript is the history.
+
+**On a wide window the canvas is a real column.** `body.canvas-open` adds a
+grid track, the chat keeps its own measure in the first column, and the panel
+collapses to a grip on the right edge like the rail's. The account circle stays
+at the top-right of the chat column. The cost is the reading measure while the
+canvas is open; the alternative, an overlay wide enough to be usable, covers
+the composer.
+
+**On a small window it is a floating square.** The square sits above the
+composer and opens a lightbox that fills most of the screen; collapse returns
+it to the square. It is a static glyph, not a live thumbnail, so a closed
+canvas runs no scripts and plays no audio. The square carries a dot when a new
+revision arrived while it was collapsed.
+
+**The header is host chrome, outside the iframe.** It says `Canvas · generated`,
+the title, revision, `static` or `interactive`, and carries Source, Reload and
+Collapse. Generated content cannot cover the fact that it is generated. Source
+replaces the iframe with the fetched HTML as `textContent`, which also stops the
+scripts; Preview reloads the shell.
+
+**The shell is fixed; the document is data.** The iframe loads a shell route
+served by the client at the canvas URL. The parent fetches the HTML as JSON
+from `/canvas-source` and posts it into the shell, which writes it with
+`document.open/write/close`. This is deliberately not `srcdoc`: a `srcdoc`
+frame inherits the chat page's `script-src 'self'`, so a canvas could never run
+inline code. The shell's URL also gives a relative `assets/<name>` the one
+meaning the asset route can check. The shell hands the parent one end of a
+`MessageChannel`; the document and its error reports travel over that private
+port, not window `postMessage`, so a generated script cannot forge an event.
+
+**Static is the default, and static means no model scripts.** The shell's CSP
+in static mode is `script-src 'nonce-<per-load>'`; only the shell's own script
+has the nonce, so the model's inline scripts are blocked even though
+`document.write` parses them. Interactive mode is
+`script-src 'unsafe-inline' 'unsafe-eval'` and is the only mode that runs the
+model's code. Both modes are `sandbox allow-scripts` **without
+`allow-same-origin`**, repeated on the iframe; the origin is opaque, so the
+document cannot read the chat page, its cookies, storage or token.
+
+**Local media is declared.** The tool's `assets` list names up to eight local
+files. The client serves one only when the shell token belongs to this
+branch/call, the name is in the completed result's list, the branch ran on this
+machine, and the resolved path passes the same `fs_read` surface check. Only
+media types are served — no HTML, JavaScript or CSS — and the asset response is
+itself sandboxed. The bytes stay on disk and out of the model's context; an
+animation made by `python` or `ffmpeg` can be shown without base64. The canvas
+can display any media file the model can already read; that is the same read
+reach, given a renderer, and the source view names what it references. A branch
+viewed on another computer shows a missing asset rather than that computer's
+file at the same path.
+
+**Errors come back as data.** The shell reports uncaught errors, rejected
+promises, `console.error` and CSP-blocked resources to the parent. The panel
+shows a note and a **Fix with Neuman** button that stages the quoted error in
+the composer; it never sends by itself. A blocked `https://` image is reported
+the same way, so a canvas that forgot it has no network does not fail silently.
+
+**The model may ask, the user decides.** `present=true` asks the client to open
+or expand a canvas the user has not explicitly collapsed. A user collapse wins
+for that revision; `present=false` updates without opening and collapses a panel
+the model opened, and the square or grip carries the dot. On a small window the
+first canvas opens the lightbox; later updates badge the square instead of
+covering the composer. A canvas call is one page per branch, not a gallery: the
+model can put sections or tabs inside one document, and the transcript cards are
+the version history.
+
 ## Markdown
 
 A reply and a chain of thought are both markdown, and the same renderer draws
@@ -499,7 +585,7 @@ output quoted inside it doubly so, so every piece of text becomes a text node:
 a reply containing `<img onerror=…>` renders those characters rather than an
 element. That is also why there is no markdown library — a dependency here would
 be a parser with `innerHTML` inside it, in the one tier the design calls
-untrusted, and the client is four files with no build step on purpose (N46).
+untrusted, and the client is static files with no build step on purpose (N46).
 
 **A table is a block.** The delimiter row is what distinguishes a table from a
 paragraph that happens to contain a `|`; the header defines the columns, a short

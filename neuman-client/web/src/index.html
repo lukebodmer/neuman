@@ -620,6 +620,34 @@
   </div>
 </aside>
 
+<!-- The branch's one generated document. On a wide window this is a real
+     column (body.canvas-open gives it a grid track and narrows the chat); on a
+     small one it becomes a lightbox opened from the floating square. Its
+     header is host chrome, always outside the iframe, so generated content
+     cannot cover the fact that it is generated. -->
+<div id="canvas-scrim" class="hidden"></div>
+<aside id="canvas-panel" class="hidden" role="complementary" aria-label="Canvas">
+  <div id="canvas-head">
+    <span class="canvas-tag">Canvas · generated</span>
+    <span id="canvas-title" class="canvas-title"></span>
+    <span id="canvas-version" class="canvas-meta"></span>
+    <span id="canvas-mode" class="canvas-meta"></span>
+    <div id="canvas-actions">
+      <button id="canvas-source" type="button">Source</button>
+      <button id="canvas-reload" type="button">Reload</button>
+      <button id="canvas-collapse" type="button" aria-label="Collapse canvas">✕</button>
+    </div>
+  </div>
+  <div id="canvas-note" class="hidden" role="status"></div>
+  <div id="canvas-body" class="canvas-body">
+    <div id="canvas-loading" class="canvas-loading">Loading canvas…</div>
+  </div>
+</aside>
+<button id="canvas-grip" class="hidden" type="button" aria-label="Open canvas">Canvas</button>
+<button id="canvas-fab" class="hidden" type="button" aria-label="Open canvas">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM4 9h16M9 9v11"/></svg>
+</button>
+
 <div id="log" class="hidden"></div>
 
 <!-- Steering messages this window has sent but the core has not logged yet.

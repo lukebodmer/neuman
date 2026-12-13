@@ -5,14 +5,15 @@ what makes the UI same-origin with the executor, and it is why the server's
 session surface — TLS, cookies, CSRF, Origin — is not part of this leg at all:
 the client holds the session, and the browser holds nothing the core cares about.
 
-`/api/*` is forwarded to the core with the session cookie, with three exceptions
+`/api/*` is forwarded to the core with the session cookie, with the exceptions
 answered here: `/api/jobs` and `/api/jobs/{id}/stop`, because the background
 jobs they name exist in this process and nowhere else (D98); `/api/drops`,
 because a dropped file is written to this machine and its bytes never go to the
-core (D102); and `/api/local`, which says whether this client's own dispatch
+core (D102); `/api/local`, which says whether this client's own dispatch
 socket is connected, refused or waiting — the one fact the core cannot answer,
 because to the core a refused client and an absent one are both "no client"
-(D111). `/api/login` also
+(D111); `/api/trust`; and the canvas shell and declared-asset routes, because
+the iframe policy and the user's files are this process's (D148). `/api/login` also
 captures the cookie the core set, because that is the one credential the daemon
 needs and the browser should not have it; the response to the browser carries no
 `Set-Cookie` of the core's. `/ws/*` is upgraded on both sides and the bytes are
@@ -32,11 +33,14 @@ import base64
 import hashlib
 import json
 import logging
+import os
+import re
 import secrets
 import ssl
 from collections.abc import Callable
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from typing import Any
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import trust
 from .drops import MAX_DROP_BYTES, DropStore
@@ -44,6 +48,7 @@ from .jobs import Job, JobRegistry
 from .link import Link
 from .session import COOKIE as SESSION_COOKIE
 from .session import Session, normalize_server, secure_scheme, unreachable
+from .tools import within_surfaces
 
 __all__ = ["UiServer"]
 
@@ -81,6 +86,69 @@ _CSP = (
     "default-src 'self'; connect-src 'self'; img-src 'self' data:; "
     "style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'"
 )
+
+# The canvas shell is the one document this process serves that may frame itself
+# into the chat and run generated inline code. Its policy is therefore built
+# separately, and never by widening _CSP: the shell route picks the static
+# (nonce-only) or interactive policy from the query the panel asked for, and the
+# iframe carries `sandbox="allow-scripts"` without `allow-same-origin` as a
+# second, independent layer.
+_CANVAS_SHELL_PATH = re.compile(
+    r"^/api/branches/([^/]+)/tools/([^/]+)/canvas/([A-Za-z0-9_-]{16,64})/$"
+)
+_CANVAS_ASSET_PATH = re.compile(
+    r"^/api/branches/([^/]+)/tools/([^/]+)/canvas/([A-Za-z0-9_-]{16,64})/assets/([^/]+)$"
+)
+_CANVAS_MAX_ASSET_BYTES = 32 * 1024 * 1024
+_CANVAS_ASSET_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".avif": "image/avif",
+    ".svg": "image/svg+xml",
+    ".mp4": "video/mp4",
+    ".webm": "video/webm",
+    ".ogv": "video/ogg",
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
+    ".ogg": "audio/ogg",
+    ".woff": "font/woff",
+    ".woff2": "font/woff2",
+    ".ttf": "font/ttf",
+    ".otf": "font/otf",
+}
+
+
+def _canvas_origin(request: _Request) -> str:
+    """The client origin the shell's asset and media directives must allow.
+
+    The shell document is sandboxed to an opaque origin, so CSP `'self'` is not
+    a useful source for its subresources. The actual loopback origin is known
+    from the request the browser just made; a malformed Host header falls back
+    to the server's own bind address rather than becoming a CSP source.
+    """
+
+    host = request.headers.get("host", "")
+    if re.fullmatch(r"[A-Za-z0-9.:\[\]-]+", host):
+        return f"http://{host}"
+    return ""
+
+
+def _canvas_csp(origin: str, *, interactive: bool, nonce: str) -> str:
+    media = f"data: blob: {origin}".strip()
+    fonts = f"data: {origin}".strip()
+    scripts = "'unsafe-inline' 'unsafe-eval'" if interactive else f"'nonce-{nonce}'"
+    return (
+        "default-src 'none'; "
+        f"script-src {scripts}; "
+        "style-src 'unsafe-inline'; "
+        f"img-src {media}; media-src {media}; font-src {fonts}; "
+        "connect-src 'none'; form-action 'none'; base-uri 'none'; "
+        "frame-src 'none'; object-src 'none'; worker-src 'none'; "
+        "sandbox allow-scripts; frame-ancestors 'self'"
+    ).strip()
 
 
 class _TooLarge(Exception):
@@ -125,14 +193,16 @@ def _response(
     cookies: list[str] | None = None,
     location: str | None = None,
     headers: dict[str, str] | None = None,
+    csp: str | None = _CSP,
 ) -> bytes:
     head = [
         f"HTTP/1.1 {status} {reason}",
         f"content-type: {content_type}",
         f"content-length: {len(body)}",
         "connection: close",
-        f"content-security-policy: {_CSP}",
     ]
+    if csp is not None:
+        head.append(f"content-security-policy: {csp}")
     if location is not None:
         head.append(f"location: {location}")
     for name, value in (headers or {}).items():
@@ -269,6 +339,12 @@ class UiServer:
         # Ask the daemon to try again now. Called when a login stores a session,
         # because the most common refusal a retry can fix is "not signed in yet".
         self._retry = retry
+        # Which shell token belongs to which branch/call. The token is in the
+        # iframe URL, never the local auth token: in-frame code can read its own
+        # location. The shell route registers it; the asset route refuses one it
+        # did not see, so a canvas cannot browse another canvas's media by
+        # guessing a call id.
+        self._canvas_panels: dict[str, tuple[str, str]] = {}
         # What this computer is called on the appliance (D112). The page needs it
         # to answer "is this conversation running here, or somewhere else?" — the
         # one comparison a person sitting at the window cannot make for
@@ -359,6 +435,17 @@ class UiServer:
         try:
             if request.path.startswith("/ws/"):
                 await self._proxy_ws(request, reader, writer)
+                return
+            # The canvas shell and its local media are answered here. The core
+            # supplies the document as JSON; this process owns the frame's CSP
+            # and the only code allowed to read the user's disk for it.
+            asset = _CANVAS_ASSET_PATH.fullmatch(request.path)
+            if asset:
+                await self._canvas_asset(request, writer, *map(unquote, asset.groups()))
+                return
+            shell = _CANVAS_SHELL_PATH.fullmatch(request.path)
+            if shell:
+                await self._canvas_shell(request, writer, *map(unquote, shell.groups()))
                 return
             # Answered here rather than by the core: the jobs live in this
             # process, so a round trip could only be a slower copy of what is
@@ -451,6 +538,197 @@ class UiServer:
                 body=path.read_bytes(),
             )
         )
+
+    async def _canvas_shell(
+        self,
+        request: _Request,
+        writer: asyncio.StreamWriter,
+        branch: str,
+        call: str,
+        token: str,
+    ) -> None:
+        """Serve the fixed frame at the canvas document URL.
+
+        The URL carries the branch, call and a per-open token. It deliberately
+        carries no auth token: in-frame code can read its own location, and the
+        shell is static. The token is registered here so the asset route can
+        prove the request came from a shell this process served; the document
+        itself arrives by `postMessage` from the authenticated parent.
+        """
+
+        if not self._authorised(request):
+            writer.write(_not_this_client())
+            return
+        if request.method != "GET":
+            writer.write(_response(405, "Method Not Allowed"))
+            return
+
+        self._canvas_panels[token] = (branch, call)
+        # The shell is cheap but a page that has been open for hours should not
+        # let an unbounded token map grow with every reload.
+        while len(self._canvas_panels) > 128:
+            self._canvas_panels.pop(next(iter(self._canvas_panels)))
+
+        query = parse_qs(urlsplit(request.target).query)
+        interactive = query.get("interactive", ["0"])[0] == "1"
+        nonce = secrets.token_urlsafe(18)
+        try:
+            shell = (self._web_root / "canvas-shell.html").read_text(encoding="utf-8")
+        except OSError:
+            writer.write(_response(500, "Internal Server Error", body=b"canvas shell missing"))
+            return
+        body = shell.replace("__NONCE__", nonce).encode("utf-8")
+        writer.write(
+            _response(
+                200,
+                "OK",
+                content_type="text/html; charset=utf-8",
+                body=body,
+                csp=_canvas_csp(_canvas_origin(request), interactive=interactive, nonce=nonce),
+                headers={
+                    "x-frame-options": "SAMEORIGIN",
+                    "referrer-policy": "no-referrer",
+                    "cache-control": "no-store",
+                    "x-content-type-options": "nosniff",
+                },
+            )
+        )
+
+    async def _canvas_asset(
+        self,
+        request: _Request,
+        writer: asyncio.StreamWriter,
+        branch: str,
+        call: str,
+        token: str,
+        name: str,
+    ) -> None:
+        """Serve one declared local media file to the sandboxed canvas.
+
+        This is the only route that reads a user file for the browser, so it is
+        scoped three ways: the token must be one this process minted for this
+        exact branch/call, the name must be in the canvas result's declared
+        asset list, and the resolved path must pass the same read-surface check
+        `fs_read` uses. It is read-only and media-only; the canvas cannot use it
+        to load HTML, JavaScript or CSS.
+        """
+
+        if not self._authorised(request):
+            writer.write(_not_this_client())
+            return
+        if request.method != "GET":
+            writer.write(_response(405, "Method Not Allowed"))
+            return
+        if self._canvas_panels.get(token) != (branch, call):
+            writer.write(_response(404, "Not Found", body=b"canvas not found"))
+            return
+
+        source, status = await self._core_json(
+            f"/api/branches/{branch}/tools/{call}/canvas-source"
+        )
+        if source is None:
+            writer.write(
+                _response(
+                    404 if status in (403, 404) else 502,
+                    "Not Found" if status in (403, 404) else "Bad Gateway",
+                    body=b"canvas source unavailable",
+                )
+            )
+            return
+        if source.get("machine") != self._machine:
+            # A branch can be read on another computer, but its local media is
+            # on the computer that ran the tool. Never serve this machine's
+            # file at the same path just because the names match.
+            writer.write(_response(403, "Forbidden", body=b"asset belongs to another machine"))
+            return
+
+        asset = None
+        for item in source.get("assets") or []:
+            if isinstance(item, dict) and item.get("name") == name:
+                asset = item
+                break
+        if asset is None:
+            writer.write(_response(404, "Not Found", body=b"asset not declared"))
+            return
+
+        raw_path = asset.get("path")
+        working_dir = source.get("working_dir")
+        surfaces = source.get("read_surfaces") or []
+        if not isinstance(raw_path, str) or not isinstance(surfaces, list):
+            writer.write(_response(404, "Not Found", body=b"asset not readable"))
+            return
+        path = Path(os.path.expanduser(raw_path))
+        if not path.is_absolute():
+            if not isinstance(working_dir, str) or not working_dir:
+                writer.write(_response(403, "Forbidden", body=b"asset outside surfaces"))
+                return
+            if not Path(working_dir).is_absolute():
+                writer.write(_response(403, "Forbidden", body=b"asset outside surfaces"))
+                return
+            path = Path(working_dir) / path
+        if not within_surfaces(str(path), [str(item) for item in surfaces]):
+            writer.write(_response(403, "Forbidden", body=b"asset outside surfaces"))
+            return
+        if not path.is_file():
+            writer.write(_response(404, "Not Found", body=b"asset missing"))
+            return
+        try:
+            size = path.stat().st_size
+        except OSError:
+            writer.write(_response(404, "Not Found", body=b"asset missing"))
+            return
+        if size > _CANVAS_MAX_ASSET_BYTES:
+            writer.write(_response(413, "Content Too Large", body=b"asset too large"))
+            return
+        media_type = _CANVAS_ASSET_TYPES.get(path.suffix.lower())
+        if media_type is None:
+            writer.write(_response(415, "Unsupported Media Type", body=b"unsupported asset"))
+            return
+        try:
+            data = await asyncio.to_thread(path.read_bytes)
+        except OSError:
+            writer.write(_response(404, "Not Found", body=b"asset missing"))
+            return
+        if len(data) > _CANVAS_MAX_ASSET_BYTES:
+            writer.write(_response(413, "Content Too Large", body=b"asset too large"))
+            return
+        writer.write(
+            _response(
+                200,
+                "OK",
+                content_type=media_type,
+                body=data,
+                csp="default-src 'none'; sandbox",
+                headers={
+                    "content-disposition": "inline",
+                    "cache-control": "no-store",
+                    "x-content-type-options": "nosniff",
+                },
+            )
+        )
+
+    async def _core_json(self, path: str) -> tuple[dict[str, Any] | None, int]:
+        """One authenticated JSON read from the core, for the asset route.
+
+        The source metadata is read again at asset time rather than trusted from
+        a page that may have been open for hours: a revoked read surface stops
+        the next asset, not only the next canvas open.
+        """
+
+        if not self._server:
+            return None, 503
+        request = _Request("GET", path, {"accept": "application/json"}, b"")
+        try:
+            status, _headers, body, _cookies = await asyncio.to_thread(self._forward, request)
+        except Exception:  # noqa: BLE001 - the page gets one failure, not a traceback
+            return None, 502
+        if status != 200:
+            return None, status
+        try:
+            payload = json.loads(body)
+        except ValueError:
+            return None, 502
+        return payload if isinstance(payload, dict) else None, status
 
     async def _api_trust(self, request: _Request, writer: asyncio.StreamWriter) -> None:
         """Show, then accept, the certificate an appliance presents (N194).

@@ -115,6 +115,7 @@ hold.
 | Audit integrity | SHA-256 chain over every entry, verified on demand and after every restore | verification is never a step a caller can skip |
 | Device isolation | `PrivateDevices=yes` on the server and on `neuman-fetch`, relaxed only in the GPU sampler and `neuman-runtime` | no convenience is added to the server itself [^devices] |
 | An approval describes its write | the preview is a dispatch of the same tool through the same `edit_plan.plan()` that performs the write | the preview is never derived separately from the write [^preview] |
+| Generated HTML | the `canvas` shell is served with its own CSP and an iframe sandbox, both without `allow-same-origin`; static mode allows only a nonce-bound shell script, interactive mode allows inline scripts but no network; the host chrome is outside the frame and the source route is scoped to a completed tool call | the shell policy is never widened by the chat page's CSP, and the asset route reuses the `fs_read` surfaces |
 | Model control | the server names a model to `neuman-runtime`, which matches it against what it was told to run and builds every command line from the shipped presets and typed settings; there is no free-form flag list | no stored document can carry an argument or a path, and the runtime takes only names it was told |
 | Weights | only `neuman-fetch` writes `modelsDir`; the server's unit mounts it read-only; a file is renamed into place only when its SHA-256 is the preset's | the server never gains write access to the weights, and a fetch always names a preset rather than a URL |
 
@@ -337,6 +338,46 @@ more.
   write surfaces. A local page's JavaScript runs in Chromium's file origin,
   which is the same reach the model already has through `fs_read` and `browse
   eval`; no new socket or host is involved.
+- **A canvas is a generated document, not a browser or a file viewer.** The
+  `canvas` tool is server-native and non-mutating: it records model-authored
+  HTML in the tool call and returns revision metadata. The browser never loads
+  that HTML as a response. The client serves a fixed shell at the canvas URL;
+  the parent fetches the document as JSON and posts it into the shell, which
+  writes it into an iframe with `sandbox="allow-scripts"` and **no
+  `allow-same-origin`**. The shell's own CSP is the second layer: static mode
+  allows only a nonce-bound shell script, interactive mode allows the model's
+  inline scripts, and both deny `connect-src`, third-party images, media,
+  frames, forms and objects. The origin is opaque, so the document cannot read
+  the chat page's DOM, cookies, storage or CSRF token. The header is host chrome
+  outside the iframe, so generated content cannot cover the fact that it is
+  generated.
+
+  **The event bridge is private.** An interactive shell hands the parent one end
+  of a `MessageChannel` with its ready message; the document and its error
+  reports travel over that port, not over window `postMessage`. The document
+  shares the window, so it could forge a window event; it cannot reach the port
+  except through the shell's gesture-gated `window.neuman.send`. A canvas event
+  is still an untrusted user message, and any tool the model calls in response
+  goes through the normal gate and approval.
+
+  **Local media is a declared read, not ambient file access.** A canvas may name
+  up to eight assets and reference them as `assets/<name>`. The client serves
+  one only when the token was minted for that branch/call, the name is in the
+  completed result's asset list, the branch ran on this machine, and the
+  resolved path passes the same `fs_read` surface check. The route is read-only,
+  media-only (no HTML, JavaScript or CSS), bounded, and its own CSP is
+  `default-src 'none'; sandbox`. The bytes stay on the person's disk and never
+  enter the model's context or the core's database. The cost: a canvas can
+  display any media file the model can already read — that is the same reach
+  `fs_read` grants — and the file is only available on the computer that ran the
+  tool; another device viewing the branch sees a missing asset, never its own
+  file at the same path. A followed link can still navigate the frame, while
+  browser channels outside CSP (WebRTC, navigation) mean a canvas is **not** a
+  confidentiality boundary. It must not be used for passwords or secrets; the
+  generated-content chrome is the warning (D148). CSP host sources cannot name a
+  path, so the shell can issue same-origin GETs for images/media outside the
+  asset route; the opaque origin cannot read their responses and no state-
+  changing route is a GET, and the asset route itself still requires its token.
 - **A package's application runs as the person.** `blender` and `slicer` run
   Python the model writes inside the person's own Blender or 3D Slicer, with the
   reach of the `python` tool and an approval in front of it. Each `blender` call

@@ -51,7 +51,7 @@ conversation path.
 |---|---|---|---|
 | Session surface | TCP `bind:port`, default `127.0.0.1:8443` | the client, and an operator's tooling → server | TLS (optional at the server, a proxy may terminate), session cookie, CSRF and Origin per unsafe request |
 | Client channel | WebSocket `bind:port/client`, one per (account, machine) | client → server | the same session cookie, re-checked on the upgrade; the account is the session's, and `hello` names the machine and carries the tools and its home |
-| Client UI | TCP `127.0.0.1:8642`, and one WebSocket per branch the window is showing through it | the user's browser → client | loopback only, a per-install token cookie, same origin as the executor, and the core's cookie never reaches the browser |
+| Client UI | TCP `127.0.0.1:8642`, and one WebSocket per branch the window is showing through it; the canvas shell and declared local media are additional HTTP routes on the same loopback listener | the user's browser → client | loopback only, a per-install token cookie, same origin as the executor, and the core's cookie never reaches the browser |
 | Admin | Unix `/run/neuman/admin/admin.sock` | operator CLI → server | mode `0660`, group `neuman`; authority re-checked in the core |
 | Browse / CDP | Unix socket in the user runtime directory: `$XDG_RUNTIME_DIR` on Linux, `$TMPDIR` on macOS | the client's `browse` tool → the user's Chromium | mode `0600` in the user's `0700` runtime directory; both ends are on the user's machine |
 | Tool package host | Unix `$XDG_RUNTIME_DIR/neuman-<package>.sock` on Linux, `$TMPDIR/neuman-<package>.sock` on macOS | a package's tools → its host, e.g. the add-on inside the user's Blender | mode `0600` in the user's `0700` runtime directory, set by the umask at `bind`; both ends are on the user's machine |
@@ -168,6 +168,18 @@ a stop is additionally Origin-checked — that route sits in front of the core's
 middleware rather than behind it, so the check the core would have made has to
 be made there (`ui.py`). The page reads it on an event (a `jobs` frame, the end
 of a turn, the tab becoming visible), so this is less a poll than the rail's.
+
+The canvas adds three routes on the same loopback UI port, and they are not a
+new socket. `GET /api/branches/{b}/tools/{call}/canvas/{token}/` serves the
+fixed shell with its own CSP; `GET .../assets/{name}` serves one declared local
+media file after the token, asset-list and `fs_read` surface checks; and
+`GET /api/branches/{b}/tools/{call}/canvas-source` is an ordinary authenticated
+`/api` read forwarded to the core, returning the document as JSON. The shell
+carries no auth token (in-frame code can read its own URL); the parent fetch and
+the asset route carry the loopback cookie. The iframe's own CSP denies
+`connect-src`, so the shell has no outbound path; a link the user follows can
+still navigate the frame, which is a browser navigation rather than an
+appliance socket (D148).
 
 `POST /api/drops?name=` takes a file dropped on the window as the raw body,
 writes it to the daemon's `drops/` directory and answers with its path (D102).

@@ -8372,6 +8372,50 @@ def test_the_report_inbox_is_an_admin_tab():
     assert "innerHTML" not in script, "the admin page builds report content as markup"
 
 
+def test_the_canvas_iframe_is_an_opaque_sandbox_and_the_source_is_text():
+    """The canvas is the one generated document; its boundary is not optional."""
+
+    script = (WEB / "neuman.js").read_text()
+    shell = (WEB / "canvas-shell.html").read_text()
+
+    assert 'iframe.setAttribute("sandbox", "allow-scripts")' in script
+    assert "allow-scripts allow-same-origin" not in script
+    assert 'event.origin !== "null"' in script
+    assert 'iframe.setAttribute("referrerpolicy", "no-referrer")' in script
+    assert 'pre = el("pre", null, canvasState.html)' in script
+    assert "document.write(html)" in shell
+    assert 'document.addEventListener("securitypolicyviolation", reportBlocked, true)' in shell
+    assert "new MessageChannel()" in shell
+    assert "port.onmessage" in shell
+    assert "channel.port2" in shell
+    assert "const portPost = MessagePort.prototype.postMessage" in shell
+    assert "if (!lastGesture || clock() - lastGesture > 5000) return false;" in shell
+    assert 'window.addEventListener("message"' not in shell
+    assert "neuman:canvas-event" in shell
+    assert 'report("blocked"' in shell
+    assert "event.ports[0]" in script
+    assert "canvasPortMessage" in script
+    assert "state.port.postMessage" in script
+
+
+def test_the_canvas_shell_has_a_trailing_slash_for_relative_assets():
+    """A token is a directory only if the URL says it is (N228)."""
+
+    script = (WEB / "neuman.js").read_text()
+    assert "/canvas/${encodeURIComponent(state.token)}/?${query}" in script
+    assert "/canvas/${encodeURIComponent(state.token)}?${query}" not in script
+
+
+def test_the_canvas_tool_card_never_draws_the_document():
+    """The card names the revision; the HTML is fetched only by the shell."""
+
+    script = (WEB / "neuman.js").read_text()
+    assert 'if (name === "canvas")' in script
+    assert "canvasOutput" in script
+    assert "open.onclick = () => openCanvasResult(result)" in script
+    assert "function openCanvasResult" in script
+
+
 def test_the_overview_draws_the_readiness_checklist():
     """D136: the page and `neuman-admin doctor` are one list, not two."""
 

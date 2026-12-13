@@ -255,6 +255,14 @@ invisible to the model. A projection read fetches only the kinds it can use
 `response_chunk` rows and the per-step `request` snapshots remain in the log for
 the audit and admin views, but opening a session does not read them (D60).
 
+**The canvas is in this log, not a table.** The model's HTML is the
+`tool_proposal` arguments, verbatim; the `tool_result` carries only revision,
+title, mode and assets. `canvas-source` reads those two raw rows by tool-call id,
+while the model and display projections mask the HTML and keep the metadata.
+There is no canvas blob store to back up or sweep: a fork inherits the rows, and
+a purge removes them with the session. The 64 KiB cap is what keeps one
+revision's row bounded; the `read` action is how the model gets the source back.
+
 **`session_images`** — the bytes of every image a `returns_image` tool produced,
 keyed by the SHA-256 of the content. A `tool_result` event and
 the derived history both carry the hash and never the bytes, and the request

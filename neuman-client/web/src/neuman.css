@@ -78,6 +78,20 @@
       "banner"
       "composer";
   }
+  /* A canvas is the one deliberate second column. It is a work surface, not a
+     glance: the rail stays a fixed overlay, but a canvas that covered the
+     composer would be unusable. On a narrow window the track is dropped and
+     the panel becomes a lightbox instead (see the media query at the end). */
+  @media (min-width: 900px) {
+    body.canvas-open {
+      grid-template-columns: minmax(0, 1fr) minmax(22rem, min(44rem, 42vw));
+      grid-template-areas:
+        "log canvas"
+        "queued canvas"
+        "banner canvas"
+        "composer canvas";
+    }
+  }
   /* The login page predates the grid and is a single centred card: it has no
      sidebar and no composer, so it opts out rather than leaving three empty
      grid areas behind it. */
@@ -3171,6 +3185,149 @@
 
   /* The chooser is a fixed-height card with its own internal scroll, so its
      body has to take the height the header leaves and hand it to the strip. */
+  /* -- canvas ------------------------------------------------------------ */
+  #canvas-panel {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--panel);
+  }
+  #canvas-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 6px 10px 6px 12px;
+    border-bottom: 1px solid var(--line);
+    flex: none;
+  }
+  .canvas-tag {
+    font-family: ui-monospace, monospace;
+    font-size: 10px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--dim);
+    white-space: nowrap;
+  }
+  .canvas-title {
+    font-weight: 600;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .canvas-meta { color: var(--dim); font-size: 12px; white-space: nowrap; }
+  #canvas-actions { margin-left: auto; display: flex; gap: 4px; flex: none; }
+  #canvas-actions button { font-size: 12px; padding: 4px 8px; }
+  #canvas-collapse { min-width: 26px; padding-inline: 5px; }
+  #canvas-note {
+    flex: none;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--line);
+    color: var(--warn);
+    font-size: 12px;
+    white-space: pre-wrap;
+  }
+  .canvas-body { position: relative; flex: 1; min-height: 0; background: var(--bg); }
+  .canvas-body > iframe, .canvas-body > pre {
+    display: block;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    border: 0;
+    background: var(--bg);
+  }
+  .canvas-body > pre {
+    overflow: auto;
+    padding: 12px;
+    font: 12px/1.5 ui-monospace, monospace;
+    color: var(--text);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .canvas-loading { padding: 18px 14px; color: var(--dim); font-size: 13px; }
+  #canvas-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 59;
+    background: color-mix(in srgb, var(--bg) 72%, transparent);
+    backdrop-filter: blur(2px);
+  }
+  #canvas-grip {
+    position: fixed;
+    top: 50%;
+    right: 0;
+    z-index: 24;
+    transform: translateY(-50%);
+    writing-mode: vertical-rl;
+    max-height: 40vh;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 10px 7px;
+    border: 1px solid var(--line);
+    border-right: 0;
+    border-radius: 8px 0 0 8px;
+    background: var(--panel);
+    color: var(--dim);
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+  }
+  #canvas-fab {
+    position: fixed;
+    right: 16px;
+    bottom: calc(84px + env(safe-area-inset-bottom));
+    z-index: 30;
+    width: 52px;
+    height: 52px;
+    padding: 0;
+    border-radius: 15px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--panel);
+    box-shadow: 0 8px 24px rgb(var(--shadow) / 0.45);
+  }
+  #canvas-fab svg { width: 24px; height: 24px; fill: none; stroke: currentColor;
+    stroke-width: 1.6; stroke-linejoin: round; }
+  #canvas-fab.unseen::after {
+    content: "";
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 2px var(--panel);
+  }
+  .canvas-card { display: flex; align-items: center; gap: 10px; padding: 11px 12px; }
+  .canvas-card .canvas-card-text { min-width: 0; flex: 1; }
+  .canvas-card .canvas-card-title { font-weight: 600; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap; }
+  .canvas-card .canvas-card-meta { color: var(--dim); font-size: 12px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .canvas-card button { flex: none; }
+  @media (max-width: 899px) {
+    #canvas-panel {
+      position: fixed;
+      inset: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+      z-index: 60;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      box-shadow: 0 18px 60px rgb(var(--shadow) / 0.5);
+      overflow: hidden;
+    }
+    #canvas-grip { display: none !important; }
+  }
+  @media (min-width: 900px) {
+    #canvas-panel { grid-area: canvas; border-left: 1px solid var(--line); }
+    #canvas-scrim, #canvas-fab { display: none !important; }
+    body.canvas-open #account-toggle { right: calc(min(44rem, 42vw) + 16px); }
+  }
+
   #cwd-menu .pop-body, #attach-menu .pop-body {
     display: flex; flex-direction: column;
     flex: 1; min-height: 0;

@@ -28,9 +28,52 @@ from neuman_client.drops import GRACE_S, MAX_DROP_BYTES, DropStore
 from neuman_client.jobs import JobRegistry
 from neuman_client.link import Link, update_command
 from neuman_client.session import Session
-from neuman_client.ui import UiServer
+from neuman_client.ui import (
+    _CANVAS_ASSET_PATH,
+    _CANVAS_ASSET_TYPES,
+    _CANVAS_SHELL_PATH,
+    UiServer,
+    _canvas_csp,
+)
 
 TOKEN = "local-secret"
+
+
+def test_the_canvas_static_csp_is_nonce_only_and_never_same_origin():
+    csp = _canvas_csp("http://127.0.0.1:8642", interactive=False, nonce="n0nce")
+    assert "script-src 'nonce-n0nce'" in csp
+    assert "'unsafe-inline'" not in csp.split("script-src", 1)[1].split(";", 1)[0]
+    assert "sandbox allow-scripts" in csp
+    assert "allow-same-origin" not in csp
+    assert "connect-src 'none'" in csp
+    assert "frame-ancestors 'self'" in csp
+    assert "http://127.0.0.1:8642" in csp
+
+
+def test_the_canvas_interactive_csp_allows_inline_scripts_but_not_network():
+    csp = _canvas_csp("http://127.0.0.1:8642", interactive=True, nonce="n0nce")
+    assert "script-src 'unsafe-inline' 'unsafe-eval'" in csp
+    assert "connect-src 'none'" in csp
+    assert "sandbox allow-scripts" in csp
+    assert "allow-same-origin" not in csp
+
+
+def test_the_canvas_routes_distinguish_the_shell_asset_and_source():
+    shell = "/api/branches/b1/tools/c1/canvas/" + "a" * 32 + "/"
+    asset = shell + "assets/route"
+    source = "/api/branches/b1/tools/c1/canvas-source"
+    assert _CANVAS_SHELL_PATH.fullmatch(shell)
+    assert _CANVAS_ASSET_PATH.fullmatch(asset)
+    assert _CANVAS_SHELL_PATH.fullmatch(source) is None
+    assert _CANVAS_ASSET_PATH.fullmatch(source) is None
+
+
+def test_canvas_assets_are_media_only():
+    assert ".png" in _CANVAS_ASSET_TYPES
+    assert ".mp4" in _CANVAS_ASSET_TYPES
+    assert ".html" not in _CANVAS_ASSET_TYPES
+    assert ".js" not in _CANVAS_ASSET_TYPES
+    assert ".css" not in _CANVAS_ASSET_TYPES
 
 
 class _FakeBackground:
@@ -153,6 +196,89 @@ def _get(ui: UiServer, path: str, *, cookie: str | None = None) -> tuple[int, by
             return response.status, response.read()
     except HTTPError as error:
         return error.code, error.read()
+
+
+async def test_the_canvas_shell_registers_its_token_and_serves_a_nonce(ui):
+    server, _session = ui
+    (server._web_root / "canvas-shell.html").write_text(
+        '<script nonce="__NONCE__">1</script>', encoding="utf-8"
+    )
+    token = "a" * 32
+    status, body = await asyncio.to_thread(
+        _get,
+        server,
+        f"/api/branches/b1/tools/c1/canvas/{token}/?interactive=0",
+        cookie=f"neuman_client={TOKEN}",
+    )
+    assert status == 200
+    assert b"probe-nonce" not in body
+    assert b'nonce="' in body
+    assert server._canvas_panels[token] == ("b1", "c1")
+
+
+async def test_the_canvas_asset_route_serves_only_a_declared_picture(ui, tmp_path):
+    server, _session = ui
+    token = "b" * 32
+    server._canvas_panels[token] = ("b1", "c1")
+    picture = tmp_path / "route.png"
+    picture.write_bytes(b"not really a png")
+
+    async def source(_path):
+        return (
+            {
+                "assets": [{"name": "route", "path": str(picture)}],
+                "working_dir": str(tmp_path),
+                "machine": server._machine,
+                "read_surfaces": [str(tmp_path)],
+            },
+            200,
+        )
+
+    server._core_json = source
+    base = f"/api/branches/b1/tools/c1/canvas/{token}/assets"
+    status, body = await asyncio.to_thread(
+        _get, server, f"{base}/route", cookie=f"neuman_client={TOKEN}"
+    )
+    assert status == 200
+    assert body == b"not really a png"
+
+    assert (
+        await asyncio.to_thread(_get, server, f"{base}/run", cookie=f"neuman_client={TOKEN}")
+    )[0] == 404
+    html = tmp_path / "page.html"
+    html.write_text("<script>1</script>", encoding="utf-8")
+
+    async def source_html(_path):
+        return (
+            {
+                "assets": [{"name": "run", "path": str(html)}],
+                "working_dir": str(tmp_path),
+                "machine": server._machine,
+                "read_surfaces": [str(tmp_path)],
+            },
+            200,
+        )
+
+    server._core_json = source_html
+    assert (
+        await asyncio.to_thread(_get, server, f"{base}/run", cookie=f"neuman_client={TOKEN}")
+    )[0] == 415
+
+    async def other_machine(_path):
+        return (
+            {
+                "assets": [{"name": "route", "path": str(picture)}],
+                "working_dir": str(tmp_path),
+                "machine": "another-computer",
+                "read_surfaces": [str(tmp_path)],
+            },
+            200,
+        )
+
+    server._core_json = other_machine
+    assert (
+        await asyncio.to_thread(_get, server, f"{base}/route", cookie=f"neuman_client={TOKEN}")
+    )[0] == 403
 
 
 async def test_static_files_are_served_without_a_credential(ui):

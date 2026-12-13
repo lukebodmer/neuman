@@ -49,6 +49,7 @@ without one (D5).
 | `slicer_view` | read | no | no |
 | `job_output` | — | no | no |
 | `job_kill` | — | no | no |
+| `canvas` | — | no | no |
 | `session_query` | — | no | no |
 
 The `blender` and `slicer` rows are their packages: shipped like the rest,

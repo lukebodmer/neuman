@@ -23,7 +23,13 @@ from fakes import (
     manifest,
 )
 
-from neuman_server.decision.harness import Actor, Harness, HarnessConfig, project
+from neuman_server.decision.harness import (
+    Actor,
+    Harness,
+    HarnessConfig,
+    ServerNativeResult,
+    project,
+)
 from neuman_server.decision.harness.context import ContextConfig, ContextManager
 from neuman_server.decision.harness.inbox import Inbox, InboxMessage
 from neuman_server.decision.harness.loop import (
@@ -720,6 +726,29 @@ async def test_a_server_native_tool_is_answered_without_dispatch():
         if event.kind == "tool_result"
     )
     assert "sessions for alice" in result.payload["content"]
+
+
+async def test_a_server_native_result_can_carry_canvas_metadata():
+    async def handler(_actor, _args, _branch):
+        return ServerNativeResult("canvas shown", canvas={"revision": 1, "title": "Board"})
+
+    harness = _harness(
+        gateway=FakeGateway([_tool_call("canvas"), []]),
+        registry=FakeRegistry([manifest("canvas", kind="server-native")]),
+        policy=_policy(tools=("canvas",)),
+        server_native={"canvas": handler},
+    )
+
+    await harness.run_turn(
+        branch_id="s1", actor=ACTOR, message="draw", model="m", inbox=Inbox("s1")
+    )
+
+    result = next(
+        event
+        for event in await harness.event_repository.read("s1")
+        if event.kind == "tool_result"
+    )
+    assert result.payload["canvas"] == {"revision": 1, "title": "Board"}
 
 
 async def test_a_server_native_tool_without_a_handler_fails_closed():

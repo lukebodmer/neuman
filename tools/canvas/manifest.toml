@@ -1,0 +1,103 @@
+# Show a generated document beside the conversation.
+#
+# The canvas is one page per branch. `show` creates or replaces it; `read`
+# returns the current source so a model whose older HTML was masked out of
+# history can edit it. The event log is the storage: the tool call holds the
+# document, and the result holds only the revision metadata a reader needs to
+# fetch it again. A fork inherits the history, so it inherits the canvas without
+# sharing mutable state.
+#
+# The handler is registered in composition/http/ws.py and the rules live in
+# decision/ops/canvas.py. `needs = []` is honest: the core only validates and
+# records a document. Local media is a separate, read-only client route that
+# checks each declared path against the same surfaces `fs_read` uses; the
+# canvas itself has no network and no host access.
+
+[tool]
+name = "canvas"
+kind = "server-native"
+summary = "Show a generated HTML page in the canvas"
+description = """
+Show a visual or interactive surface in the canvas beside the conversation. \
+Use it when seeing is better than telling: UI mockups, diagrams, charts, data \
+visualizations, before/after comparisons, small games, or forms. Do not use it \
+for ordinary prose, code blocks or long text.
+
+The canvas is one page per branch. `action="show"` creates or replaces it; \
+`action="read"` returns the current HTML when you need to edit it. Call \
+`show` at most once per response; do not call it again unless the user asks \
+for changes. A complete HTML document is required, at most 64 KiB, with CSS \
+and JavaScript inline. External scripts, styles, fonts, images and network \
+requests are blocked; a canvas must be self-contained.
+
+For local images, video, audio or fonts, create the file first with \
+`fs_write`, `python` or `shell`, declare it in `assets` with a name and a path \
+inside your read surfaces, and reference it as `assets/<name>`. The client \
+serves only declared media files from the user's disk; HTML, JavaScript and \
+CSS are not assets and must be inline. Keep video and images small.
+
+`interactive=false` is the default and disables JavaScript, so use it for \
+mockups and charts. Set `interactive=true` only when the page needs buttons or \
+JavaScript; scripts run in a sandbox with no network and no access to Neuman. \
+A button may call `window.neuman.send(action, payload)` from a user gesture; \
+the event arrives as a user message. `present=false` updates the canvas \
+without asking the client to open it.
+"""
+
+wait_ms = 5000
+lifetime_ms = 5000
+max_output_bytes = 262144
+
+mutating = false
+critical = false
+
+needs = []
+
+[tool.parameters]
+type = "object"
+additionalProperties = false
+required = ["action"]
+
+[tool.parameters.properties.action]
+enum = ["show", "read"]
+description = "'show' creates or replaces the branch's canvas; 'read' returns the current source."
+
+[tool.parameters.properties.html]
+type = "string"
+maxLength = 65536
+description = "For 'show': a complete HTML document. Inline CSS and JavaScript; no external URLs."
+
+[tool.parameters.properties.title]
+type = "string"
+maxLength = 120
+description = "A short title for the canvas header and the transcript card."
+
+[tool.parameters.properties.interactive]
+type = "boolean"
+default = false
+description = "Allow inline JavaScript and the window.neuman.send bridge. Default false."
+
+[tool.parameters.properties.present]
+type = "boolean"
+default = true
+description = "Ask the client to open or expand the canvas; false updates without opening and collapses a panel the model opened. The user's collapse still wins."
+
+[tool.parameters.properties.assets]
+type = "array"
+maxItems = 8
+description = "Local media files to serve inside the canvas. Reference each as assets/<name>."
+
+[tool.parameters.properties.assets.items]
+type = "object"
+additionalProperties = false
+required = ["name", "path"]
+
+[tool.parameters.properties.assets.items.properties.name]
+type = "string"
+pattern = "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
+description = "The name used in assets/<name>."
+
+[tool.parameters.properties.assets.items.properties.path]
+type = "string"
+maxLength = 4096
+description = "A local path, absolute or relative to the branch's working directory."

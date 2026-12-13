@@ -745,10 +745,26 @@ class _StreamOutcome:
     failure: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class ServerNativeResult:
+    """What a server-native handler returns when it is more than a sentence.
+
+    Most handlers answer with text. A tool that produces something the browser
+    must fetch separately (`canvas`) also names it here: the metadata goes on
+    the result frame, while the bytes stay in the event log.
+    """
+
+    content: str
+    structured: dict[str, Any] | None = None
+    canvas: dict[str, Any] | None = None
+
+
 # A server-native handler: given the actor and args, produce content for the
 # model. Registered by composition, so the harness needs no knowledge of what
 # reading "your own sessions" means.
-ServerNativeHandler = Callable[[Actor, dict[str, Any], str], Awaitable[str]]
+ServerNativeHandler = Callable[
+    [Actor, dict[str, Any], str], Awaitable[str | ServerNativeResult]
+]
 
 
 @dataclass
@@ -1699,6 +1715,7 @@ class Harness:
                     },
                 )
 
+            canvas_state = {"shown": False}
             for call in tool_calls:
                 await self._run_tool(
                     branch_id,
@@ -1712,6 +1729,7 @@ class Harness:
                     truncated=truncated,
                     approval=approval,
                     session_id=session_id,
+                    canvas_state=canvas_state,
                 )
                 if inbox.interrupted():
                     return await self._finish(branch_id, steps, INTERRUPTED)
@@ -2216,6 +2234,7 @@ class Harness:
         truncated: bool = False,
         approval: str | None = None,
         session_id: str | None = None,
+        canvas_state: dict[str, bool] | None = None,
     ) -> None:
         call_id = str(call.get("id") or uuid.uuid4().hex)
         name = str((call.get("function") or {}).get("name") or "")
@@ -2262,7 +2281,11 @@ class Harness:
                 "type": "tool_proposal",
                 "tool_call_id": call_id,
                 "name": name,
-                "arguments": args,
+                # The log keeps the arguments verbatim; the browser frame does
+                # not need the canvas document, and a 64 KiB page on every
+                # proposal would be paid again on every replay. The card gets
+                # the title and assets; the document is fetched by call id.
+                "arguments": projection.mask_canvas_arguments(name, args),
                 "seq": proposed.seq,
             }
         )
@@ -2505,7 +2528,9 @@ class Harness:
             )
 
         if manifest.kind == "server-native":
-            await self._run_server_native(branch_id, actor, call_id, manifest, args)
+            await self._run_server_native(
+                branch_id, actor, call_id, manifest, args, canvas_state
+            )
             return
 
         # Which of the job tools the model has this step. A call becomes a job
@@ -2542,6 +2567,7 @@ class Harness:
         call_id: str,
         manifest: Any,
         args: dict[str, Any],
+        canvas_state: dict[str, bool] | None = None,
     ) -> None:
         """Run a tool the core answers itself, never dispatching (docs/decisions.md D13).
 
@@ -2563,8 +2589,25 @@ class Harness:
             )
             return
 
+        action = str(args.get("action") or "show")
+        if (
+            manifest.name == "canvas"
+            and action == "show"
+            and canvas_state is not None
+            and canvas_state.get("shown")
+        ):
+            await self._tool_result(
+                branch_id,
+                call_id,
+                manifest.name,
+                "Canvas was already updated in this response. Wait for the user to ask "
+                "for changes before calling canvas again.",
+                exit_code=0,
+            )
+            return
+
         try:
-            content = await handler(actor, args, branch_id)
+            outcome = await handler(actor, args, branch_id)
         except Exception as exc:  # noqa: BLE001 - one tool must not end the turn
             _log.warning(
                 "server-native tool failed",
@@ -2575,7 +2618,19 @@ class Harness:
             )
             return
 
-        await self._tool_result(branch_id, call_id, manifest.name, content, exit_code=0)
+        if isinstance(outcome, str):
+            outcome = ServerNativeResult(outcome)
+        if outcome.canvas is not None and canvas_state is not None:
+            canvas_state["shown"] = True
+        await self._tool_result(
+            branch_id,
+            call_id,
+            manifest.name,
+            outcome.content,
+            exit_code=0,
+            structured=outcome.structured,
+            canvas=outcome.canvas,
+        )
 
     def _surfaces(self, policy: EffectivePolicy, actor: Actor) -> dict[str, list[str]]:
         """The account's declared surfaces, expanded, for the client to check against.
@@ -3035,6 +3090,7 @@ class Harness:
         structured: dict[str, Any] | None = None,
         persisted: dict[str, str] | None = None,
         image: dict[str, str] | None = None,
+        canvas: dict[str, Any] | None = None,
     ) -> None:
         payload = {
             "tool_call_id": call_id,
@@ -3054,6 +3110,8 @@ class Harness:
             payload["persisted"] = persisted
         if image is not None:
             payload["image"] = image
+        if canvas is not None:
+            payload["canvas"] = canvas
 
         logged = await self._log(branch_id, "tool_result", payload)
 
