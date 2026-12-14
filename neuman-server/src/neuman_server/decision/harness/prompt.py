@@ -87,11 +87,13 @@ def selected(
 ) -> list[str]:
     """The granted tools the user currently wants in play, in registry order.
 
-    The intersection of `grantable`, the connected client's own tool set, and
-    the session's selection. Policy decides what the account may call; the
-    client's handshake says which of those the machine in front of it can
-    actually run; the selection decides which of the rest are advertised right
-    now. Each can only ever subtract.
+    The intersection of `grantable`, the connected client's own offer, and the
+    session's selection. Policy decides what the account may call; the client's
+    handshake says which of those the machine in front of it can run or present;
+    the selection decides which of the rest are advertised right now. Each can
+    only ever subtract. For a `server-native` tool the client's offer is
+    presentation, not execution: the core answers it, and the name is in the
+    handshake only because the UI must be able to show the result (D148, N229).
 
     `available = None` means the caller has no client to ask — a fake, or a
     caller that has not connected one — and advertises the whole granted set.

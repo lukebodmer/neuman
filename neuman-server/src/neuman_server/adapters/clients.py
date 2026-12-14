@@ -544,7 +544,7 @@ class ClientHub:
         return self._connection(user, machine) is not None
 
     def available(self, user: str, machine: str) -> frozenset[str] | None:
-        """The tools the connected client advertised, or None with no client.
+        """The tools the connected client offered, or None with no client.
 
         Used to narrow the advertisement, so the other direction of the
         handshake is closed too: the client already tells the core what it can
@@ -552,6 +552,10 @@ class ClientHub:
         has no program for. A headless machine is the ordinary case: it runs
         `shell` and `fs_read` and has no browser, and this is what says so
         without a policy of its own.
+
+        For a `server-native` tool the offer means the client's UI can present
+        the result, not that it can execute it; the core intercepts the kind
+        before any dispatch (D13, D148, N229).
         """
 
         connection = self._connection(user, machine)

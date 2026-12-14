@@ -8392,6 +8392,10 @@ def test_the_canvas_iframe_is_an_opaque_sandbox_and_the_source_is_text():
     assert "if (!lastGesture || clock() - lastGesture > 5000) return false;" in shell
     assert 'window.addEventListener("message"' not in shell
     assert "neuman:canvas-event" in shell
+    assert "neuman:canvas-left" in shell
+    assert 'window.addEventListener("pagehide"' in shell
+    assert "neuman:canvas-left" in script
+    assert "iframe.dataset.loaded" not in script
     assert 'report("blocked"' in shell
     assert "event.ports[0]" in script
     assert "canvasPortMessage" in script

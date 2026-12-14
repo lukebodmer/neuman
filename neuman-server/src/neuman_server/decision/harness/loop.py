@@ -1191,14 +1191,15 @@ class Harness:
                 # a revocation does (D50).
                 tool_selection=tool_selection,
                 # The other half of the handshake. The client said which
-                # tools it can run when it connected; intersecting that here
-                # means the model is not told about a tool the machine in
-                # front of it has no program for. `None` when no client is
-                # connected, which advertises the granted set and lets the
-                # dispatch report what is actually wrong. The same fact is
-                # stated in the prompt, so a session that moved computers
-                # learns it before the first failed call rather than one
-                # refusal at a time.
+                # tools it offers when it connected — for a client tool, what
+                # it can run; for a server-native tool, what its UI can
+                # present. Intersecting that here means the model is not told
+                # about a tool the machine in front of it cannot use. `None`
+                # when no client is connected, which advertises the granted set
+                # and lets the dispatch report what is actually wrong. The same
+                # fact is stated in the prompt, so a session that moved
+                # computers learns it before the first failed call rather than
+                # one refusal at a time (D148, N229).
                 available=available_tools,
                 machine_connected=available_tools is not None,
             )

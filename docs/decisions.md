@@ -5079,6 +5079,17 @@ Final until explicitly reversed here, with a new entry.
   cost: one 64 KiB document sits in the event row (bounded, and paid once), and
   an update costs a `read` before the model can see what it is changing.
 
+  **The client's handshake is a presentation set for a server-native tool.**
+  `canvas` is answered by the core, so `ToolHost.names()` cannot mean “runs
+  here” for it; a client lists the server-native manifests its registry
+  carries so the core can advertise them, and a client release that does not
+  carry the manifest does not offer the name. The name never enters the
+  dispatch path: the client excludes it from `command`/`resolve`, and the core
+  intercepts the kind before any dispatch (N229). The cost: the hello carries a
+  name the client cannot execute, so the distinction has to survive the next
+  server-native tool, and a server upgraded ahead of its clients keeps the
+  canvas hidden until the client is upgraded too.
+
   **The browser never loads the model's HTML as a response.** The client serves
   a fixed shell at the canvas URL; the parent fetches the document as JSON from
   `/canvas-source` and posts it into the shell, which writes it with

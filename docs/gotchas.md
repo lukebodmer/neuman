@@ -5586,3 +5586,37 @@ alternative on a machine with no third-party apt source is no browser at all.
   not only that the handler exists.
 - **The cost:** the shell route is one character longer and a hand-written URL
   without the slash fails instead of being repaired; the failure is explicit.
+
+### N229 — The canvas tool was selected and granted but never advertised
+- **What:** a 0.5.0 session asked Neuman to open an HTML file in the canvas.
+  The branch had `canvas` selected and the policy allowed it; `GET /api/tools`
+  said `allowed: true`. The model's request carried 13 tools, and the two
+  missing ones were exactly `canvas` and `session_query`, the two
+  `server-native` tools. The model only got the canvas open by reading the
+  source, finding the name, and emitting a `canvas` call that was not in the
+  schema. The server accepted it because dispatch checks selection and policy,
+  not the advertisement. Between the request and the first canvas the session
+  made 100 tool calls; only two were canvas.
+- **Cause:** `selected()` intersected the granted set with `available`, and
+  `available` is the client's `hello`. `ToolHost.names()` built that hello from
+  the tools the client could *run*; a server-native manifest has no `exec`, so
+  the client skipped it. The two facts were different — what the core answers
+  and what the client can show — and the intersection used one for the other.
+  The client test asserted the skip (“a native tool without an executable is
+  not offered”), so the test pinned the bug.
+- **Fix:** `ToolHost.names()` now includes the server-native names its registry
+  carries; `tool()`, `resolve()` and `command()` still return nothing for them,
+  so a dispatch can never target one. `session_query` is fixed by the same
+  change. The server's `selected()` and its tests say the client's offer is
+  execution for a client tool and presentation for a server-native one. The
+  canvas panel's “left its page” false positive was fixed in the same release
+  by reporting a real `pagehide` from the shell instead of counting iframe
+  `load` events, which the shell's own `document.write` triggered.
+- **The lesson:** a handshake field that answers “what can you run?” cannot
+  gate “what may we offer?” when the tool runs somewhere else. Name the
+  consumer of the set; if it is presentation, do not encode it as execution. A
+  test that asserts absence can be a test of the bug.
+- **The cost:** a client older than the manifest still does not offer the tool,
+  so a server upgraded ahead of its clients keeps the canvas hidden until the
+  client is upgraded; and the hello carries a name the client cannot execute,
+  which the dispatch path must keep excluding (D148).

@@ -125,7 +125,7 @@ class ToolHost:
         drops_dir: str | Path | None = None,
     ) -> None:
         self._bin = Path(bin_dir)
-        self._tools = _load(Path(manifests_dir))
+        self._tools, self._server_native = _load(Path(manifests_dir))
         self._packages = _load_packages(Path(manifests_dir) / "packages", self._tools)
         self._package_of = {
             tool: package for package in self._packages.values() for tool in package.tools
@@ -218,21 +218,29 @@ class ToolHost:
         return HostSpec(package.id, executable, socket, environment)
 
     def names(self) -> frozenset[str]:
-        """The tool names this client can actually run.
+        """The tool names this client offers.
 
-        What goes in the handshake, so the core never dispatches a name the
-        client would answer `unknown_tool` to. An installed manifest whose
-        executable is missing does not count: the client cannot run it, and
-        saying otherwise would turn a deployment error into a failed dispatch.
-        A `daemon` tool has no executable to miss, and counts.
+        What goes in the handshake. For a client tool that is what it can
+        actually run: an installed manifest whose executable is missing does
+        not count, because saying otherwise would turn a deployment error into
+        a failed dispatch. A `daemon` tool has no executable to miss, and
+        counts.
+
+        A `server-native` tool is answered by the core and never dispatched
+        here, so its name counts when the manifest is installed: that is how
+        the core learns the UI can present a canvas or a session answer. A
+        client release that does not carry the manifest does not offer the
+        name, which is what keeps a canvas off a client too old to draw it
+        (D148, N229).
         """
 
-        return frozenset(
+        runnable = frozenset(
             name
             for name, tool in self._tools.items()
             if (tool.daemon or self.resolve(name) is not None)
             and (self._browser or name != "browse")
         )
+        return runnable | self._server_native
 
     def command(
         self,
@@ -343,8 +351,9 @@ class ToolHost:
         check(tool.read_paths, "read", read_allowed)
 
 
-def _load(manifests_dir: Path) -> dict[str, Tool]:
+def _load(manifests_dir: Path) -> tuple[dict[str, Tool], frozenset[str]]:
     tools: dict[str, Tool] = {}
+    server_native: set[str] = set()
     for manifest in sorted(manifests_dir.glob("*/manifest.toml")):
         try:
             data = tomllib.loads(manifest.read_text(encoding="utf-8"))
@@ -386,8 +395,14 @@ def _load(manifests_dir: Path) -> dict[str, Tool]:
             )
             continue
         if executable is None:
-            # A server-native tool has no program to run here. Not an error:
-            # the client simply does not offer it.
+            # A server-native tool has no program to run here. It is still
+            # offered: the core answers it, and the name is how the core learns
+            # this client's UI can present the result (N229). Anything else
+            # without an exec is a malformed client manifest, which the server's
+            # registry rejects; this side skips it rather than inventing a
+            # meaning for it.
+            if section.get("kind") == "server-native":
+                server_native.add(name)
             continue
         if not isinstance(executable, str) or not executable:
             raise ToolHostError(f"{manifest}: exec must be a non-empty string")
@@ -416,7 +431,7 @@ def _load(manifests_dir: Path) -> dict[str, Tool]:
             read_paths=_string_list(section.get("read_paths"), manifest, "read_paths"),
             background=_bool(section.get("background"), False, manifest, "background"),
         )
-    return tools
+    return tools, frozenset(server_native)
 
 
 def _load_packages(directory: Path, tools: dict[str, Tool]) -> dict[str, Package]:

@@ -242,7 +242,7 @@ SCHEMA = json.loads(r"""
      "$ref": "#/$defs/rpcVersion"
     },
     "tools": {
-     "description": "The tool names this client can run. The core intersects this with the catalog and the account's grants; dispatching a name the client did not advertise is a bug on the core's side, and asking is cheaper than a round trip that ends in unknown_tool.",
+     "description": "The tool names this client offers: the ones it can run, plus the server-native tools its registry carries and its UI can present. A server-native name is answered by the core and never dispatched; it is here so the core can advertise a canvas the client can draw. A client that does not carry the manifest does not offer the name, so an old client is not told about a canvas it cannot show (D13, D148, N229). The core intersects this with the catalog and the account's grants; dispatching a name the client did not advertise is a bug on the core's side, and asking is cheaper than a round trip that ends in unknown_tool.",
      "items": {
       "$ref": "#/$defs/toolName"
      },
@@ -636,7 +636,7 @@ SCHEMA = json.loads(r"""
   }
  },
  "$schema": "https://json-schema.org/draft/2020-12/schema",
- "description": "JSON-lines between the decision core and a connected client, one JSON object per line. The client opens the connection, says hello with the machine it is, the tool names it can run and the home directory there, and then receives dispatches and returns their output. The core decides; the client executes exactly what it is told. There is no profile on the wire: the client runs as the local account that holds the process and reaches what that account reaches, and the controls are the capability gate and the approval verdict, both decided before a dispatch is sent.",
+ "description": "JSON-lines between the decision core and a connected client, one JSON object per line. The client opens the connection, says hello with the machine it is, the tool names it offers and the home directory there, and then receives dispatches and returns their output. The core decides; the client executes exactly what it is told. There is no profile on the wire: the client runs as the local account that holds the process and reaches what that account reaches, and the controls are the capability gate and the approval verdict, both decided before a dispatch is sent.",
  "oneOf": [
   {
    "$ref": "#/$defs/hello"

@@ -47,7 +47,9 @@ def test_a_known_tool_resolves_to_its_executable(tmp_path):
     assert host.tool("fs_read").wait_ms == 30000
 
 
-def test_a_native_tool_without_an_executable_is_not_offered(tmp_path):
+def test_a_native_tool_is_offered_but_not_runnable(tmp_path):
+    """N229: the handshake carries what the UI presents, not only what it runs."""
+
     manifests = tmp_path / "manifests"
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -59,8 +61,10 @@ def test_a_native_tool_without_an_executable_is_not_offered(tmp_path):
 
     host = ToolHost(manifests_dir=manifests, bin_dir=bin_dir)
 
+    assert "session_query" in host.names()
     assert host.tool("session_query") is None
     assert host.resolve("session_query") is None
+    assert host.command("session_query", {}, dispatch_id="d1") is None
 
 
 def test_an_unknown_tool_and_a_missing_program_are_the_same_answer(tmp_path):
@@ -236,8 +240,11 @@ def test_the_shipped_manifests_are_ones_the_client_can_read(tmp_path):
         assert tool is not None, name
         assert "/" not in tool.executable
 
-    # A server-native tool has no executable and is skipped, not an error.
+    # A server-native tool has no executable to skip: the core answers it, and
+    # its name is in the handshake so the core can advertise it (N229).
     assert host.tool("session_query") is None
+    assert "session_query" in host.names()
+    assert "canvas" in host.names()
 
 
 def test_a_declared_path_outside_the_surface_is_refused(tmp_path):

@@ -18,11 +18,15 @@ install. The demo appliance role ships with it; an existing role must add it
 explicitly.
 
 **The model learns it can draw from the tool schema, not a separate alert.** It
-is in the advertisement on every step, and the manifest description says when a
-visual or interactive surface is better than prose. The model decides like it
-decides to call `browse` or `fs_read`; the user can deselect it in the branch if
-it overuses it. The one-`show`-per-response rule is enforced by the harness, not
-only requested in the description.
+is in the advertisement on every step while a client that carries the manifest
+is connected, and the manifest description says when a visual or interactive
+surface is better than prose. A server-native tool has no executable on the
+client, so the handshake lists the names the client's registry and UI can
+present, not only the ones it can run; a client that predates the manifest does
+not offer it, and is not shown a canvas it cannot draw (N229). The model decides
+like it decides to call `browse` or `fs_read`; the user can deselect it in the
+branch if it overuses it. The one-`show`-per-response rule is enforced by the
+harness, not only requested in the description.
 
 | Argument | Meaning |
 |---|---|

@@ -1,7 +1,8 @@
 """Connect to a Neuman core and run the dispatches it sends.
 
 The client opens one authenticated WebSocket and holds it. It says hello with
-the home directory on this machine and the tool names it can run; the core
+the home directory on this machine and the tool names it offers — the ones it
+can run and the server-native ones its UI can present; the core
 answers with the account the session resolved and then pushes dispatches down
 the same socket. Each dispatch runs through the executor as the local account
 that runs the client, and its output streams back in order.
@@ -207,6 +208,10 @@ def hello_payload(
     `drops` is where this client keeps files dropped on its window. The core
     accepts an attachment inside it although no policy names it, and only
     while this client is connected (D102).
+
+    `tools` is what this client offers, not only what it can execute: a
+    server-native tool is answered by the core, and the name is how the core
+    learns this UI can present the result (D13, D148, N229).
     """
 
     return {

@@ -218,7 +218,7 @@ acting (D56).
 
 The upgrade carries the cookie, and the account is the session's. The client's
 `hello` names **which machine it is** — a label, in the account's own namespace
-(D112) — the tools it can run, and the home directory on the machine it runs
+(D112) — the tools it offers, and the home directory on the machine it runs
 on. The last is there because the core cannot look it up: a `$HOME` or
 `$HOME/<path>` policy entry expanded against the wrong host would name
 directories that do not exist where the tool runs (N145). The machine is there
@@ -230,7 +230,10 @@ same computer replaces its own stale socket, and a second computer is a second
 channel rather than an eviction. It carries no account name: the local account
 that holds the process is the executor, not the principal, and it need not be
 named like the account on the appliance (D67). The core intersects the tool
-list with the catalog and the account's grants (D57).
+list with the catalog and the account's grants (D57). An offer is what the
+client can run, plus the server-native tools its registry carries and its UI
+can present; a server-native name is answered by the core and never
+dispatched (D13, D148, N229).
 
 The channel is stateful and sequence-checked: `started`, `stdout`, `stderr` and
 `result` carry a sequence number, and a gap is a bug or an attack rather than

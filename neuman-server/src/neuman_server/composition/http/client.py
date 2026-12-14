@@ -6,9 +6,11 @@ socket carries the dispatch RPC rather than session events. Identity is the
 session's, checked here before the connection reaches the hub, so the hub never
 sees an unauthenticated peer and a client can only act for an account it logged
 in as. The hello carries facts about the machine that will run the dispatch —
-its home and the tools it can run — not an identity claim: the local account
+its home and the tools it offers — not an identity claim: the local account
 behind the client is the executor, and its name is not part of the protocol
-(D67).
+(D67). A server-native tool is in that offer because the client's UI can
+present it, not because the client runs it; the core answers it before any
+dispatch (D13, D148, N229).
 
 There is no Origin check. An Origin header belongs to a browser, and this
 connection is a daemon's; absent is normal and present is ignored, because the

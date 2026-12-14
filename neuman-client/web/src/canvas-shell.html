@@ -208,6 +208,14 @@
           document.addEventListener("securitypolicyviolation", reportBlocked, true);
           installGesture();
           installBridge();
+          // document.open() dropped every listener bound before it, so this is
+          // bound on the window that survives, after the model's document
+          // exists. A link or a location change then reports a real exit; the
+          // embedder no longer counts iframe loads, because the shell's own
+          // document.write looks exactly like a navigation (N229).
+          window.addEventListener("pagehide", () => {
+            sendPort({ type: "neuman:canvas-left", t: token, v: version });
+          });
           sendPort({ type: "neuman:canvas-rendered", t: token, v: version });
         };
 

@@ -11680,14 +11680,6 @@ function mountCanvasFrame() {
       "clipboard-write 'none'; fullscreen 'none'",
   );
   iframe.title = `Canvas: ${state.title}`;
-  iframe.addEventListener("load", () => {
-    if (iframe.dataset.loaded === "1") {
-      showCanvasNote(
-        "This canvas left its page; close it or reload to return to the generated document.",
-      );
-    }
-    iframe.dataset.loaded = "1";
-  });
   iframe.src =
     `/api/branches/${encodeURIComponent(state.branch)}/tools/` +
     `${encodeURIComponent(state.call)}/canvas/${encodeURIComponent(state.token)}/?${query}`;
@@ -11943,6 +11935,15 @@ function canvasPortMessage(state, data) {
   if (data.type === "neuman:canvas-rendered") {
     const loading = $("canvas-loading");
     if (loading) loading.remove();
+    return;
+  }
+  if (data.type === "neuman:canvas-left") {
+    // `pagehide` on the shell's window is a real navigation away from the
+    // generated document. An iframe `load` counter could not tell that from
+    // the shell's own document.write, which is why it is gone (N229).
+    showCanvasNote(
+      "This canvas left its page; close it or reload to return to the generated document.",
+    );
     return;
   }
   if (data.type === "neuman:canvas-event") {

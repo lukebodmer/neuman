@@ -1879,6 +1879,53 @@ def test_a_selection_narrows_the_advertisement():
     assert [s["function"]["name"] for s in tool_schemas(policy, registry, ("ask",))] == ["ask"]
 
 
+def test_a_server_native_tool_the_client_offers_is_advertised():
+    """N229: the client's offer is presentation for a server-native tool.
+
+    `canvas` is answered by the core, so the client has no executable for it.
+    The name in the hello is how the core learns the UI can present the result;
+    intersecting it away was the 0.5.0 bug that left the tool invisible.
+    """
+
+    from neuman_server.decision.harness.prompt import selected, tool_schemas
+
+    registry = FakeRegistry(
+        [
+            manifest("fs_read", needs={"read"}),
+            manifest("canvas", kind="server-native"),
+        ]
+    )
+    policy = EffectivePolicy(tools=("fs_read", "canvas"), files_read=("/srv",))
+    available = frozenset({"fs_read", "canvas"})
+
+    assert selected(policy, registry, None, available) == ["canvas", "fs_read"]
+    assert [s["function"]["name"] for s in tool_schemas(policy, registry, None, available)] == [
+        "canvas",
+        "fs_read",
+    ]
+
+
+def test_a_server_native_tool_the_client_cannot_present_is_withheld():
+    """An older client does not carry the manifest, so it does not offer it.
+
+    The server must not invent availability for a canvas the client cannot
+    draw; the 0.5.0 client's hello is the boundary, and the release notes name
+    it.
+    """
+
+    from neuman_server.decision.harness.prompt import selected
+
+    registry = FakeRegistry(
+        [
+            manifest("fs_read", needs={"read"}),
+            manifest("canvas", kind="server-native"),
+        ]
+    )
+    policy = EffectivePolicy(tools=("fs_read", "canvas"), files_read=("/srv",))
+
+    assert selected(policy, registry, None, frozenset({"fs_read"})) == ["fs_read"]
+
+
 def test_a_selection_cannot_widen_past_policy():
     """The whole safety property, stated as a test.
 
