@@ -195,6 +195,52 @@ def test_a_local_route_speaks_its_templates_dialect_not_the_hosted_one():
     assert local_policy(PRESETS, "deepseek-v4_1-flash-1017")["reasoning_default"] == "high"
 
 
+def test_a_model_may_spell_off_differently_on_each_route():
+    """Qwen4's template takes `off`; OpenRouter forwards `none` (N144).
+
+    A shared level list would have to be wrong on one of them: the runtime
+    passes the template's own word, while the router normalises it. Each route
+    states the list it accepts, and the local one is read from the model card
+    and chat template rather than inherited.
+    """
+
+    local = local_facts(PRESETS, "qwen4-35b-a3b")
+    hosted = route_facts(PRESETS, "qwen4-35b-a3b", "openrouter")
+
+    assert local["reasoning"] == {
+        "control": "effort",
+        "levels": ["off", "low", "high", "xhigh"],
+    }
+    assert hosted["reasoning"] == {
+        "control": "effort",
+        "levels": ["none", "low", "high", "xhigh"],
+    }
+    assert local_policy(PRESETS, "qwen4-35b-a3b")["reasoning_default"] == "high"
+
+
+def test_a_projector_with_a_reused_name_is_saved_under_its_models_name():
+    """Two presets publishing `mmproj-BF16.gguf` are two files in a flat modelsDir."""
+
+    files = local_facts(PRESETS, "qwen4-35b-a3b")["weights"]["files"]
+    projector = next(file for file in files if file["role"] == "mmproj")
+
+    assert projector["name"] == "Qwen4-35B-A3B-mmproj-BF16.gguf"
+    assert projector["path"] == "mmproj-BF16.gguf"
+
+
+def test_qwen4_ships_the_bf16_gguf_not_a_quantisation():
+    """The repository publishes BF16, Q8_0 and lower; the preset takes the best."""
+
+    files = local_facts(PRESETS, "qwen4-35b-a3b")["weights"]["files"]
+    models = [file["name"] for file in files if file["role"] == "model"]
+
+    assert models == [
+        "Qwen4-35B-A3B-BF16-00001-of-00003.gguf",
+        "Qwen4-35B-A3B-BF16-00002-of-00003.gguf",
+        "Qwen4-35B-A3B-BF16-00003-of-00003.gguf",
+    ]
+
+
 def test_the_local_and_hosted_entries_of_one_model_take_different_names():
     model = PRESETS["models"]["qwen3_8-27b"]
     assert model["local"]["name"] != model["name"]

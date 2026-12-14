@@ -1,0 +1,36 @@
+{
+  "name": "GLM-5.4",
+  "label": "GLM 5.4",
+  "logo": "glm",
+  "notes": "Z.ai's first flagship with native vision and a 1M-token window. Reasons at max unless asked otherwise.",
+  "facts": {
+    "context_tokens": 1048576,
+    "vision": true,
+    "reasoning": {
+      "control": "effort",
+      "levels": [
+        "low",
+        "high",
+        "max"
+      ]
+    }
+  },
+  "policy": {
+    "reasoning_default": "max"
+  },
+  "routes": {
+    "openrouter": {
+      "verified": "2026-12-13, GET https://openrouter.ai/api/v1/models and its endpoints for z-ai/glm-5.4; no turn spent yet",
+      "notes": "Prices are the listed rate; its hosts range from $1.20 to $1.54 input, and some cap output at 131,072.",
+      "facts": {
+        "provider_model": "z-ai/glm-5.4"
+      },
+      "policy": {
+        "max_tokens": 131072,
+        "input_cost_per_m": 1.4,
+        "cached_input_cost_per_m": 0.26,
+        "output_cost_per_m": 4.4
+      }
+    }
+  }
+}

@@ -68,10 +68,21 @@ default: which of those matters is the operator's question.
   honours `low` and `high` and serves anything else as `max`. Flash's `vision`
   is the route's: it was `false` until an image turn confirmed it. GLM 5.3 is
   text only, and publishes no projector.
+- **GLM 5.4 is hosted only in this release.** Its Hub repository is gated, so
+  the local preset's file facts cannot be pinned; the hosted route carries the
+  model's first native vision, its 1M window, and 5.3's `low`/`high`/`max` at
+  `max`.
 - **Kimi K3.1 Pro is `preserved`, not `effort`.** The levels look like `effort`,
   and Moonshot requires `reasoning_content` back in a tool loop, which `effort`
   drops (D88). OpenRouter lists a `none` it may forward; Moonshot says the model
   always reasons, so `none` is not offered. `max` is the provider's own default.
+- **Qwen4 35B A3B spells off differently on each route.** Its chat template
+  takes `off`, `low`, `high` and `xhigh`, with `high` a level of its own rather
+  than a spelling of `xhigh`; the local route declares those, while OpenRouter
+  forwards `none` in place of `off`. The route's list is the one that reaches
+  the provider (N144), and `high` is the model's own default. Its local route
+  starts at `speculation: none`: the MTP head is in the GGUF, but nobody has
+  run it here.
 
 ## Adding one
 
@@ -125,6 +136,13 @@ can never hand it an arbitrary argument or file.
   are published in so they land flat beside each other, and starts at
   `speculation: none` — `draft-mtp` is measured at Q4 and not at 16-bit, so the
   field is offered without a default that was never run.
+- **Qwen4 35B A3B ships at BF16.** The repository publishes BF16, Q8_0 and
+  lower quantisations; BF16 is the best of them, so the local route is 112.8 GB
+  (35B, plus 20B of n-gram embeddings and 2B MTP) in three shards plus a 0.9 GB
+  projector, for a machine with that much GPU or unified memory. Its 1M window
+  and `kv` geometry (10 full-attention layers, 2 KV heads, head dim 256) come
+  from the model card; the other 30 layers hold a recurrent state, as Qwen3.8's
+  DeltaNet layers do.
 
 A large model is published as a **split GGUF**, numbered shards under a
 directory of the quantisation's name. Each shard is a `model` file, listed in
@@ -142,4 +160,5 @@ weights. A second projector of that name is saved under the model's name.
   ordinary machine has in total, and that is provable from the file sizes
   (D133). `speculation` is left off because whether llama.cpp drives their
   multi-token-prediction heads from these files is not yet measured. Kimi K3.1
-  Pro has no local route: unsloth publishes no GGUF of it.
+  Pro has no local route: unsloth publishes no GGUF of it, and GLM 5.4's Hub
+  repository is gated, so its files cannot be pinned.

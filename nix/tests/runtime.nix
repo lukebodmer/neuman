@@ -9,7 +9,7 @@
 #
 # The VM has no network, so the "Hub" is a mirror on loopback serving a tiny
 # model fetched at build time, and the server package is the real one with one
-# preset added for it: the shipped presets are 1–17 GB each.
+# preset added for it: the smallest shipped preset is 18.5 GB.
 { self, pkgs }:
 
 let

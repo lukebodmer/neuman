@@ -301,8 +301,10 @@ list beside the tiles: a model appears where it is chosen (D90).
 | DeepSeek V4.1 Flash 1017 | DeepSeek, OpenRouter | `DeepSeek-V4.1-Flash-1017` | 1M window, vision, reasoning off/low/high/max |
 | GLM 5.3 | OpenRouter | `GLM-5.3` | 1M window, text only, reasoning low/high/max |
 | GLM 5.3 Flash | OpenRouter | `GLM-5.3-Flash` | 1M window, vision |
+| GLM 5.4 | OpenRouter | `GLM-5.4` | 1M window, vision, reasoning low/high/max |
 | Kimi K3.1 Pro | OpenRouter | `Kimi-K3.1-Pro` | 1M window, vision, always reasons at low/high/max |
 | Qwen3.8 27B | OpenRouter | `Qwen3.8-27B` | 1M window hosted, vision |
+| Qwen4 35B A3B | OpenRouter | `Qwen4-35B-A3B` | 1M window, vision, reasoning none/low/high/xhigh |
 
 **The provider is chosen, never defaulted, because it changes what you get.** The
 same model through two providers is not the same deal — read 2026-11-13:
@@ -408,22 +410,25 @@ needs a rebuild (D78, D133, D138).
 |---|---|---|
 | Qwen3.8 27B (Q4) | 18.5 GB | 22.2 GiB at a 64k window with its projector and speculation |
 | Qwen3.8 27B (BF16) | 55.6 GB | not yet measured |
+| Qwen4 35B A3B (BF16) | 113.7 GB | not yet measured |
 | GLM 5.3 Flash (Q4) | 200.8 GB | not yet measured |
 | GLM 5.3 (Q4) | 467.3 GB | not yet measured |
 | DeepSeek V4.1 Flash 1017 (Q4) | 501.7 GB | not yet measured |
 
 Qwen3.8-27B's native window is 262,144 tokens; the Q4 row's 22.2 GiB is measured
-at 64k on a 24 GB card, not the model's maximum. Only Qwen at Q4 fits one 24 GB
-card at 64k. The same model at 16-bit is 54.7 GB of weights: at 64k it fits a
-64 GB card, while the native 262k needs four 32 GiB cards at f16, or q8_0 on one
-64 GB card. The add dialog suggests a window and a cache from the machine's
-cards; the entry starts there, and every value remains editable in the settings
-panel. A suggestion is an estimate, not a measurement: the tile stays `fit not
-measured` until a run at that window. The other three are 200 to 502 GB, for a
-machine with hundreds of gigabytes of GPU or unified memory: no one card holds
-them, and their tiles say so from the file sizes alone, without waiting for
-anyone to run them. Every route that is more than one file is a split GGUF,
-several shards the runtime starts from the first of.
+at 64k on a 24 GB card, not the model's maximum. Only the 27B at Q4 fits one
+24 GB card at 64k: Qwen4 35B A3B at BF16 is 113.7 GB of weights and projector,
+for a machine with that much GPU or unified memory. The same 27B at 16-bit is
+54.7 GB of weights: at 64k it fits a 64 GB card, while the native 262k needs
+four 32 GiB cards at f16, or q8_0 on one 64 GB card. The add dialog suggests a
+window and a cache from the machine's cards; the entry starts there, and every
+value remains editable in the settings panel. A suggestion is an estimate, not
+a measurement: the tile stays `fit not measured` until a run at that window.
+The three largest are 200 to 502 GB, for a machine with hundreds of gigabytes
+of GPU or unified memory: no one card holds them, and their tiles say so from
+the file sizes alone, without waiting for anyone to run them. Every route that
+is more than one file is a split GGUF, several shards the runtime starts from
+the first of.
 
 Every tile carries one of five verdicts, and the difference between them is the
 difference between a number that can change and one that cannot. **Runs here**
@@ -491,12 +496,12 @@ resident at once; choosing another unloads the first.
 **A load that does not fit is refused.** The model panel's Load compares the
 model's measured memory with what the GPUs have free together and, if it is
 short, says so and names what to unload, rather than starting it to fail. On one
-24 GB card that matters: Qwen at its 64k window leaves too little for a second
-model, which is refused while it is loaded — unload it, or lower its window. On
-several cards the comparison is against their sum, and the machine line above
-the tiles shows each card and its free memory. A model whose window you changed
-is not held to the measurement, and if a load does run out of memory the panel
-says that instead of llama.cpp's "failed to init model/context".
+24 GB card that matters: the 27B Qwen at its 64k window leaves too little for a
+second model, which is refused while it is loaded — unload it, or lower its
+window. On several cards the comparison is against their sum, and the machine
+line above the tiles shows each card and its free memory. A model whose window
+you changed is not held to the measurement, and if a load does run out of memory
+the panel says that instead of llama.cpp's "failed to init model/context".
 
 The runtime is a CUDA build, because `services.neuman.gpu` defaults to `cuda`.
 You will need unfree packages allowed, and the CUDA binary cache, or the first

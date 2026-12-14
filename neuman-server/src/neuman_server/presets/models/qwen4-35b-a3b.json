@@ -1,0 +1,104 @@
+{
+  "name": "Qwen4-35B-A3B",
+  "label": "Qwen4 35B A3B",
+  "logo": "qwen",
+  "notes": "A 1M-token window and image input at a very low price, with 3B of its 35B parameters active per token. Reasons at high unless asked otherwise.",
+  "facts": {
+    "context_tokens": 1048576,
+    "vision": true
+  },
+  "policy": {
+    "reasoning_default": "high"
+  },
+  "routes": {
+    "openrouter": {
+      "verified": "2026-12-13, GET https://openrouter.ai/api/v1/models and its endpoints for qwen/qwen4-35b-a3b, and the model card and chat template at Qwen/Qwen4-35B-A3B; no turn spent yet",
+      "notes": "Prices are the listed rate; its hosts range from $0.024 to $0.12 input, and some cap output at 32,768.",
+      "facts": {
+        "provider_model": "qwen/qwen4-35b-a3b",
+        "reasoning": {
+          "control": "effort",
+          "levels": [
+            "none",
+            "low",
+            "high",
+            "xhigh"
+          ]
+        }
+      },
+      "policy": {
+        "max_tokens": 32768,
+        "input_cost_per_m": 0.024,
+        "cached_input_cost_per_m": 0.0012,
+        "output_cost_per_m": 0.144
+      }
+    }
+  },
+  "local": {
+    "name": "Qwen4-35B-A3B-BF16",
+    "verified": "2026-12-13, GET https://huggingface.co/api/models/unsloth/Qwen4-35B-A3B-GGUF/revision/main?blobs=true, the README at unsloth/Qwen4-35B-A3B-GGUF, and the model card and chat template at Qwen/Qwen4-35B-A3B; no turn spent and no vram measured",
+    "notes": "112.8 GB of weights in three shards (35B, plus 20B n-gram embeddings and 2B MTP) and a 0.9 GB vision projector: a machine with that much GPU or unified memory, not one card. The MTP head is in the GGUF but unmeasured here, so speculation starts off.",
+    "facts": {
+      "weights": {
+        "repo": "unsloth/Qwen4-35B-A3B-GGUF",
+        "revision": "3260a77d6f04ad2a5b227b1915b6a1d148140fad",
+        "files": [
+          {
+            "name": "Qwen4-35B-A3B-BF16-00001-of-00003.gguf",
+            "path": "BF16/Qwen4-35B-A3B-BF16-00001-of-00003.gguf",
+            "size": 36113704416,
+            "sha256": "395c2816afa6350a6ad980d892c562912962d59c3057bde68c186536ead23bf1",
+            "role": "model"
+          },
+          {
+            "name": "Qwen4-35B-A3B-BF16-00002-of-00003.gguf",
+            "path": "BF16/Qwen4-35B-A3B-BF16-00002-of-00003.gguf",
+            "size": 35736365888,
+            "sha256": "abb6e4ca93dbed61788cddb2d27e2c9d1f8b75997a86637c54a234b05d79bbb4",
+            "role": "model"
+          },
+          {
+            "name": "Qwen4-35B-A3B-BF16-00003-of-00003.gguf",
+            "path": "BF16/Qwen4-35B-A3B-BF16-00003-of-00003.gguf",
+            "size": 40960917696,
+            "sha256": "44bd68cdb9d018921156a0f8616163ca89876c37f61152f8ecb88f6496d11dc9",
+            "role": "model"
+          },
+          {
+            "name": "Qwen4-35B-A3B-mmproj-BF16.gguf",
+            "path": "mmproj-BF16.gguf",
+            "size": 902822144,
+            "sha256": "db3ccef727493272bd338ca87a3e186caaf5fe442118de1c561f7e07ac15a70e",
+            "role": "mmproj"
+          }
+        ]
+      },
+      "model_flags": [
+        "--jinja"
+      ],
+      "context_tokens": 1048576,
+      "kv": {
+        "layers": 10,
+        "heads": 2,
+        "head_dim": 256
+      },
+      "reasoning": {
+        "control": "effort",
+        "levels": [
+          "off",
+          "low",
+          "high",
+          "xhigh"
+        ]
+      }
+    },
+    "policy": {
+      "context_size": 65536,
+      "max_tokens": 16384,
+      "gpu_layers": 99,
+      "speculation": "none",
+      "residency": "on-demand",
+      "idle_minutes": 15
+    }
+  }
+}
