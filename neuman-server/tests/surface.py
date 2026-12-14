@@ -299,7 +299,7 @@ class FakeAgentSessions:
         *,
         account_id: str,
         title: str | None = None,
-        machine: str = "ernest",
+        machine: str,
         task_run_id: str | None = None,
     ):
         row = FakeAgentSessionRow(

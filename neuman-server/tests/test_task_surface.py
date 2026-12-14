@@ -640,6 +640,21 @@ async def test_an_agent_steps_session_is_the_tasks_not_chats(surface):
     assert read["messages"][-1]["content"] == "done"
 
 
+async def test_an_agent_steps_branch_runs_on_the_tasks_machine(surface):
+    """D112: the step's root branch names the task's computer, never a guess."""
+
+    connect(surface)
+    surface.gateway.scripts = stops()
+    task = await stored_task(surface, machine="laptop")
+    run = await queued_run(surface, task)
+
+    finished = await run_to_end(surface, run)
+
+    agent = finished.steps[1]
+    branch = surface.agent_sessions.branches[agent["branch_id"]]
+    assert branch.machine == "laptop"
+
+
 async def test_a_step_transcript_is_scoped_to_the_owner_and_to_agent_steps(surface):
     connect(surface)
     surface.gateway.scripts = stops()

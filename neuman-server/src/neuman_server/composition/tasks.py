@@ -1032,7 +1032,10 @@ async def _run_agent(
 
     async with services.database.connection() as conn:
         session, branch = await AgentSessionStore(conn).create(
-            account_id=account.id, title=f"{task.name} · {step.name}", task_run_id=run.id
+            account_id=account.id,
+            title=f"{task.name} · {step.name}",
+            machine=task.machine,
+            task_run_id=run.id,
         )
         branches = BranchStore(conn)
         await branches.set_model_reasoning(
