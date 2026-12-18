@@ -126,6 +126,7 @@ def test_an_unsigned_bundle_is_refused(tmp_path):
     root = tmp_path / "security"
     shutil.copytree(SECURITY, root)
     _make_writable(root)
+    (root / "extension.sig").unlink(missing_ok=True)
     with pytest.raises(ExtensionError, match="cannot read signature"):
         load_extension(root)
 
@@ -289,6 +290,63 @@ def test_extracting_an_archive_refuses_a_traversal(tmp_path):
     with pytest.raises(ExtensionError, match="unsafe path"):
         extract_bundle(tmp_path / "out", bad.getvalue())
     assert not (tmp_path / "escape").exists()
+
+
+def _catalog_of(tmp_path: Path, root: Path) -> Path:
+    catalog = tmp_path / "catalog"
+    catalog.mkdir(exist_ok=True)
+    shutil.copytree(root, catalog / root.name)
+    return catalog
+
+
+def test_the_release_catalog_is_offered_and_installs_in_one_step(tmp_path, surface, operator):
+    root, _, key_fp = _bundle(tmp_path)
+    catalog = _catalog_of(tmp_path, root)
+    surface.services.settings = replace(
+        surface.services.settings, extension_catalog_dir=catalog
+    )
+
+    listed = operator.get("/admin/extensions").json()
+    assert listed["extensions"] == []
+    assert [item["id"] for item in listed["available"]] == ["security"]
+    offered = listed["available"][0]
+    assert offered["title"] == "Security"
+    assert offered["toolkits"] == ["security_net", "security_web"]
+    assert offered["tools"] == ["net_scan", "vuln_scan"]
+    assert offered["fingerprint"] == key_fp
+    assert surface.services.registry.catalog.extension("security") is None
+
+    installed = operator.post("/admin/extensions", json={"catalog": "security"})
+    assert installed.status_code == 200, installed.text
+    assert installed.json()["extension"]["id"] == "security"
+    assert installed.json()["extension"]["toolkits"] == ["security_net", "security_web"]
+    assert surface.services.registry.catalog.extension("security") is not None
+    assert key_fp in read_trusted_keys(surface.services.settings.extension_keys_path)
+
+    after = operator.get("/admin/extensions").json()
+    assert [item["id"] for item in after["extensions"]] == ["security"]
+    assert after["available"] == []
+    assert surface.audit.rows[-1].action == "extension.installed"
+
+
+def test_an_unknown_or_broken_catalog_entry_is_not_offered(tmp_path, surface, operator):
+    root, _, _fp = _bundle(tmp_path)
+    catalog = _catalog_of(tmp_path, root)
+    (catalog / "security" / "toolkits" / "security_web.toml").write_text(
+        "broken = true\n", encoding="utf-8"
+    )
+    surface.services.settings = replace(
+        surface.services.settings, extension_catalog_dir=catalog
+    )
+
+    listed = operator.get("/admin/extensions").json()
+    assert listed["available"] == []
+    refused = operator.post("/admin/extensions", json={"catalog": "security"})
+    assert refused.status_code == 404
+    assert refused.json()["error"] == "unknown_extension"
+    refused_id = operator.post("/admin/extensions", json={"catalog": "../etc"})
+    assert refused_id.status_code == 400
+    assert refused_id.json()["error"] == "invalid_request"
 
 
 def test_enabling_the_toolkit_makes_its_tool_available(tmp_path, surface, operator):

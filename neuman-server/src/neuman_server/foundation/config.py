@@ -95,6 +95,12 @@ class Settings:
     # The tool registry: <registry_dir>/<name>/manifest.toml.
     registry_dir: Path = Path("/etc/neuman/registry")
 
+    # The extension catalog the release ships: `<catalog_dir>/<id>/` is a
+    # signed bundle the administration page offers for one-click installation
+    # (D153). It is read-only release content, not operator state, so it is
+    # separate from `extensions_dir` beneath `state_dir`.
+    extension_catalog_dir: Path = Path("/usr/share/neuman/extensions")
+
     # Extensions (D150) are signed bundles installed on each half. The server
     # reads their manifests from `state_dir / "extensions"` and never runs
     # their programs. The pinned publisher key is a deployment value (base64 of
@@ -254,6 +260,9 @@ class Settings:
             audit_mirror_path=path("NEUMAN_AUDIT_MIRROR", "/var/log/neuman/audit.jsonl"),
             admin_socket=path("NEUMAN_ADMIN_SOCKET", "/run/neuman/admin/admin.sock"),
             registry_dir=path("NEUMAN_REGISTRY_DIR", "/etc/neuman/registry"),
+            extension_catalog_dir=path(
+                "NEUMAN_EXTENSION_CATALOG_DIR", "/usr/share/neuman/extensions"
+            ),
             extension_public_key=source.get("NEUMAN_EXTENSION_PUBLIC_KEY") or "",
             bind=source.get("NEUMAN_BIND") or "127.0.0.1",
             port=integer("NEUMAN_PORT", 8443),
@@ -304,6 +313,7 @@ class Settings:
         for name, value in (
             ("state_dir", self.state_dir),
             ("registry_dir", self.registry_dir),
+            ("extension_catalog_dir", self.extension_catalog_dir),
         ):
             if not value.is_absolute():
                 raise ConfigError(f"{name} must be an absolute path: {value}")

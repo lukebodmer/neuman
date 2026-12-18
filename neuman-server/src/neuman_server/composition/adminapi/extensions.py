@@ -103,9 +103,9 @@ def _trusted_keys(services: Any) -> dict[str, str]:
     return trusted
 
 
-def _extension_json(extension: Extension, services: Any) -> dict[str, Any]:
-    catalog = services.registry.catalog
-    enabled = set((services.baseline or {}).get("toolkits") or [])
+def _extension_metadata(
+    extension: Extension, catalog: Any, enabled: set[str]
+) -> dict[str, Any]:
     data = extension.to_json()
     data["toolkits"] = [
         toolkit.id
@@ -119,22 +119,74 @@ def _extension_json(extension: Extension, services: Any) -> dict[str, Any]:
     return data
 
 
+def _extension_json(extension: Extension, services: Any) -> dict[str, Any]:
+    catalog = services.registry.catalog
+    enabled = set((services.baseline or {}).get("toolkits") or [])
+    return _extension_metadata(extension, catalog, enabled)
+
+
+def _catalog_registry(services: Any) -> Any:
+    """The release's available extension bundles as a registry, or None.
+
+    The catalog directory has the same layout as the installed directory, so
+    `load_registry` verifies each bundle the same way and skips a broken one.
+    """
+
+    catalog_dir = services.settings.extension_catalog_dir
+    if not catalog_dir.is_dir():
+        return None
+    try:
+        return load_registry(services.settings.registry_dir, catalog_dir)
+    except RegistryError as exc:
+        raise _Refused(500, "registry_error", f"extension catalog unusable: {exc}") from exc
+
+
+def _available_extensions(services: Any) -> list[dict[str, Any]]:
+    catalog = _catalog_registry(services)
+    if catalog is None:
+        return []
+    installed = {extension.id for extension in services.registry.catalog.extensions()}
+    return [
+        _extension_metadata(extension, catalog, set())
+        for extension in catalog.extensions()
+        if extension.id not in installed
+    ]
+
+
+def _catalog_extension(services: Any, extension_id: Any) -> Extension:
+    if (
+        not isinstance(extension_id, str)
+        or not extension_id
+        or "/" in extension_id
+        or "\\" in extension_id
+        or extension_id in (".", "..")
+    ):
+        raise _Refused(400, "invalid_request", "`catalog` must be an extension id")
+    catalog = _catalog_registry(services)
+    extension = catalog.extension(extension_id) if catalog is not None else None
+    if extension is None:
+        raise _Refused(
+            404,
+            "unknown_extension",
+            f"`{extension_id}` is not in this appliance's extension catalog",
+        )
+    return extension
+
+
 async def _extensions(request: Request) -> Response:
     from starlette.responses import JSONResponse
 
     services = services_of(request)
     try:
         await _require_admin(request)
+        installed = [
+            _extension_json(extension, services)
+            for extension in services.registry.catalog.extensions()
+        ]
+        available = _available_extensions(services)
     except _Refused as refused:
         return _error(refused)
-    return JSONResponse(
-        {
-            "extensions": [
-                _extension_json(extension, services)
-                for extension in services.registry.catalog.extensions()
-            ]
-        }
-    )
+    return JSONResponse({"extensions": installed, "available": available})
 
 
 def _decode_files(body: Any) -> dict[str, bytes]:
@@ -201,34 +253,56 @@ async def _install(request: Request) -> Response:
             raise _Refused(400, "invalid_request", "the body is an object")
         files = body.get("files")
         archive = body.get("archive")
-        # The admin CLI sends a file map; the admin page sends the signed
-        # archive as one base64 blob. Requiring exactly one keeps a body that
-        # names both from silently installing whichever the server picked first.
-        if (files is None) == (archive is None):
-            raise _Refused(400, "invalid_request", "send either `archive` or `files`")
+        catalog_id = body.get("catalog")
+        # The admin CLI sends a file map, the page's upload sends the signed
+        # archive as one base64 blob, and the release catalog names a bundle
+        # shipped with this appliance. Exactly one source, so a body naming
+        # two cannot silently install whichever the server checked first.
+        if (files is not None) + (archive is not None) + (catalog_id is not None) != 1:
+            raise _Refused(
+                400, "invalid_request", "send one of `catalog`, `archive` or `files`"
+            )
         trust = body.get("trust")
         if trust is not None and not isinstance(trust, str):
             raise _Refused(400, "invalid_request", "`trust` must be a key fingerprint or null")
         archive_bytes = _decode_archive(archive) if archive is not None else None
-        decoded_files = _decode_files(body) if archive is None else None
+        decoded_files = _decode_files(body) if files is not None else None
+        catalog_extension = (
+            _catalog_extension(services, catalog_id) if catalog_id is not None else None
+        )
 
         extensions_dir = services.settings.extensions_dir
         extensions_dir.mkdir(mode=0o750, parents=True, exist_ok=True)
         temporary = Path(tempfile.mkdtemp(prefix=".install-", dir=extensions_dir))
         try:
             try:
-                if archive_bytes is not None:
+                if catalog_extension is not None:
+                    source_root = temporary / catalog_extension.id
+                    shutil.copytree(catalog_extension.path, source_root, symlinks=True)
+                    extension = load_extension(source_root, expected_id=catalog_extension.id)
+                elif archive_bytes is not None:
                     source_root = extract_bundle(temporary, archive_bytes)
+                    extension = load_extension(source_root)
                 else:
                     write_bundle(temporary, decoded_files)
                     source_root = temporary
-                extension = load_extension(source_root)
-            except ExtensionError as exc:
+                    extension = load_extension(source_root)
+            except (ExtensionError, OSError) as exc:
                 raise _Refused(400, "invalid_extension", str(exc)) from exc
 
             trusted = _trusted_keys(services)
             newly_trusted = extension.fingerprint not in trusted
-            if newly_trusted:
+            if catalog_extension is not None:
+                # The catalog is read-only release content, signed and shipped
+                # by the appliance like the built-in tools; choosing Install on
+                # it is the release trust decision, not a new key prompt.
+                if trust is not None and trust != extension.fingerprint:
+                    raise _Refused(
+                        400,
+                        "trust_mismatch",
+                        "the named fingerprint is not the key that signed this bundle",
+                    )
+            elif newly_trusted:
                 if trust != extension.fingerprint:
                     raise _Refused(
                         409,

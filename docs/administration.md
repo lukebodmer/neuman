@@ -141,19 +141,23 @@ toolkits appear here (D150). [Tools](tools.md) describes every tool.
 
 ### Extensions
 
-Signed add-ons installed on this appliance. **Install extension** uploads a
-`.tar.gz` bundle from the publisher; the server verifies the signature before it
-is listed, and a key this server has not trusted yet shows its fingerprint for
-consent before anything is installed. Removing an extension is refused while
-one of its toolkits is enabled — turn the toolkit off on **Tools** first.
+Signed add-ons for the appliance. **Available** lists the signed bundles this
+release ships — the Security scanner is one — and **Install** on a card installs
+it in one step: the server verifies the bundle from its read-only release
+catalog, copies it into state and makes its toolkits appear on **Tools** (D153).
+A fresh appliance always shows at least that catalog. **Install from file**
+remains for a publisher's `.tar.gz` that is not in the release; that path
+verifies the signature and, for a key this server has not trusted yet, shows
+its fingerprint for consent before installing.
 
-The page lists each extension's publisher, licence, signing-key fingerprint,
-toolkits (enabled or off), tools and client panel, plus the same rule the
-**Tools** page states: enabling a toolkit grants nothing, and a role decides who
-may use its tools. The server installs the bundle only for manifests and gates;
-each computer that will run its tools installs the same signed bundle from its
-own Extensions view, and its digest must match before the server offers the
-tools. [Tools](tools.md) has the extension format and trust model.
+**Installed** lists each bundle's publisher, licence, signing-key fingerprint,
+toolkits (enabled or off), tools and client panel. Enabling a toolkit grants
+nothing; a role decides who may use its tools. Removing an extension is refused
+while one of its toolkits is enabled — turn the toolkit off on **Tools** first.
+The server installs the bundle only for manifests and gates; each computer that
+will run its tools installs the same signed bundle from its own Extensions view,
+and its digest must match before the server offers the tools.
+[Tools](tools.md) has the extension format and trust model.
 
 ### Prompt
 

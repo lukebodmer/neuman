@@ -173,6 +173,15 @@ in
       '';
     };
 
+    extensionCatalog = lib.mkOption {
+      type = lib.types.package;
+      description = ''
+        The signed extension bundles the release offers on the administration
+        page's Extensions tab (D153). Read-only release content; an installed
+        copy lives under the server's state directory.
+      '';
+    };
+
     port = lib.mkOption {
       type = lib.types.port;
       default = 8443;
@@ -425,6 +434,7 @@ in
 
       environment = {
         NEUMAN_REGISTRY_DIR = "${cfg.registry}";
+        NEUMAN_EXTENSION_CATALOG_DIR = "${cfg.extensionCatalog}";
         NEUMAN_STATE_DIR = "/var/lib/neuman/state";
         NEUMAN_AUDIT_MIRROR = "/var/log/neuman/audit.jsonl";
         NEUMAN_ADMIN_SOCKET = "/run/neuman/admin/admin.sock";

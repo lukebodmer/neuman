@@ -4332,14 +4332,14 @@ function extensionFact(label, ...children) {
   return fact;
 }
 
-function extensionCard(extension) {
+function extensionCard(extension, installed = true) {
   const card = element("div", "ext-card");
   const top = element("div", "ext-card-top");
   const heading = element("div", "ext-heading");
   const title = element("div", "ext-title");
   title.append(element("strong", null, extension.title));
   if (extension.version) title.append(element("span", "ext-chip", extension.version));
-  const verified = element("span", "ext-chip check", "✓ verified");
+  const verified = element("span", "ext-chip check", installed ? "✓ verified" : "✓ signed");
   verified.title = `Bundle SHA-256 ${extension.digest}`;
   title.append(verified);
 
@@ -4357,10 +4357,23 @@ function extensionCard(extension) {
     sub.append(link);
   }
   heading.append(title, sub);
-  const remove = element("button", "admin-edit", "Remove");
-  remove.type = "button";
-  remove.onclick = () => removeExtensionDialog(extension);
-  top.append(extensionMark(), heading, remove);
+  if (installed) {
+    const remove = element("button", "admin-edit", "Remove");
+    remove.type = "button";
+    remove.onclick = () => removeExtensionDialog(extension);
+    top.append(extensionMark(), heading, remove);
+  } else {
+    const install = button(
+      "Install",
+      async () => {
+        const data = await api("POST", "/api/admin/extensions", { catalog: extension.id });
+        await finishExtensionInstall(data.extension);
+      },
+      true
+    );
+    install.classList.add("ext-install");
+    top.append(extensionMark(), heading, install);
+  }
   card.append(top);
   if (extension.summary) card.append(element("p", "ext-summary", extension.summary));
   if (extension.description) {
@@ -4372,8 +4385,14 @@ function extensionCard(extension) {
   const toolkitIds = extension.toolkits || [];
   if (!toolkitIds.length) toolkitNodes.push(element("span", "dim", "None"));
   for (const id of toolkitIds) {
-    const on = enabled.has(id);
-    toolkitNodes.push(element("span", `ext-chip ${on ? "on" : "off"}`, `${id} · ${on ? "enabled" : "off"}`));
+    if (installed) {
+      const on = enabled.has(id);
+      toolkitNodes.push(
+        element("span", `ext-chip ${on ? "on" : "off"}`, `${id} · ${on ? "enabled" : "off"}`)
+      );
+    } else {
+      toolkitNodes.push(element("span", "ext-chip", id));
+    }
   }
 
   const toolNodes = [];
@@ -4406,17 +4425,31 @@ function extensionCard(extension) {
 async function loadExtensions() {
   const data = await api("GET", "/api/admin/extensions");
   const extensions = data.extensions || [];
+  const available = data.available || [];
+
+  const availableCard = $("extension-available-card");
+  const availableList = $("extension-available");
+  availableCard.classList.toggle("hidden", !available.length);
+  if (available.length) {
+    $("extension-available-count").textContent = counted(available.length, "extension");
+    availableList.replaceChildren(
+      ...available.map((extension) => extensionCard(extension, false))
+    );
+  } else {
+    availableList.replaceChildren();
+  }
+
   const list = $("extension-list");
   if (!extensions.length) {
     list.replaceChildren(
       element(
         "div",
         "admin-empty",
-        "No extensions are installed. Install a signed bundle to add toolkits, tools and a client panel."
+        "No extensions are installed. Install one from Available above, or install from a file."
       )
     );
   } else {
-    list.replaceChildren(...extensions.map(extensionCard));
+    list.replaceChildren(...extensions.map((extension) => extensionCard(extension)));
   }
   const toolkits = extensions.reduce((sum, item) => sum + (item.toolkits || []).length, 0);
   const tools = extensions.reduce((sum, item) => sum + (item.tools || []).length, 0);
@@ -4549,7 +4582,7 @@ function installExtensionDialog() {
     ),
     drop,
   ];
-  openDialog("Install extension", body, "Install", async () => {
+  openDialog("Install from file", body, "Install", async () => {
     if (!selected) throw new Error("Choose a signed extension bundle first.");
     if (selected.size > 32 * 1024 * 1024) {
       throw new Error("The bundle is larger than 32 MB.");

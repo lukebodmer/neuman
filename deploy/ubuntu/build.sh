@@ -93,6 +93,17 @@ for manifest in "$ROOT"/tools/*/manifest.toml; do
 done
 install -m 0644 "$ROOT"/tools/toolkits/*.toml "$STAGE/usr/share/neuman/registry/toolkits/"
 
+# The extensions that ship with the release as installable options (D153).
+# They are copied signed, with the programs executable; the administration page
+# offers them from here and installs a copy into the server's state directory.
+mkdir -p "$STAGE/usr/share/neuman/extensions"
+for dir in "$ROOT"/extensions/*/; do
+    [ -d "$dir" ] || continue
+    name=$(basename "$dir")
+    cp -r "$dir" "$STAGE/usr/share/neuman/extensions/$name"
+    chmod +x "$STAGE/usr/share/neuman/extensions/$name"/bin/* 2>/dev/null || true
+done
+
 # 5. The rest of the tree.
 install -d "$STAGE/usr/bin" "$STAGE/usr/lib/systemd/system" "$STAGE/usr/lib/tmpfiles.d"
 install -d "$STAGE/usr/share/neuman" "$STAGE/usr/lib/neuman" "$STAGE/etc/neuman" \

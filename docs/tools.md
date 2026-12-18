@@ -173,14 +173,19 @@ core imports it, no code of it runs in the server or the browser page, and
 there is no in-process hook.
 
 **Installed in two places, by the people who own them.** `neuman-admin
-extension install <dir>` (or **Install extension** on the administration
-page's Extensions tab, which uploads a `.tar.gz`) puts the bundle on the server,
-which reads its manifests so the gate and the catalog know it;
-`neuman-client extension install <dir>` (or the Extensions view in the window)
-puts the same bundle on the client, which is where its programs run. The server
-never sends a bundle to a client; the client downloads one from the publisher's
-`source` URL on the person's own network, or takes a local file, and verifies it
-itself.
+extension install <dir>`, the administration page's **Extensions** tab, or
+`POST /admin/extensions` installs the bundle on the server, which reads its
+manifests so the gate and the catalog know it. The admin page offers
+the **release catalog** (D153) — signed bundles shipped with this appliance and
+listed by `GET /admin/extensions` under `available` — with a one-step
+**Install**; **Install from file** uploads a `.tar.gz` instead. Both paths
+verify the signature before anything is stored, and a bundle outside the
+catalog's signed release content prompts for its signing-key fingerprint when
+the key is new. `neuman-client extension install <dir>` (or the Extensions view
+in the window) puts the same bundle on the client, which is where its programs
+run. The server never sends a bundle to a client; the client downloads one from
+the publisher's `source` URL on the person's own network, or takes a local file,
+and verifies it itself.
 
 **Signature and trust.** Every file except `extension.sig` is hashed into one
 digest; the digest, id and version are signed with Ed25519. `extension.sig`
@@ -713,6 +718,7 @@ neither: they are rows in Postgres (D68).
 | `client/drops/` | Files the person dropped on the chat window, which the agent may read whatever its surfaces (D102) |
 | `client/hosts/` | One log per toolkit host the client started, such as `blender.log`: where to look when a host opens and then stops |
 | `extensions/` (client and server) | Installed extension bundles, each a signed directory (D150). Reports an extension's tools write go in `extensions-data/<id>/` beside it, outside the bundle so the digest stays valid |
+| `NEUMAN_EXTENSION_CATALOG_DIR` (`/usr/share/neuman/extensions`, or the Nix `neuman-extension-catalog` store path) | Read-only signed bundles shipped with the release and offered as **Available** on the admin page; installing copies one into `state/extensions/` (D153) |
 | `extension-keys.json` | Publisher public keys this machine's owner has trusted, by fingerprint; a deployment may pin a key through `NEUMAN_EXTENSION_PUBLIC_KEY` (server) or `NEUMAN_CLIENT_EXTENSION_KEY` (client) |
 | `browser/` | The Chromium profile `neuman-browser` uses when its profile is `own`. Deliberately *not* `~/.config/chromium`, so nothing Neuman drives touches the profile your own browsing depends on |
 

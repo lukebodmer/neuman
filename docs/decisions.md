@@ -5246,6 +5246,26 @@ Final until explicitly reversed here, with a new entry.
   comparison is against the stored baseline before the write, so a failed
   compare-and-set changes no overlay file.
 
+- **D153 — The release ships an extension catalog; a catalog Install is one
+  trusted step.** Every appliance carries a read-only directory of signed
+  extension bundles (`neuman-extension-catalog` in Nix, `/usr/share/neuman/extensions`
+  in the Ubuntu package, `NEUMAN_EXTENSION_CATALOG_DIR`), and
+  `GET /admin/extensions` answers both the installed list and the catalog
+  entries not installed yet. `POST /admin/extensions` accepts `catalog: <id>`
+  alongside the existing `archive` and `files` sources; the server copies the
+  read-only bundle into the state directory, verifies its signature as usual,
+  and treats the operator's Install as trust in the release's own catalog
+  rather than asking for a fingerprint. The signing key is recorded in
+  `extension-keys.json` so later uploads by the same publisher do not prompt.
+  **Why this does not break D150:** the catalog is part of the appliance's own
+  signed release (Nix store or apt package), read by the server from a path the
+  server cannot write; the bundle is still signed and its signature checked,
+  and the catalog path cannot be supplied by an operator upload. **Cost:** the
+  catalog is only what ships with the release — there is no remote index or
+  marketplace, and a new extension or version needs a release (or an explicit
+  **Install from file** with the trust prompt). Clients still install their
+  copy separately; the server never sends the bundle.
+
 ## Platform ground truth
 
 Facts about Linux, Postgres, Python, and Nix that the design must assume.

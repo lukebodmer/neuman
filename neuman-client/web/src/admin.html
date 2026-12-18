@@ -613,14 +613,22 @@
             <header class="admin-page-head">
               <div class="admin-page-head-text">
                 <h1>Extensions</h1>
-                <p>Signed add-ons installed on this appliance. The server reads their manifests
-                  and gates their tools; each computer installs the same bundle separately.</p>
+                <p>Signed add-ons for this appliance. Install one here to make its toolkits
+                  available; each computer that runs its tools installs the same bundle separately.</p>
               </div>
               <div class="admin-page-actions">
-                <button id="install-extension" type="button" class="primary">Install extension</button>
+                <button id="install-extension" type="button">Install from file</button>
               </div>
             </header>
             <div class="admin-page-body">
+              <div id="extension-available-card" class="admin-card hidden">
+                <div class="admin-card-head">
+                  <h2>Available <span id="extension-available-count" class="dim ext-count"></span></h2>
+                </div>
+                <div id="extension-available" class="ext-card-list"></div>
+                <p class="dim admin-hint ext-hint">These bundles ship with this release. Installing
+                  one adds its toolkits to <strong>Tools</strong>; enable and grant them as usual.</p>
+              </div>
               <div class="admin-card">
                 <div class="admin-card-head">
                   <h2>Installed <span id="extension-count" class="dim ext-count"></span></h2>

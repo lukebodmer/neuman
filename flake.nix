@@ -351,14 +351,20 @@
             inherit neuman-registry neuman-tools;
           };
 
-          # The Security extension as a separate artifact (D150). It is not
-          # part of the ISO, the server or the client closures: an extension is
-          # installed by the people who own each machine, after signing it with
-          # a key they control (extensions/tool.py).
+          # The Security extension as a separate artifact (D150).
           neuman-security-extension = pkgs.runCommand "neuman-security-extension" { } ''
             mkdir -p $out
             cp -r ${self}/extensions/security/. $out/
             chmod +x $out/bin/*
+          '';
+
+          # The extensions that ship with the release as installable options
+          # (D153). The server's administration page offers these from the
+          # release's read-only store path; the installed copy lives in state.
+          neuman-extension-catalog = pkgs.runCommand "neuman-extension-catalog" { } ''
+            mkdir -p $out
+            cp -r ${self}/extensions/security $out/security
+            chmod +x $out/security/bin/*
           '';
 
           # The bootable image, as `nix build .#iso`. Not in `checks`: it is
@@ -414,6 +420,7 @@
             package = lib.mkDefault packages.neuman-server;
             adminPackage = lib.mkDefault packages.neuman-admin;
             registry = lib.mkDefault packages.neuman-registry;
+            extensionCatalog = lib.mkDefault packages.neuman-extension-catalog;
           };
         };
       nixosModules.default = self.nixosModules.neuman;
