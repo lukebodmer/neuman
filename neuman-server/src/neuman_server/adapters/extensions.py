@@ -42,11 +42,14 @@ __all__ = [
     "UntrustedKey",
     "add_trusted_key",
     "bundle_digest",
+    "cleanup_installs",
     "extract_bundle",
     "fingerprint",
     "load_extension",
+    "make_writable",
     "read_manifest",
     "read_trusted_keys",
+    "remove_tree",
     "sign_payload",
     "verify_bundle",
     "write_bundle",
@@ -421,20 +424,75 @@ def extract_bundle(destination: str | Path, archive: bytes) -> Path:
     except (tarfile.TarError, OSError) as exc:
         raise ExtensionError(f"cannot read the extension archive: {exc}") from exc
     entries = [path for path in base.iterdir() if not path.name.startswith(".")]
-    if len(entries) == 1 and entries[0].is_dir() and not entries[0].is_symlink():
-        return entries[0]
-    return base
+    root = (
+        entries[0]
+        if len(entries) == 1 and entries[0].is_dir() and not entries[0].is_symlink()
+        else base
+    )
+    make_writable(root)
+    return root
+
+
+def make_writable(root: str | Path) -> None:
+    """Give the owner write permission across a bundle copy.
+
+    A catalog bundle comes from the Nix store with read-only directories (0555)
+    and files (0444). Renaming a directory rewrites its `..` entry, which needs
+    write permission on the directory itself, and removing an installed copy
+    needs write on every directory; copying the store's modes verbatim makes
+    both fail with EACCES. Executable bits stay as they are.
+    """
+
+    base = Path(root)
+    for directory, _, files in os.walk(base):
+        current = Path(directory)
+        current.chmod(current.stat().st_mode | 0o700)
+        for name in files:
+            path = current / name
+            if path.is_symlink():
+                continue
+            path.chmod(path.stat().st_mode | 0o600)
+
+
+def remove_tree(path: str | Path) -> None:
+    """Remove a bundle tree even when its directories were copied read-only."""
+
+    base = Path(path)
+    if base.is_symlink() or not base.is_dir():
+        base.unlink(missing_ok=True)
+        return
+    if not base.exists():
+        return
+    for directory, _, _ in os.walk(base):
+        try:
+            current = Path(directory)
+            current.chmod(current.stat().st_mode | 0o700)
+        except OSError:
+            pass
+    shutil.rmtree(base, ignore_errors=True)
+
+
+def cleanup_installs(extensions_dir: str | Path) -> None:
+    """Clear temporary install directories left by an interrupted attempt."""
+
+    base = Path(extensions_dir)
+    if not base.is_dir():
+        return
+    for child in base.iterdir():
+        if child.name.startswith(".install-"):
+            remove_tree(child)
 
 
 def replace_install(new_root: Path, target: Path) -> None:
     """Move a validated bundle into place, replacing an older installation."""
 
+    make_writable(new_root)
     target.parent.mkdir(parents=True, exist_ok=True)
     backup: Path | None = None
     if target.exists():
         backup = target.parent / f".{target.name}.old-{os.getpid()}"
         if backup.exists():
-            shutil.rmtree(backup)
+            remove_tree(backup)
         os.rename(target, backup)
     try:
         os.rename(new_root, target)
@@ -443,4 +501,4 @@ def replace_install(new_root: Path, target: Path) -> None:
             os.rename(backup, target)
         raise
     if backup is not None:
-        shutil.rmtree(backup, ignore_errors=True)
+        remove_tree(backup)

@@ -5632,10 +5632,39 @@ alternative on a machine with no third-party apt source is no browser at all.
   tree, where the same lines worked.
 - **Fix:** the extension test helper makes its copy writable (directories 0755,
   files 0755 when executable else 0644) before signing or editing it. The
-  production install path does not need this: it copies into a new directory it
-  creates, then re-verifies the copy's digest.
+  production install path needed the same treatment after all for catalog
+  bundles (N231); archive and file-map installs into a fresh directory did not.
 - **The lesson:** a test that mutates a copy of a source in the Nix store is
   running against a different permission model than the dev tree; test through
   the Nix check, not only the shell, before calling it done.
 - **The cost:** the tests carry a small `_make_writable` helper whose only job is
   to undo what `copytree` faithfully copied.
+
+### N231 — A catalog extension copied from the Nix store could not be renamed into place
+- **What:** pressing **Install** on the Security card on the administration page
+  returned a bare HTTP 500. The server journal showed
+  `PermissionError: [Errno 13] Permission denied:
+  /var/lib/neuman/state/extensions/.install-.../security ->
+  /var/lib/neuman/state/extensions/security`, and left the `.install-*`
+  directories behind.
+- **Cause:** the release catalog lives in the Nix store with read-only
+  directories (0555) and files (0444). `shutil.copytree` preserved those modes
+  on the temporary copy. `rename` of a directory rewrites its `..` entry and
+  needs write permission on the directory itself, so the move failed; the
+  `finally` cleanup and later removal also failed to unlink files inside a
+  0555 directory. The tests built their catalog from a writable repository copy
+  and missed it.
+- **Fix:** `make_writable` grants the owner write permission across a copied
+  bundle (preserving executable bits) before `replace_install` and after
+  `extract_bundle`; `remove_tree` makes every directory writable before
+  removing it; `cleanup_installs` clears interrupted `.install-*` directories
+  at startup; an install-time `OSError` is returned as a JSON
+  `install_failed` error instead of a bare 500. The catalog tests now copy the
+  bundle and make it read-only, matching a Nix store path. N230's claim that
+  the production install path did not need this was wrong for catalog copies.
+- **The lesson:** a store path's file modes are part of the artifact. A copy
+  from `/nix/store` is not the same test fixture as a copy from the git tree;
+  exercise the packaged, read-only path.
+- **The cost:** installed bundle files are owner-writable so the server can
+  replace and remove them; integrity comes from the verified signature and
+  digest, not from the file mode.

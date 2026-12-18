@@ -32,6 +32,7 @@ from ...adapters.extensions import (
     fingerprint,
     load_extension,
     read_trusted_keys,
+    remove_tree,
     replace_install,
     write_bundle,
 )
@@ -329,12 +330,16 @@ async def _install(request: Request) -> Response:
             except RegistryError as exc:
                 raise _Refused(400, "invalid_extension", str(exc)) from exc
 
-            replace_install(source_root, target)
+            try:
+                replace_install(source_root, target)
+            except OSError as exc:
+                raise _Refused(
+                    500, "install_failed", f"cannot store the extension: {exc}"
+                ) from exc
             if newly_trusted:
                 add_trusted_key(services.settings.extension_keys_path, extension.public_key)
         finally:
-            if temporary.exists():
-                shutil.rmtree(temporary, ignore_errors=True)
+            remove_tree(temporary)
 
         try:
             _reload(services)
@@ -391,14 +396,14 @@ async def _remove(request: Request) -> Response:
         target = services.settings.extensions_dir / extension_id
         waste = services.settings.extensions_dir / f".remove-{extension_id}-{os.getpid()}"
         if waste.exists():
-            shutil.rmtree(waste, ignore_errors=True)
+            remove_tree(waste)
         os.rename(target, waste)
         try:
             _reload(services)
         except RegistryError as exc:
             os.rename(waste, target)
             raise _Refused(500, "registry_error", str(exc)) from exc
-        shutil.rmtree(waste, ignore_errors=True)
+        remove_tree(waste)
 
         async with connection(request) as conn:
             await chain.append(

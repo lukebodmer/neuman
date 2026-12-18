@@ -21,6 +21,7 @@ from neuman_server.adapters.extensions import (
     ExtensionError,
     add_trusted_key,
     bundle_digest,
+    cleanup_installs,
     extract_bundle,
     fingerprint,
     load_extension,
@@ -292,10 +293,19 @@ def test_extracting_an_archive_refuses_a_traversal(tmp_path):
     assert not (tmp_path / "escape").exists()
 
 
+def _read_only(root: Path) -> None:
+    """Make a copied bundle mimic a Nix store path (0555 dirs, 0444 files)."""
+
+    for path in sorted(root.rglob("*"), reverse=True):
+        mode = path.stat().st_mode & 0o777
+        path.chmod(0o555 if path.is_dir() else (mode & 0o111) | 0o444)
+
+
 def _catalog_of(tmp_path: Path, root: Path) -> Path:
     catalog = tmp_path / "catalog"
     catalog.mkdir(exist_ok=True)
     shutil.copytree(root, catalog / root.name)
+    _read_only(catalog / root.name)
     return catalog
 
 
@@ -329,9 +339,41 @@ def test_the_release_catalog_is_offered_and_installs_in_one_step(tmp_path, surfa
     assert surface.audit.rows[-1].action == "extension.installed"
 
 
+def test_a_read_only_catalog_install_is_replaceable_and_removable(tmp_path, surface, operator):
+    root, _, _fingerprint = _bundle(tmp_path)
+    catalog = _catalog_of(tmp_path, root)
+    surface.services.settings = replace(
+        surface.services.settings, extension_catalog_dir=catalog
+    )
+    installed = operator.post("/admin/extensions", json={"catalog": "security"})
+    assert installed.status_code == 200, installed.text
+    installed_root = surface.services.settings.extensions_dir / "security"
+    assert (installed_root / "extension.toml").stat().st_mode & 0o200
+    assert (
+        operator.put("/admin/toolkits/security_net", json={"enabled": True}).status_code == 200
+    )
+    assert operator.delete("/admin/extensions/security").status_code == 409
+    assert (
+        operator.put("/admin/toolkits/security_net", json={"enabled": False}).status_code == 200
+    )
+    removed = operator.delete("/admin/extensions/security")
+    assert removed.status_code == 200, removed.text
+    assert not installed_root.exists()
+
+
+def test_a_read_only_leftover_install_is_cleaned_up(tmp_path):
+    leftover = tmp_path / ".install-old"
+    (leftover / "nested").mkdir(parents=True)
+    (leftover / "nested" / "file").write_text("x", encoding="utf-8")
+    _read_only(leftover)
+    cleanup_installs(tmp_path)
+    assert not leftover.exists()
+
+
 def test_an_unknown_or_broken_catalog_entry_is_not_offered(tmp_path, surface, operator):
     root, _, _fp = _bundle(tmp_path)
     catalog = _catalog_of(tmp_path, root)
+    _make_writable(catalog / "security")
     (catalog / "security" / "toolkits" / "security_web.toml").write_text(
         "broken = true\n", encoding="utf-8"
     )

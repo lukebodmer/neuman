@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..adapters.clients import ClientHub
 from ..adapters.directory import DatabaseDirectory
+from ..adapters.extensions import cleanup_installs
 from ..adapters.gateway import ModelClient
 from ..adapters.gpu import GpuReporter
 from ..adapters.passwords import Argon2Passwords
@@ -365,8 +366,13 @@ class Services:
 
 
 def build_services(settings: Settings) -> Services:
-    """Construct every adapter from settings. No I/O beyond reading the registry."""
+    """Construct every adapter from settings.
 
+    No I/O beyond reading the registry and clearing install temp directories an
+    interrupted previous process left behind.
+    """
+
+    cleanup_installs(settings.extensions_dir)
     try:
         catalog = load_registry(settings.registry_dir, settings.extensions_dir)
     except RegistryError as exc:
