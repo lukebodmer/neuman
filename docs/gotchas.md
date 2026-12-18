@@ -5676,17 +5676,23 @@ alternative on a machine with no third-party apt source is no browser at all.
   had connected with 22 tools, all built-ins; the server filtered `net_scan`
   out because the client's hello did not advertise it. After the client
   restarted, it reconnected with 24 tools.
-- **Cause:** `neuman-client extension install <path>` wrote the bundle into the
-  client's state directory, but the running daemon's `ToolHost` reads installed
-  extensions at startup and only the UI's `/api/local/extensions/install` path
-  calls `daemon.reload_extensions()`. The CLI message says to restart the
-  client, but a person who has just installed the bundle from the terminal can
-  miss it, and the chat page gives no clue that the tool exists.
-- **Fix:** the client package now ships the release's extension catalog and the
-  Extensions view installs one from it with a button; the UI install route
-  reloads the tool host and reconnects immediately. The catalog is offered by
-  `/api/local/extensions` under `available` and installed through `catalog:
-  <id>` (D153). The CLI still tells a person to restart the client.
+- **Cause:** two things. `neuman-client extension install <path>` wrote the
+  bundle into the client's state directory, but the running daemon's `ToolHost`
+  reads installed extensions at startup and only the UI's
+  `/api/local/extensions/install` path calls `daemon.reload_extensions()`. The
+  CLI message says to restart the client, but a person who has just installed
+  the bundle from the terminal can miss it, and the chat page gives no clue
+  that the tool exists. Separately, the daemon's own handshake call passed
+  `machine`, `home`, `drops` and `tools` to `hello_payload` but omitted
+  `tool_digests`, so even a restarted client was filtered down to the 22
+  built-ins by the server.
+- **Fix:** `daemon.py` now passes `self._host.tool_digests()` into the hello,
+  with a daemon handshake test pinning the field. The client package now ships
+  the release's extension catalog and the Extensions view installs one from it
+  with a button; the UI install route reloads the tool host and reconnects
+  immediately. The catalog is offered by `/api/local/extensions` under
+  `available` and installed through `catalog: <id>` (D153). The CLI still tells
+  a person to restart the client.
 - **The lesson:** installing files and advertising a tool are different
   events. A capability the model cannot see in its tool list might as well not
   exist, and a setup path that needs a second step should put that step in the
