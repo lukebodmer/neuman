@@ -5285,6 +5285,20 @@ Final until explicitly reversed here, with a new entry.
   advertises itself as a separate rail row; clicking Extensions while a panel
   is open returns to the catalog.
 
+- **D155 — Known scan reports are drawn as a network-health view; raw files
+  stay behind a disclosure.** The client recognises the `net_scan` and
+  `vuln_scan` report documents by their `tool` field and renders them as one
+  dashboard: headline counts and scan freshness, findings ranked by severity,
+  devices with their open ports, the service/attack-surface breakdown and scan
+  coverage. Raw JSON and Markdown files remain available in a collapsed
+  **Raw report files** disclosure, and an unknown report shape still uses the
+  text view from D151. The renderer runs in the client from report data; no
+  extension JavaScript or in-page hook is added. **Cost:** each recognised
+  report shape is client code and a new report type gets the text fallback
+  until a renderer exists; because the scan tools write one pair of report
+  files per tool, the view shows the latest scan per tool rather than a
+  history.
+
 ## Platform ground truth
 
 Facts about Linux, Postgres, Python, and Nix that the design must assume.

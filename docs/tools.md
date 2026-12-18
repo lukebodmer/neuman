@@ -227,7 +227,11 @@ Manage Neuman. The client draws the panel from text and JSON files in the
 extension's data directory (`<state>/extensions-data/<id>/`), which the client
 passes to the extension's tools as `NEUMAN_EXTENSION_DATA_DIR`. No extension
 code runs in the page: the client owns the rendering, the stylesheet and the
-CSP, as it does for every other view.
+CSP, as it does for every other view. Known report shapes (`net_scan` and
+`vuln_scan`) are drawn as a network-health view — summary counts, findings by
+severity, devices and ports, attack surface and scan coverage — with the raw
+JSON and Markdown files kept in a collapsed disclosure; an unknown report still
+falls back to the text view (D155).
 
 **An extension's data is outside its directory.** The digest covers the bundle,
 so reports written inside it would fail verification at the next start. The
