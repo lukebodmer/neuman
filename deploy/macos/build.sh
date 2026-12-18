@@ -14,7 +14,7 @@
 #
 # Environment:
 #   NEUMAN_BUILD_PYTHON       a 3.12+ interpreter for the builder (default: python3)
-#   NEUMAN_PIP_PYTHON         the interpreter whose pip installs websockets
+#   NEUMAN_PIP_PYTHON         the interpreter whose pip installs the client dependencies
 #                             (default: the bundled 3.12, so wheels match it)
 #   NEUMAN_MACOS_PYTHON_ARCHIVE  a pre-downloaded runtime archive
 #   CODESIGN_ID               "Developer ID Application: ..."
@@ -115,7 +115,7 @@ echo "$NEUMAN_MACOS_PYTHON_SHA256  $ARCHIVE" | shasum -a 256 -c - >/dev/null ||
 tar -xzf "$ARCHIVE" -C "$RES"
 [ -x "$RES/python/bin/python3" ] || die "the archive did not contain python/bin/python3"
 
-# The bundled interpreter's own pip installs the one dependency, so a wheel
+# The bundled interpreter's own pip installs the dependencies, so a wheel
 # tagged for a different CPython cannot end up in a 3.12 tree. The archive
 # normally ships pip; NEUMAN_PIP_PYTHON is the escape hatch for one that does
 # not, and it must be a 3.12 interpreter with pip.

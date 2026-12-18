@@ -2,9 +2,10 @@
 # Build the Ubuntu 24.04 client package.
 #
 # Same shape as build.sh: a maintainer's machine, network for PyPI, python3
-# with pip, nfpm. The client needs one distribution from PyPI (`websockets`),
-# and the tools beside it are standard library only, so this is the small
-# package — the browser is the person's own (D108).
+# with pip, nfpm. The client's only PyPI dependencies are `websockets` and
+# `cryptography` (extensions verify signatures locally), and the tools beside
+# it are standard library only, so this is the small package — the browser is
+# the person's own (D108).
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -36,14 +37,14 @@ python3 -m pip download --dest "$WHEELS" --only-binary=:all: \
     --platform manylinux_2_17_x86_64 \
     --platform manylinux_2_28_x86_64 \
     --python-version 3.12 --implementation cp --abi cp312 \
-    -c "$HERE/constraints.txt" websockets
+    -c "$HERE/constraints.txt" websockets cryptography
 python3 -m pip install --no-index --find-links "$WHEELS" \
     --target "$STAGE/opt/neuman-client/lib" --no-compile --only-binary=:all: \
     --platform manylinux2014_x86_64 \
     --platform manylinux_2_17_x86_64 \
     --platform manylinux_2_28_x86_64 \
     --python-version 3.12 --implementation cp --abi cp312 \
-    -c "$HERE/constraints.txt" "neuman-client==$VERSION" websockets
+    -c "$HERE/constraints.txt" "neuman-client==$VERSION" websockets cryptography
 rm -rf "$STAGE/opt/neuman-client/lib/bin"
 
 # The registry: the client's own copy of the manifests, which is what keeps the

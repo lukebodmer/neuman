@@ -73,8 +73,8 @@ def _pinned(repo: Path, name: str) -> str:
 
     The Ubuntu package and this one install the same client, so they take the
     pin from the same file rather than resolving twice. A macOS-only dependency
-    would need its own pin; `websockets` is the only one and it is already
-    there (D109).
+    would need its own pin; the client's PyPI dependencies are already there
+    (D109).
     """
 
     constraints = repo / "deploy" / "ubuntu" / "constraints.txt"
@@ -183,7 +183,7 @@ def _install_python(out: Path, python: Path, layout: str) -> Path:
 
 
 def _install_packages(repo: Path, out: Path, pip_python: Path) -> None:
-    """The client's one dependency, into `out/lib`.
+    """The client's dependencies, into `out/lib`.
 
     The client itself is copied rather than installed, because it is the tree
     under test and a wheel would be a second copy that could disagree.
@@ -199,7 +199,7 @@ def _install_packages(repo: Path, out: Path, pip_python: Path) -> None:
         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
     )
 
-    pin = _pinned(repo, "websockets")
+    pins = [_pinned(repo, name) for name in ("websockets", "cryptography", "cffi", "pycparser")]
     subprocess.run(
         [
             str(pip_python),
@@ -211,7 +211,7 @@ def _install_packages(repo: Path, out: Path, pip_python: Path) -> None:
             "--no-compile",
             "--target",
             str(lib),
-            pin,
+            *pins,
         ],
         check=True,
     )
@@ -328,7 +328,7 @@ def main(argv: list[str] | None = None) -> int:
         "--pip-python",
         type=Path,
         default=None,
-        help="the interpreter whose pip installs websockets (default: --python)",
+        help="the interpreter whose pip installs the client's dependencies (default: --python)",
     )
     parser.add_argument("--git", default=None, help="the real git the git tool execs")
     parser.add_argument("--force", action="store_true")

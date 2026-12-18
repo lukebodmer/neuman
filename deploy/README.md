@@ -215,8 +215,8 @@ what makes `apt install neuman=<version> --allow-downgrades` a way back.
 
 `ubuntu/build-client.sh` produces `neuman-client_<version>_amd64.deb`, the
 client half, per user and with no root component (D108). It needs the same
-tools as the server's build; its only PyPI dependency is `websockets`, taken
-from the same `constraints.txt`.
+tools as the server's build; its only PyPI dependencies are `websockets` and
+`cryptography`, taken from the same `constraints.txt`.
 
 The deb installs the client under `/opt/neuman-client` — a separate tree from
 the server's `/opt/neuman`, so one machine can hold both packages — the tools

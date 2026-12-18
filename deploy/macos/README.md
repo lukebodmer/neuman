@@ -25,7 +25,8 @@ is `~/Library/Application Support/Neuman/browser`; logs are
 
 Requirements: an Apple-silicon Mac on macOS 14+, the Xcode command line tools,
 and a Python 3.12+ to run the builder. The bundled interpreter's own pip
-installs `websockets`; `NEUMAN_PIP_PYTHON` overrides that with another 3.12.
+installs the client's dependencies (`websockets` and `cryptography`);
+`NEUMAN_PIP_PYTHON` overrides that with another 3.12.
 
 `sparkle.env` pins the Sparkle release the bundle embeds and holds the EdDSA
 public key. A build with no public key ships no updater at all:
