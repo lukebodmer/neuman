@@ -5270,6 +5270,21 @@ Final until explicitly reversed here, with a new entry.
   remote index or marketplace, and a new extension or version needs a release
   (or an explicit **Install from file** / source URL with the trust prompt).
 
+- **D154 — Extension panels open from the Extensions view, not from the rail
+  foot.** D151 put a panel's entry in the client rail's foot beside Tasks and
+  Manage Neuman. That made one extension's panel look like another global
+  destination and crowded the foot as soon as more than one extension was
+  installed; the panel's eligibility is already decided by the Extensions view,
+  which knows both the local installation and the server's offer. The rail foot
+  now has only its fixed rows (Tasks, Sessions and Manage Neuman, plus
+  Extensions), styled alike, and an installed extension whose panel toolkit is
+  offered gets an **Open** action inside the Extensions view. The panel remains
+  a client-drawn main view with the Extensions button to return (D151 stays
+  otherwise unchanged). **Cost:** a panel takes two clicks to open from a
+  session (Extensions, then Open) instead of one, and an open panel no longer
+  advertises itself as a separate rail row; clicking Extensions while a panel
+  is open returns to the catalog.
+
 ## Platform ground truth
 
 Facts about Linux, Postgres, Python, and Nix that the design must assume.

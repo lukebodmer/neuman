@@ -221,12 +221,13 @@ forwarded.
 **An extension's panel is data (D151).** An extension may declare one panel
 (id, title, toolkit) in `extension.toml`. When the extension is installed on
 this machine, its toolkit is enabled and the account is granted one of its
-tools, the rail's foot gets an entry named for the panel. The client draws the
-panel from text and JSON files in the extension's data directory
-(`<state>/extensions-data/<id>/`), which the client passes to the extension's
-tools as `NEUMAN_EXTENSION_DATA_DIR`. No extension code runs in the page: the
-client owns the rendering, the stylesheet and the CSP, as it does for every
-other view.
+tools, the Extensions view offers an **Open** action for the panel (D154); the
+rail's foot keeps only the fixed entries — Tasks, Extensions, Sessions and
+Manage Neuman. The client draws the panel from text and JSON files in the
+extension's data directory (`<state>/extensions-data/<id>/`), which the client
+passes to the extension's tools as `NEUMAN_EXTENSION_DATA_DIR`. No extension
+code runs in the page: the client owns the rendering, the stylesheet and the
+CSP, as it does for every other view.
 
 **An extension's data is outside its directory.** The digest covers the bundle,
 so reports written inside it would fail verification at the next start. The

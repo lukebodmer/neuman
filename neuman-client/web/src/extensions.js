@@ -27,8 +27,6 @@ function extensionsSignedOut() {
   extState.available = [];
   const link = $("extensions-link");
   if (link) link.classList.add("hidden");
-  const host = $("extension-panel-links");
-  if (host) host.replaceChildren();
   panelClose();
 }
 
@@ -54,26 +52,7 @@ async function extensionsRefresh() {
     extState.installed = [];
     extState.available = [];
   }
-  extensionsPaintLinks();
   if (extState.open) extPaint();
-}
-
-function extensionsPaintLinks() {
-  const host = $("extension-panel-links");
-  if (!host) return;
-  host.replaceChildren();
-  const offered = new Map(extState.offered.map((item) => [item.id, item]));
-  for (const installed of extState.installed) {
-    const panel = installed.panel;
-    if (!panel) continue;
-    const offer = offered.get(installed.id);
-    if (!offer || !(offer.toolkits || []).includes(panel.toolkit)) continue;
-    const button = el("button", "extension-panel-link", panel.title);
-    button.type = "button";
-    button.id = `panel-link-${installed.id}`;
-    button.addEventListener("click", () => extensionsShowPanel(installed.id, panel.title));
-    host.appendChild(button);
-  }
 }
 
 function panelOpen() {
@@ -371,6 +350,3 @@ function extPaint() {
 
 $("extensions-link").addEventListener("click", () => extensionsShowCatalog());
 $("sessions-link").addEventListener("click", () => panelClose());
-const extensionPanelHost = document.createElement("span");
-extensionPanelHost.id = "extension-panel-links";
-$("sessions-foot").insertBefore(extensionPanelHost, $("admin-link"));
