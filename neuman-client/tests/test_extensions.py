@@ -379,6 +379,24 @@ def test_the_page_has_the_extensions_entry_and_no_extension_code_slot():
     )
 
 
+def test_the_security_panel_draws_a_network_health_view():
+    """Known scan reports become a dashboard; raw JSON/Markdown stays folded away."""
+
+    script = (REPO / "neuman-client" / "web" / "src" / "extensions.js").read_text()
+    styles = (REPO / "neuman-client" / "web" / "src" / "extensions.css").read_text()
+
+    assert "function extDashboard(" in script
+    assert 'entry.data.tool === "net_scan"' in script
+    assert 'entry.data.tool === "vuln_scan"' in script
+    for heading in ("Needs attention", "Devices", "Attack surface", "Scan coverage"):
+        assert heading in script, f"the dashboard is missing its {heading} section"
+    assert "Raw report files" in script
+    assert "renderMarkdown(" in script
+    assert "innerHTML" not in script
+    for rule in ("#panel-view.wide", ".ext-stats", ".ext-findings", ".ext-dash-grid"):
+        assert rule in styles, f"the dashboard has no {rule} rule"
+
+
 def test_net_scan_runs_nmap_and_writes_the_panel_report(tmp_path):
     import os
     import subprocess
