@@ -13,6 +13,10 @@ body.panel-mode #composer { display: none !important; }
 body.panel-mode,
 body.panel-mode.drafting { grid-template-rows: minmax(0, 1fr) auto; }
 body.panel-mode #sessions-sort { display: none; }
+/* The session list gives way while a panel is open, so the footer's `auto`
+   margin is what keeps Tasks/Extensions/Manage at the bottom of the rail
+   instead of letting them jump to the top. */
+body.panel-mode #sessions-foot { margin-top: auto; }
 
 #panel-view {
   grid-area: log;
