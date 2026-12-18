@@ -379,6 +379,42 @@ def test_the_page_has_the_extensions_entry_and_no_extension_code_slot():
     )
 
 
+def test_extensions_uses_the_tasks_rail_and_page_grammar():
+    """Extensions is a rail mode like Tasks: its list, overview and detail."""
+
+    index = (REPO / "neuman-client" / "web" / "src" / "index.html").read_text()
+    script = (REPO / "neuman-client" / "web" / "src" / "extensions.js").read_text()
+    styles = (REPO / "neuman-client" / "web" / "src" / "extensions.css").read_text()
+    shell = (REPO / "neuman-client" / "web" / "src" / "neuman.js").read_text()
+
+    assert 'id="extensions-list"' in index
+    open_body = script[
+        script.index("function panelOpen()") : script.index("function panelClose()")
+    ]
+    assert '$("tasks-link").classList.remove("hidden")' in open_body
+    assert '$("tasks-link").classList.add("hidden")' not in open_body
+    assert 'filter.placeholder = "Search extensions…"' in open_body
+    assert '$("new-label").textContent = "Install extension"' in open_body
+    for piece in (
+        "function extensionsPaintRail(",
+        "function extensionsEntries(",
+        "function extDetail(",
+        "function extensionNotice(",
+        "tasks-head",
+        "tasks-stats",
+        "tasks-section",
+        "tasks-notice",
+        "tasks-rail-empty",
+        "ext-rail-row",
+    ):
+        assert piece in script, f"the extensions page is missing {piece}"
+    assert "#extensions-list" in styles
+    assert "#sessions #extensions-list .ext-rail-row" in styles
+    assert "#sessions #extensions-list .row.overview" in styles
+    assert "extensionsFilter(event.target.value)" in shell
+    assert "extensionsNew();" in shell
+
+
 def test_the_security_panel_draws_a_network_health_view():
     """Known scan reports become a dashboard; raw JSON/Markdown stays folded away."""
 

@@ -2,15 +2,18 @@
 
 // Extensions and their panels, inside the chat window (D150, D151).
 //
-// The rail's foot gets an Extensions entry, and one entry per installed
-// extension panel that is both offered (its toolkit enabled and granted) and
-// present on this machine. The main region shows the catalog or the panel's
-// reports; the client draws everything from data, and no extension code ever
-// runs in this page.
+// The rail's foot gets an Extensions entry. Extensions is a rail mode like
+// Tasks: the rail holds a searchable extension list with an Overview row, the
+// main region shows the overview, an extension's detail, or its panel, and the
+// Tasks entry stays in the footer alongside Sessions. The client draws
+// everything from data, and no extension code ever runs in this page.
 
 const extState = {
   open: false,
   view: "catalog",
+  selected: null,
+  filter: "",
+  sessionsFilter: "",
   offered: [],
   installed: [],
   available: [],
@@ -56,20 +59,33 @@ async function extensionsRefresh() {
   if (extState.open) extPaint();
 }
 
+function extensionsIsOpen() {
+  return extState.open;
+}
+
 function panelOpen() {
   if (typeof tasksIsOpen === "function" && tasksIsOpen()) tasksClose();
+  if (!extState.open) extState.sessionsFilter = $("sessions-filter").value;
   extState.open = true;
   document.body.classList.add("panel-mode");
   $("tasks-view").classList.add("hidden");
   $("tasks-dock").classList.add("hidden");
+  $("tasks-list").classList.add("hidden");
   $("panel-view").classList.remove("hidden");
-  // The rail's foot swaps Tasks for Sessions, as it does in task mode, and the
-  // session list gives way so a click cannot land on a hidden transcript.
+  // The rail becomes the Extensions list, modelled on the Tasks rail: brand
+  // and mode, the search and New act belong to this list, and the session list
+  // gives way. Tasks stays in the footer; Sessions is the way back to chat.
   $("sessions-list").classList.add("hidden");
-  $("tasks-link").classList.add("hidden");
+  $("extensions-list").classList.remove("hidden");
+  $("tasks-link").classList.remove("hidden");
   $("sessions-link").classList.remove("hidden");
   $("rail-mode").textContent = "Extensions";
   $("rail-mode").classList.remove("hidden");
+  const filter = $("sessions-filter");
+  filter.value = extState.filter;
+  filter.placeholder = "Search extensions…";
+  filter.setAttribute("aria-label", "Search extensions");
+  $("new-label").textContent = "Install extension";
 }
 
 function panelClose() {
@@ -78,28 +94,70 @@ function panelClose() {
   document.body.classList.remove("panel-mode");
   $("panel-view").classList.add("hidden");
   $("panel-content").replaceChildren();
-  extState.view = "catalog";
-  extState.panel = null;
-  extState.files = [];
+  $("panel-view").classList.remove("wide");
+  $("extensions-list").classList.add("hidden");
+  $("sessions-list").classList.remove("hidden");
   $("sessions-link").classList.add("hidden");
   $("rail-mode").classList.add("hidden");
-  $("sessions-list").classList.remove("hidden");
-  $("tasks-link").classList.remove("hidden");
+  $("new-label").textContent = "New session";
+  const filter = $("sessions-filter");
+  filter.value = extState.sessionsFilter;
+  filter.placeholder = "Search sessions…";
+  filter.setAttribute("aria-label", "Search sessions");
+  extState.view = "catalog";
+  extState.selected = null;
+  extState.panel = null;
+  extState.files = [];
+  extState.showAllFindings = false;
+}
+
+function extensionsOverview() {
+  panelOpen();
+  extState.view = "catalog";
+  extState.selected = null;
+  extState.panel = null;
+  extState.pending = null;
+  extState.message = "";
+  extState.error = "";
+  extPaint();
 }
 
 async function extensionsShowCatalog() {
   panelOpen();
   extState.view = "catalog";
+  extState.selected = null;
   extState.panel = null;
   extState.pending = null;
   extState.message = "";
+  extState.error = "";
   extPaint();
   await extensionsRefresh();
+}
+
+function extensionsShowExtension(extensionId) {
+  panelOpen();
+  extState.view = "catalog";
+  extState.selected = extensionId;
+  extState.panel = null;
+  extState.message = "";
+  extState.error = "";
+  extPaint();
+  extensionsRefresh();
+}
+
+function extensionsFilter(text) {
+  extState.filter = text;
+  extensionsPaintRail();
+}
+
+function extensionsNew() {
+  installExtensionDialog();
 }
 
 async function extensionsShowPanel(extensionId, title) {
   panelOpen();
   extState.view = "panel";
+  extState.selected = extensionId;
   extState.panel = { extension: extensionId, title };
   extState.files = [];
   extState.showAllFindings = false;
@@ -170,131 +228,345 @@ async function extensionsRemove(extensionId) {
   extPaint();
 }
 
-function extCard(title, meta, body) {
-  const card = el("div", "ext-card");
-  card.appendChild(el("h2", null, title));
-  if (meta) card.appendChild(el("div", "ext-meta", meta));
-  for (const node of body) {
-    if (node) card.appendChild(node);
-  }
-  return card;
+function extensionsPressable(node, onPress) {
+  node.tabIndex = 0;
+  node.setAttribute("role", "button");
+  node.addEventListener("click", onPress);
+  node.addEventListener("keydown", (event) => {
+    if (event.target !== node) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      onPress(event);
+    }
+  });
+  return node;
 }
 
-function extButton(label, onClick) {
-  const button = el("button", null, label);
+function extButton(label, onClick, className = "") {
+  const button = el("button", className, label);
   button.type = "button";
   button.addEventListener("click", onClick);
   return button;
+}
+
+function extensionsEntries() {
+  const byId = new Map();
+  for (const offer of extState.offered) {
+    byId.set(offer.id, {
+      id: offer.id,
+      title: offer.title || offer.id,
+      version: offer.version || "",
+      publisher: offer.publisher || "",
+      license: offer.license || "",
+      summary: offer.summary || "",
+      description: offer.description || "",
+      panel: offer.panel || null,
+      fingerprint: offer.fingerprint || "",
+      digest: offer.digest || "",
+      homepage: offer.homepage || null,
+      source: offer.source || null,
+      toolkits: offer.toolkits || [],
+      tools: offer.tools || [],
+      installed: false,
+    });
+  }
+  for (const installed of extState.installed) {
+    const base = byId.get(installed.id) || {};
+    byId.set(installed.id, {
+      ...base,
+      ...installed,
+      installed: true,
+      toolkits: base.toolkits || [],
+      tools: base.tools || [],
+    });
+  }
+  return [...byId.values()].sort((left, right) =>
+    String(left.title).localeCompare(String(right.title))
+  );
+}
+
+function extensionInstallOptions(entry) {
+  const bundled = extState.available.find((item) => item.id === entry.id);
+  const matching = bundled && entry.digest && bundled.digest === entry.digest ? bundled : null;
+  return { bundled: matching, url: entry.source || null };
+}
+
+function extensionPanelOffered(entry) {
+  return Boolean(
+    entry.installed &&
+      entry.panel &&
+      (entry.toolkits || []).includes(entry.panel.toolkit)
+  );
+}
+
+function extensionsSection(label, children) {
+  const section = el("section", "tasks-section");
+  section.append(el("div", "tasks-label", label), ...children);
+  return section;
+}
+
+function extensionNotice(entry) {
+  const row = extensionsPressable(
+    el("div", `tasks-notice tone-${entry.installed ? "ok" : "live"}`),
+    () => extensionsShowExtension(entry.id)
+  );
+  const title = el("span", "tasks-notice-title", entry.title);
+  const meta = entry.installed
+    ? [entry.version, entry.publisher].filter(Boolean).join(" · ")
+    : "offered by the appliance";
+  if (meta) title.append(el("span", "dim", ` ${meta}`));
+  row.append(
+    el("span", "dot"),
+    title,
+    el("span", "tasks-notice-go", entry.installed ? "Open" : "View")
+  );
+  const why = entry.summary || entry.description || "";
+  if (why) row.append(el("span", "tasks-notice-why", why));
+  return row;
+}
+
+function extensionRailRow(entry) {
+  const row = extensionsPressable(
+    el("div", `row ext-rail-row tone-${entry.installed ? "ok" : "live"}`),
+    () => extensionsShowExtension(entry.id)
+  );
+  const current =
+    extState.view === "panel"
+      ? Boolean(extState.panel && extState.panel.extension === entry.id)
+      : extState.selected === entry.id;
+  row.classList.toggle("current", current);
+  row.append(
+    el("span", "dot"),
+    el("span", "title", entry.title),
+    el("span", "when", entry.installed ? entry.version || "installed" : "available"),
+    el("span", "snippet", entry.summary || entry.description || "")
+  );
+  return row;
+}
+
+function extensionsPaintRail() {
+  const list = $("extensions-list");
+  if (!list) return;
+  const rows = [];
+  const overview = extensionsPressable(el("div", "row overview"), () => extensionsOverview());
+  overview.classList.toggle(
+    "current",
+    extState.view === "catalog" && !extState.selected
+  );
+  overview.append(
+    extIcon([
+      "M4 4h6v6H4z",
+      "M14 4h6v6h-6z",
+      "M4 14h6v6H4z",
+      "M14 14h6v6h-6z",
+    ]),
+    el("span", "title", "Overview")
+  );
+  rows.push(overview);
+
+  const query = extState.filter.trim().toLowerCase();
+  const entries = extensionsEntries();
+  const matches = (entry) =>
+    !query ||
+    [entry.title, entry.id, entry.publisher, entry.summary, entry.description]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase()
+      .includes(query);
+  const installed = entries.filter((entry) => entry.installed && matches(entry));
+  const available = entries.filter((entry) => !entry.installed && matches(entry));
+  if (installed.length) {
+    rows.push(el("div", "group active", "Installed"));
+    for (const entry of installed) rows.push(extensionRailRow(entry));
+  }
+  if (available.length) {
+    rows.push(el("div", "group", "Available"));
+    for (const entry of available) rows.push(extensionRailRow(entry));
+  }
+  if (!installed.length && !available.length) {
+    rows.push(
+      el(
+        "p",
+        "tasks-rail-empty",
+        entries.length ? "No extension matches." : "No extensions yet."
+      )
+    );
+  }
+  list.replaceChildren(...rows);
+}
+
+function extPendingNotice(pending) {
+  const box = el("div", "ext-pending");
+  box.append(
+    el("div", "ext-pending-title", "Trust this publisher?"),
+    el(
+      "p",
+      null,
+      `This bundle is signed by ${pending.publisher || "an unnamed publisher"}. ` +
+        "Install it only if you trust that key to put programs on this machine."
+    ),
+    el("div", "ext-fingerprint", `key fingerprint: ${pending.fingerprint}`)
+  );
+  const actions = el("div", "panel-actions");
+  actions.append(
+    extButton("Trust and install", () => extensionsInstall(pending.source, pending.fingerprint)),
+    extButton("Cancel", () => {
+      extState.pending = null;
+      extPaint();
+    })
+  );
+  box.append(actions);
+  return box;
+}
+
+function extDetail(entry) {
+  const content = $("panel-content");
+  content.replaceChildren();
+  $("panel-view").classList.remove("wide");
+  const head = el("div", "tasks-head");
+  const titleRow = el("div", "tasks-title-row");
+  titleRow.append(el("h1", "tasks-title", entry.title));
+  titleRow.append(
+    el(
+      "span",
+      `tasks-chip tone-${entry.installed ? "ok" : "live"}`,
+      entry.installed ? "installed" : "available"
+    )
+  );
+  titleRow.append(el("span", "tasks-spacer"));
+  const actions = el("div", "panel-actions");
+  const { bundled, url } = extensionInstallOptions(entry);
+  if (entry.installed) {
+    if (extensionPanelOffered(entry)) {
+      actions.append(
+        extButton(`Open ${entry.panel.title}`, () =>
+          extensionsShowPanel(entry.id, entry.panel.title)
+        )
+      );
+    }
+    actions.append(extButton("Remove", () => extensionsRemove(entry.id)));
+  } else if (bundled) {
+    actions.append(extButton("Install", () => extensionsInstallCatalog(entry.id), "primary"));
+  } else if (url) {
+    actions.append(extButton("Install", () => extensionsInstall(url, null), "primary"));
+  }
+  titleRow.append(actions);
+  head.append(titleRow);
+
+  const sub = el("div", "tasks-sub");
+  sub.append(el("span", null, `by ${entry.publisher || "unknown publisher"}`));
+  if (entry.license) sub.append(el("span", null, entry.license));
+  if (entry.homepage) {
+    const link = el("a", "ext-home", entry.homepage.replace(/^https:\/\//, ""));
+    link.href = entry.homepage;
+    link.target = "_blank";
+    link.rel = "noreferrer";
+    sub.append(link);
+  }
+  head.append(sub);
+  content.append(head);
+  if (extState.message) content.append(el("p", "ext-note", extState.message));
+  if (extState.error) content.append(el("p", "ext-error", extState.error));
+  if (extState.pending) content.append(extPendingNotice(extState.pending));
+  const prose = entry.description || entry.summary || "";
+  if (prose) content.append(el("p", "ext-detail-desc", prose));
+
+  const fields = el("dl", "tasks-fields inset");
+  const addField = (label, value, className) => {
+    fields.append(el("dt", null, label), el("dd", className || null, value));
+  };
+  addField("Version", entry.version || "—");
+  addField("Publisher", entry.publisher || "unknown");
+  addField("License", entry.license || "—");
+  if (entry.panel) {
+    addField("Client panel", `${entry.panel.title} (toolkit ${entry.panel.toolkit})`);
+  }
+  const fingerprint = el("dd", "mono", entry.fingerprint || "—");
+  fields.append(el("dt", null, "Signing key"), fingerprint);
+  if ((entry.toolkits || []).length) {
+    const list = el("dd");
+    const chips = el("div", "tasks-chips");
+    for (const id of entry.toolkits) chips.append(el("span", "tasks-tag", id));
+    list.append(chips);
+    fields.append(el("dt", null, "Toolkits"), list);
+  }
+  if ((entry.tools || []).length) {
+    const list = el("dd");
+    const chips = el("div", "tasks-chips");
+    for (const id of entry.tools) chips.append(el("span", "tasks-tag", id));
+    list.append(chips);
+    fields.append(el("dt", null, "Tools"), list);
+  }
+  content.append(extensionsSection("Details", [fields]));
+
+  if (!entry.installed && !bundled && !url) {
+    content.append(
+      el(
+        "p",
+        "ext-note",
+        "This extension has no download address and is not bundled with this client. " +
+          "Install it from a file on this machine: neuman-client extension install <bundle>"
+      )
+    );
+  }
 }
 
 function extCatalog() {
   const content = $("panel-content");
   content.replaceChildren();
   $("panel-view").classList.remove("wide");
+  const entries = extensionsEntries();
+  const installed = entries.filter((entry) => entry.installed);
+  const available = entries.filter((entry) => !entry.installed);
 
   const head = el("div", "tasks-head");
   const titleRow = el("div", "tasks-title-row");
-  titleRow.appendChild(el("h1", "tasks-title", "Extensions"));
-  head.appendChild(titleRow);
-  content.appendChild(head);
-  content.appendChild(
-    el(
-      "p",
-      "ext-note",
-      "Extensions are installed on this machine and signed by their publisher. " +
-        "Only extensions your operator has enabled and granted to you appear here."
-    )
+  titleRow.append(el("h1", "tasks-title", "Extensions"));
+  head.append(titleRow);
+  const sub = el("div", "tasks-sub");
+  sub.append(
+    el("span", null, "Installed on this machine and signed by their publisher."),
+    el("span", null, "Only extensions your operator enabled and granted to you are offered.")
   );
-  if (extState.message) content.appendChild(el("p", "ext-note", extState.message));
-  if (extState.error) content.appendChild(el("p", "ext-error", extState.error));
+  head.append(sub);
+  content.append(head);
+  if (extState.message) content.append(el("p", "ext-note", extState.message));
+  if (extState.error) content.append(el("p", "ext-error", extState.error));
+  if (extState.pending) content.append(extPendingNotice(extState.pending));
 
-  if (extState.pending) {
-    const pending = extState.pending;
-    const card = extCard("Trust this publisher?", "", [
+  const stats = el("div", "tasks-stats");
+  const panelCount = installed.filter((entry) => entry.panel).length;
+  for (const [value, label] of [
+    [String(installed.length), "installed"],
+    [String(available.length), "offered by the appliance"],
+    [String(panelCount), `panel${panelCount === 1 ? "" : "s"}`],
+    [String(extState.available.length), "bundled with this client"],
+  ]) {
+    const stat = el("div", "tasks-stat");
+    stat.append(el("b", null, value), el("span", null, label));
+    stats.append(stat);
+  }
+  content.append(stats);
+
+  if (!entries.length) {
+    const empty = el("div", "tasks-empty");
+    empty.append(
       el(
         "p",
-        "ext-note",
-        `This bundle is signed by ${pending.publisher || "an unnamed publisher"}. ` +
-          "Install it only if you trust that key to put programs on this machine."
-      ),
-      el("div", "ext-fingerprint", `key fingerprint: ${pending.fingerprint}`),
-      extButton("Trust and install", () =>
-        extensionsInstall(pending.source, pending.fingerprint)
-      ),
-      extButton("Cancel", () => {
-        extState.pending = null;
-        extPaint();
-      }),
-    ]);
-    content.appendChild(card);
-  }
-
-  const offeredById = new Map(extState.offered.map((item) => [item.id, item]));
-  const availableById = new Map(extState.available.map((item) => [item.id, item]));
-  const installedIds = new Set();
-
-  for (const installed of extState.installed) {
-    installedIds.add(installed.id);
-    const meta = `${installed.version} · ${installed.publisher} · ${installed.license || "no licence"}`;
-    const body = [
-      el("p", "ext-note", installed.description || installed.summary || ""),
-      el("div", "ext-fingerprint", `key fingerprint: ${installed.fingerprint}`),
-    ];
-    const actions = el("div", "panel-actions");
-    if (installed.panel) {
-      const offer = offeredById.get(installed.id);
-      if (offer && (offer.toolkits || []).includes(installed.panel.toolkit)) {
-        actions.appendChild(
-          extButton("Open " + installed.panel.title, () =>
-            extensionsShowPanel(installed.id, installed.panel.title)
-          )
-        );
-      }
-    }
-    actions.appendChild(extButton("Remove", () => extensionsRemove(installed.id)));
-    body.push(actions);
-    content.appendChild(extCard(installed.title, meta, body));
-  }
-
-  for (const offer of extState.offered) {
-    if (installedIds.has(offer.id)) continue;
-    const meta = `${offer.version} · ${offer.publisher} · ${offer.license || "no licence"}`;
-    const body = [
-      el("p", "ext-note", offer.description || offer.summary || ""),
-      el("div", "ext-fingerprint", `key fingerprint: ${offer.fingerprint}`),
-    ];
-    const bundled = availableById.get(offer.id);
-    if (bundled && bundled.digest === offer.digest) {
-      const actions = el("div", "panel-actions");
-      actions.appendChild(
-        extButton("Install", () => extensionsInstallCatalog(offer.id))
-      );
-      body.push(actions);
-    } else if (offer.source) {
-      const actions = el("div", "panel-actions");
-      actions.appendChild(extButton("Install", () => extensionsInstall(offer.source, null)));
-      body.push(actions);
-    } else {
-      body.push(
-        el(
-          "p",
-          "ext-note",
-          bundled
-            ? "This client's bundled copy differs from the version the appliance offers. " +
-              "Install the matching bundle from a file on this machine: " +
-              "neuman-client extension install <bundle>"
-            : "This extension has no download address and is not bundled with this client. " +
-              "Install it from a file on this machine: neuman-client extension install <bundle>"
-        )
-      );
-    }
-    content.appendChild(extCard(offer.title, meta, body));
-  }
-
-  if (!extState.installed.length && !extState.offered.length) {
-    content.appendChild(
-      el("p", "ext-note", "No extensions are installed or offered to this account.")
+        null,
+        "Extensions add toolkits, tools and panels to Neuman. The appliance offers the ones " +
+          "shipped with its release; install one to run its tools on this computer."
+      )
     );
+    empty.append(extButton("Install from file", () => installExtensionDialog(), "primary"));
+    content.append(empty);
+    return;
+  }
+  if (installed.length) {
+    content.append(extensionsSection("Installed", installed.map(extensionNotice)));
+  }
+  if (available.length) {
+    content.append(extensionsSection("Available", available.map(extensionNotice)));
   }
 }
 
@@ -748,7 +1020,6 @@ function extPanel() {
     actions.appendChild(extButton("New scan", () => extAskScan("net_scan", net && net.targets)));
     actions.appendChild(extButton("Scan URLs", () => extAskScan("vuln_scan", vuln && vuln.targets)));
   }
-  actions.appendChild(extButton("Extensions", () => extensionsShowCatalog()));
   actions.appendChild(
     extButton("Refresh", () => extensionsShowPanel(panel.extension, panel.title))
   );
@@ -812,7 +1083,22 @@ function extPanel() {
 
 function extPaint() {
   if (!extState.open) return;
-  if (extState.view === "panel") extPanel();
+  if (
+    extState.view !== "panel" &&
+    extState.selected &&
+    !extensionsEntries().some((item) => item.id === extState.selected)
+  ) {
+    extState.selected = null;
+  }
+  extensionsPaintRail();
+  if (extState.view === "panel") {
+    extPanel();
+    return;
+  }
+  const entry = extState.selected
+    ? extensionsEntries().find((item) => item.id === extState.selected)
+    : null;
+  if (entry) extDetail(entry);
   else extCatalog();
 }
 

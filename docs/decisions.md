@@ -5299,6 +5299,16 @@ Final until explicitly reversed here, with a new entry.
   files per tool, the view shows the latest scan per tool rather than a
   history.
 
+- **D156 — Extensions is a rail mode with the Tasks grammar.** Selecting
+  Extensions keeps the Tasks footer entry and adds Sessions as the way back to
+  a conversation; the rail shows an extension list (Overview, Installed,
+  Available) with the same search and New controls as Tasks, and the main
+  region shows a Tasks-shaped overview and an extension detail rather than
+  boxed cards. **Cost:** the extension view owns another list in the rail and
+  must restore the session filter on exit; a small extension set still pays
+  for the extra navigation state, and the New button means "Install
+  extension" while this mode is open.
+
 ## Platform ground truth
 
 Facts about Linux, Postgres, Python, and Nix that the design must assume.

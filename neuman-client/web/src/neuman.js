@@ -13295,6 +13295,10 @@ $("sessions-filter").addEventListener("input", (event) => {
     tasksFilter(event.target.value);
     return;
   }
+  if (typeof extensionsIsOpen === "function" && extensionsIsOpen()) {
+    extensionsFilter(event.target.value);
+    return;
+  }
   sessionsFilterText = event.target.value;
   clearTimeout(filterTimer);
   filterTimer = setTimeout(loadSessions, 160);
@@ -13622,6 +13626,10 @@ $("new").onclick = () => {
   // The rail's primary act is the list's: in the task list it is New task.
   if (tasksIsOpen()) {
     tasksNew();
+    return;
+  }
+  if (typeof extensionsIsOpen === "function" && extensionsIsOpen()) {
+    extensionsNew();
     return;
   }
   showDraft();
