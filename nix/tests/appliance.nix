@@ -27,7 +27,7 @@ let
   # here is module configuration: a fresh appliance starts empty (D68).
   baseline = pkgs.writeText "baseline.json" (
     builtins.toJSON {
-      schema_version = 2;
+      schema_version = 3;
       defaults.files_read = [ "/usr/share/doc" ];
       roles.engineer = {
         tools = [
@@ -98,6 +98,7 @@ let
     exec ${
       pkgs.python312.withPackages (ps: [
         ps.argon2-cffi
+        ps.cryptography
         ps.jsonschema
         ps.psycopg
         ps.psycopg-pool
@@ -193,7 +194,7 @@ pkgs.testers.nixosTest {
                 "\"select value from settings where key = 'baseline'\""
             )
         )
-        assert stored == {"schema_version": 2, "defaults": {}, "roles": {}, "users": []}, stored
+        assert stored == {"schema_version": 3, "defaults": {}, "roles": {}, "users": []}, stored
 
     with subtest("the first administrator is created in Neuman's own database"):
         # The OS account is the socket peer; the Neuman account is a row. The

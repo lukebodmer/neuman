@@ -14,7 +14,7 @@
 
 stdenvNoCC.mkDerivation {
   pname = "neuman-web-client";
-  version = "0.5.1";
+  version = "0.5.2";
   src = ./src;
 
   dontBuild = true;

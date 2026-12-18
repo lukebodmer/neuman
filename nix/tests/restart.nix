@@ -22,7 +22,7 @@ let
   # the admin socket after the first administrator exists.
   baseline = pkgs.writeText "baseline.json" (
     builtins.toJSON {
-      schema_version = 2;
+      schema_version = 3;
       defaults = { };
       roles.engineer.tools = [ "fs_read" ];
       users = [
@@ -264,7 +264,7 @@ pkgs.testers.nixosTest {
                 "\"select value from settings where key = 'baseline'\""
             )
         )
-        assert stored == {"schema_version": 2, "defaults": {}, "roles": {}, "users": []}, stored
+        assert stored == {"schema_version": 3, "defaults": {}, "roles": {}, "users": []}, stored
         machine.succeed(
             "sudo -u alice neuman-admin bootstrap --name alice --password-file /tmp/alice.pw"
         )

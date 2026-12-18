@@ -32,7 +32,7 @@ let
   # appliance: the module carries no policy (D68).
   baseline = pkgs.writeText "demo-baseline.json" (
     builtins.toJSON {
-      schema_version = 2;
+      schema_version = 3;
       defaults = { };
       roles.demo = {
         tools = [

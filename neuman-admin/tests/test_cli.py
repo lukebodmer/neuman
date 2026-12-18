@@ -149,7 +149,7 @@ def _plan(*ids):
 def test_baseline_set_reads_what_baseline_show_writes(run, tmp_path, wrapped):
     """Export and import are a pair: `--json baseline show > f; baseline set f`."""
 
-    document = {"schema_version": 2, "defaults": {}, "roles": {}, "users": []}
+    document = {"schema_version": 3, "defaults": {}, "roles": {}, "users": []}
     exported = tmp_path / "baseline.json"
     exported.write_text(
         json.dumps(

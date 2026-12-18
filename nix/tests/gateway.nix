@@ -81,6 +81,7 @@ let
     exec ${
       pkgs.python312.withPackages (ps: [
         ps.argon2-cffi
+        ps.cryptography
         ps.jsonschema
         ps.psycopg
         ps.psycopg-pool
