@@ -1820,34 +1820,34 @@ BLENDER_TOOLS = ("blender", "blender_scene", "blender_view")
 
 SLICER_TOOLS = ("slicer", "slicer_scene", "slicer_view")
 
-# Every shipped tool that lives in a package. A tool in no package is built in
+# Every shipped tool that lives in a toolkit. A tool in no toolkit is built in
 # and always present; this is the closed set an operator chooses among (D101).
-PACKAGED_TOOLS = BLENDER_TOOLS + SLICER_TOOLS
+TOOLKIT_TOOLS = BLENDER_TOOLS + SLICER_TOOLS
 
 
-def test_the_blender_tools_are_a_package_that_needs_blender(registry):
+def test_the_blender_tools_are_a_toolkit_that_needs_blender(registry):
     """Not built in: an appliance has them only once an operator enables them (D101).
 
-    And Neuman never installs Blender — the package names it and where to get
+    And Neuman never installs Blender — the toolkit names it and where to get
     it, and the client refuses a call on a machine without it.
     """
 
-    package = registry.package("blender")
-    assert package is not None
-    assert set(package.tools) == set(BLENDER_TOOLS)
-    assert all(registry.package_of(name) == "blender" for name in BLENDER_TOOLS)
-    assert package.requires["program"] == "blender"
-    assert package.requires["url"].startswith("https://")
-    assert package.host == {"exec": "neuman-blender-host"}
+    toolkit = registry.toolkit("blender")
+    assert toolkit is not None
+    assert set(toolkit.tools) == set(BLENDER_TOOLS)
+    assert all(registry.toolkit_of(name) == "blender" for name in BLENDER_TOOLS)
+    assert toolkit.requires["program"] == "blender"
+    assert toolkit.requires["url"].startswith("https://")
+    assert toolkit.host == {"exec": "neuman-blender-host"}
     for manifest in (registry.get(name) for name in BLENDER_TOOLS):
-        assert manifest.exec != package.host["exec"], "no dispatch may name the host"
+        assert manifest.exec != toolkit.host["exec"], "no dispatch may name the host"
 
 
-def test_only_the_named_tools_are_in_a_package(registry):
-    """Everything else ships built in; a package is a choice an operator makes."""
+def test_only_the_named_tools_are_in_a_toolkit(registry):
+    """Everything else ships built in; a toolkit is a choice an operator makes."""
 
-    packaged = {name for name in registry.names() if registry.package_of(name)}
-    assert packaged == set(PACKAGED_TOOLS)
+    grouped = {name for name in registry.names() if registry.toolkit_of(name)}
+    assert grouped == set(TOOLKIT_TOOLS)
 
 
 def test_only_the_blender_tool_that_changes_the_scene_asks(registry):
@@ -2068,22 +2068,22 @@ def test_the_blender_tools_build_look_at_and_undo_a_model(tmp_path):
 # -- slicer -------------------------------------------------------------------
 
 
-def test_the_slicer_tools_are_a_package_that_needs_slicer(registry):
+def test_the_slicer_tools_are_a_toolkit_that_needs_slicer(registry):
     """Not built in: an appliance has them only once an operator enables them (D101).
 
-    And Neuman never installs Slicer — the package names it and where to get
+    And Neuman never installs Slicer — the toolkit names it and where to get
     it, and the client refuses a call on a machine without it.
     """
 
-    package = registry.package("slicer")
-    assert package is not None
-    assert set(package.tools) == set(SLICER_TOOLS)
-    assert all(registry.package_of(name) == "slicer" for name in SLICER_TOOLS)
-    assert package.requires["program"] == "Slicer"
-    assert package.requires["url"].startswith("https://")
-    assert package.host == {"exec": "neuman-slicer-host"}
+    toolkit = registry.toolkit("slicer")
+    assert toolkit is not None
+    assert set(toolkit.tools) == set(SLICER_TOOLS)
+    assert all(registry.toolkit_of(name) == "slicer" for name in SLICER_TOOLS)
+    assert toolkit.requires["program"] == "Slicer"
+    assert toolkit.requires["url"].startswith("https://")
+    assert toolkit.host == {"exec": "neuman-slicer-host"}
     for manifest in (registry.get(name) for name in SLICER_TOOLS):
-        assert manifest.exec != package.host["exec"], "no dispatch may name the host"
+        assert manifest.exec != toolkit.host["exec"], "no dispatch may name the host"
 
 
 def test_only_the_slicer_tool_that_changes_the_scene_asks(registry):

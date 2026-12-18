@@ -310,15 +310,6 @@ RESOURCES["baseline.schema.json"] = json.loads(r"""
    "description": "Catalog name -> what the provider is actually sent. The key is the name a user selects and that `fragment.models` grants; `provider_model` is what goes on the wire.",
    "type": "object"
   },
-  "packages": {
-   "description": "The tool packages this appliance has enabled, by id (D101). A tool a package holds is present only while its package is listed here; a tool no package holds is built in. Enabling a package grants its tools to nobody  14 a role's `tools` does that. A name the release does not ship is inert, as a role granting an undeclared model is, so a baseline restored onto a release without the package loads and enables nothing for it.",
-   "items": {
-    "pattern": "^[a-z][a-z0-9_]*$",
-    "type": "string"
-   },
-   "type": "array",
-   "uniqueItems": true
-  },
   "providers": {
    "additionalProperties": {
     "$ref": "#/$defs/provider"
@@ -334,7 +325,16 @@ RESOURCES["baseline.schema.json"] = json.loads(r"""
    "type": "object"
   },
   "schema_version": {
-   "const": 2
+   "const": 3
+  },
+  "toolkits": {
+   "description": "The toolkits this appliance has enabled, by id (D101, D149). A tool a toolkit holds is present only while its toolkit is listed here; a tool no toolkit holds is built in. Enabling a toolkit grants its tools to nobody \u2014 a role's `tools` does that. A name the appliance has no installed toolkit for is inert, as a role granting an undeclared model is, so a baseline restored onto an appliance without the toolkit or its extension loads and enables nothing for it.",
+   "items": {
+    "pattern": "^[a-z][a-z0-9_]*$",
+    "type": "string"
+   },
+   "type": "array",
+   "uniqueItems": true
   },
   "users": {
    "items": {
@@ -650,6 +650,14 @@ RESOURCES["dispatch-rpc.schema.json"] = json.loads(r"""
     "rpc_version": {
      "$ref": "#/$defs/rpcVersion"
     },
+    "tool_digests": {
+     "additionalProperties": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+     },
+     "description": "Manifest digest per extension tool this client offers (v3; optional). The client hashes the manifest files it loaded from its own installation and sends the hex SHA-256; the core compares it with the manifest it holds before advertising the tool. Two installations of different extension versions do not dispatch one through the other's gate, and a tool whose digest does not match is simply not offered (D150). Built-in tools need no entry: both halves ship one release of those, and an old client that omits this property still gets the built-in set (D111).",
+     "type": "object"
+    },
     "tools": {
      "description": "The tool names this client offers: the ones it can run, plus the server-native tools its registry carries and its UI can present. A server-native name is answered by the core and never dispatched; it is here so the core can advertise a canvas the client can draw. A client that does not carry the manifest does not offer the name, so an old client is not told about a canvas it cannot show (D13, D148, N229). The core intersects this with the catalog and the account's grants; dispatching a name the client did not advertise is a bug on the core's side, and asking is cheaper than a round trip that ends in unknown_tool.",
      "items": {
@@ -850,7 +858,8 @@ RESOURCES["dispatch-rpc.schema.json"] = json.loads(r"""
   "rpcVersion": {
    "description": "Every shape this contract knows how to write. It is a set rather than a constant because the two halves update on different days and an appliance update must not strand a client that has not been updated yet (D111): the handshake picks one of these per connection, and every frame on that connection carries the one it picked. Adding a value is the append-only case; removing one is what raises the appliance's floor.",
    "enum": [
-    2
+    2,
+    3
    ]
   },
   "sequence": {
@@ -1106,6 +1115,121 @@ RESOURCES["dispatch-rpc.schema.json"] = json.loads(r"""
   "rpc_version"
  ],
  "title": "dispatch-rpc",
+ "type": "object"
+}
+""")
+RESOURCES["extension.schema.json"] = json.loads(r"""
+{
+ "$defs": {
+  "extension": {
+   "additionalProperties": false,
+   "properties": {
+    "description": {
+     "description": "What the extension adds, what it needs on a machine, and anything a person should know before trusting its publisher's signature.",
+     "maxLength": 4000,
+     "minLength": 1,
+     "type": "string"
+    },
+    "homepage": {
+     "description": "Where a person can read about it.",
+     "maxLength": 300,
+     "pattern": "^https://",
+     "type": "string"
+    },
+    "id": {
+     "description": "Must equal the directory's name inside the extensions directory. A tool, toolkit or extension id is a bare name: it is resolved against a local installation, never a path.",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "type": "string"
+    },
+    "license": {
+     "description": "The licence the bundle's files are offered under.",
+     "maxLength": 40,
+     "minLength": 1,
+     "type": "string"
+    },
+    "publisher": {
+     "description": "Who says they wrote it. A display name only: the authority is the signing key and its fingerprint, which the installing machine's own configuration trusts.",
+     "maxLength": 60,
+     "minLength": 1,
+     "type": "string"
+    },
+    "source": {
+     "description": "Where the client downloads the signed archive. The client fetches it on the person's own network and verifies the signature against a locally trusted key; the appliance only relays this address in the catalog.",
+     "maxLength": 300,
+     "pattern": "^https://",
+     "type": "string"
+    },
+    "summary": {
+     "description": "One line under the heading, for a person deciding whether to install it.",
+     "maxLength": 120,
+     "minLength": 1,
+     "type": "string"
+    },
+    "title": {
+     "description": "The heading a person sees in the extensions catalog and the panel.",
+     "maxLength": 40,
+     "minLength": 1,
+     "type": "string"
+    },
+    "version": {
+     "description": "The extension's own version. A client and a server that hold different versions of the same extension do not advertise its tools to each other: the manifest digest in the handshake must match (D150).",
+     "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "version",
+    "title",
+    "summary",
+    "description",
+    "publisher",
+    "license"
+   ],
+   "type": "object"
+  },
+  "panel": {
+   "additionalProperties": false,
+   "description": "A view the client draws above the transcript when the extension is installed, its toolkit is enabled, and the account is granted one of its tools. The client owns the rendering: it reads reports from the extension's own data directory and draws them with its own components. No extension code runs in the page.",
+   "properties": {
+    "id": {
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "type": "string"
+    },
+    "title": {
+     "maxLength": 40,
+     "minLength": 1,
+     "type": "string"
+    },
+    "toolkit": {
+     "description": "The toolkit whose enablement and grant gate the panel. The name must be one the extension itself provides.",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "title",
+    "toolkit"
+   ],
+   "type": "object"
+  }
+ },
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "additionalProperties": false,
+ "description": "The parsed content of one extension.toml: what an installed extension declares about itself and the UI surface it offers (D150, D151). An extension is a signed, locally installed bundle of toolkits, tool manifests, programs, task recipes and docs; it is installed by a person on each machine that will hold it (the server reads its manifests; a client runs its tools), and the server never delivers it. The bundle's files are hashed and the hash is signed; this document is one of the files. A panel is a view the client draws from the extension's own data directory, not extension code in the page.",
+ "properties": {
+  "extension": {
+   "$ref": "#/$defs/extension"
+  },
+  "panel": {
+   "$ref": "#/$defs/panel"
+  }
+ },
+ "required": [
+  "extension"
+ ],
+ "title": "extension",
  "type": "object"
 }
 """)
@@ -2650,20 +2774,20 @@ RESOURCES["tool-manifest.schema.json"] = json.loads(r"""
  "type": "object"
 }
 """)
-RESOURCES["tool-package.schema.json"] = json.loads(r"""
+RESOURCES["toolkit.schema.json"] = json.loads(r"""
 {
  "$defs": {
-  "package": {
+  "toolkit": {
    "additionalProperties": false,
    "properties": {
     "description": {
-     "description": "What the package lets someone do, what it needs, and what enabling it exposes \u2014 written for the operator, not the model. Each tool's own `description` is what the model is told.",
+     "description": "What the toolkit lets someone do, what it needs, and what enabling it exposes \u2014 written for the operator, not the model. Each tool's own `description` is what the model is told.",
      "minLength": 1,
      "type": "string"
     },
     "host": {
      "additionalProperties": false,
-     "description": "A long-running companion \u2014 a program in a window the user works in \u2014 that the package's tools talk to over a `0600` Unix socket in the user's runtime directory. The client starts it when one of the tools is dispatched and nothing answers, and leaves it running: closing its window ends it, and the next call starts it again.",
+     "description": "A long-running companion \u2014 a program in a window the user works in \u2014 that the toolkit's tools talk to over a `0600` Unix socket in the user's runtime directory. The client starts it when one of the tools is dispatched and nothing answers, and leaves it running: closing its window ends it, and the next call starts it again.",
      "properties": {
       "exec": {
        "description": "Resolved from the client's own trusted tool directory, exactly as a manifest's `exec` is (D3) \u2014 never a path. No manifest names it, so no dispatch can run it.",
@@ -2677,7 +2801,7 @@ RESOURCES["tool-package.schema.json"] = json.loads(r"""
      "type": "object"
     },
     "id": {
-     "description": "Must equal the file's name without `.toml`. The name the baseline's `packages` lists.",
+     "description": "Must equal the file's name without `.toml`. The name the baseline's `toolkits` lists.",
      "pattern": "^[a-z][a-z0-9_]*$",
      "type": "string"
     },
@@ -2728,7 +2852,7 @@ RESOURCES["tool-package.schema.json"] = json.loads(r"""
      "type": "string"
     },
     "tools": {
-     "description": "The tool names this package holds. Each must have a manifest, and a tool belongs to at most one package.",
+     "description": "The tool names this toolkit holds. Each must have a manifest, and a tool belongs to at most one toolkit.",
      "items": {
       "pattern": "^[a-z_][a-z0-9_]*$",
       "type": "string"
@@ -2751,16 +2875,16 @@ RESOURCES["tool-package.schema.json"] = json.loads(r"""
  },
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "additionalProperties": false,
- "description": "The parsed content of one tools/packages/<id>.toml: a set of tools an operator enables together from the administration page's Tools section (D101). A tool no package names is built in and always present. A package is part of the release \u2014 its tools' manifests and programs ship with the server and the client like every other tool's \u2014 so enabling one downloads nothing and never hands a client code it does not already hold (D3). What it may need on the user's machine is a program the user installs themselves (`requires`), and a long-running companion the client starts when a tool needs it (`host`).",
+ "description": "The parsed content of one toolkits/<id>.toml: a set of tools an operator enables together from the administration page's Tools section (D101). A tool no toolkit names is built in and always present. A shipped toolkit is part of the release \u2014 its tools' manifests and programs ship with the server and the client like every other tool's \u2014 so enabling one downloads nothing and never hands a client code it does not already hold (D3). A toolkit an extension adds arrives when an extension is installed on both halves (D150). What it may need on the user's machine is a program the user installs themselves (`requires`), and a long-running companion the client starts when a tool needs it (`host`).",
  "properties": {
-  "package": {
-   "$ref": "#/$defs/package"
+  "toolkit": {
+   "$ref": "#/$defs/toolkit"
   }
  },
  "required": [
-  "package"
+  "toolkit"
  ],
- "title": "tool-package",
+ "title": "toolkit",
  "type": "object"
 }
 """)

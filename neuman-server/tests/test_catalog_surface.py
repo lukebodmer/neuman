@@ -515,7 +515,7 @@ def test_startup_reapplies_a_presets_facts_and_stores_them(monkeypatch, tmp_path
     stale["context_tokens"] = 131072
     stale["max_tokens"] = 4096
     baseline = {
-        "schema_version": 2,
+        "schema_version": 3,
         "defaults": {},
         "roles": {},
         "users": [],
@@ -547,7 +547,7 @@ def test_a_fresh_database_starts_with_an_empty_baseline_and_prompt(monkeypatch, 
     surface.settings.values.clear()
     with surface.client():
         assert surface.services.baseline == {
-            "schema_version": 2,
+            "schema_version": 3,
             "defaults": {},
             "roles": {},
             "users": [],
@@ -871,15 +871,15 @@ def test_a_model_names_its_maker(operator):
     assert models["DeepSeek-V4.1-Flash-1214"]["logo"] == "deepseek"
 
 
-# -- tool packages (D101) ------------------------------------------------------
+# -- toolkits (D149) ------------------------------------------------------
 
 
-def test_the_tools_page_lists_built_in_tools_and_the_shipped_packages(operator):
+def test_the_tools_page_lists_built_in_tools_and_the_shipped_toolkits(operator):
     """From the shipped `tools/` tree, not a fixture: what the operator is offered."""
 
-    body = operator.get("/admin/tool-packages").json()
+    body = operator.get("/admin/toolkits").json()
 
-    blender = {package["id"]: package for package in body["packages"]}["blender"]
+    blender = {toolkit["id"]: toolkit for toolkit in body["toolkits"]}["blender"]
     assert blender["enabled"] is False
     assert blender["requires"]["name"] == "Blender"
     assert blender["host"] is True
@@ -893,34 +893,34 @@ def test_the_tools_page_lists_built_in_tools_and_the_shipped_packages(operator):
     assert "env_probe" not in builtin, "a diagnostic is not something an operator enables"
 
 
-def test_enabling_a_package_writes_the_baseline_and_grants_nothing(surface, operator):
-    """`packages` gains the id, every role is untouched, and the change is recorded."""
+def test_enabling_a_toolkit_writes_the_baseline_and_grants_nothing(surface, operator):
+    """`toolkits` gains the id, every role is untouched, and the change is recorded."""
 
     roles_before = surface.services.baseline.get("roles")
 
-    response = operator.put("/admin/tool-packages/blender", json={"enabled": True})
+    response = operator.put("/admin/toolkits/blender", json={"enabled": True})
     assert response.status_code == 200, response.text
-    assert surface.services.baseline["packages"] == ["blender"]
+    assert surface.services.baseline["toolkits"] == ["blender"]
     assert surface.services.baseline.get("roles") == roles_before
-    assert surface.audit.rows[-1].action == "settings.tool_package_enabled"
-    listed = operator.get("/admin/tool-packages").json()["packages"]
-    assert {package["id"]: package for package in listed}["blender"]["enabled"] is True
+    assert surface.audit.rows[-1].action == "settings.toolkit_enabled"
+    listed = operator.get("/admin/toolkits").json()["toolkits"]
+    assert {toolkit["id"]: toolkit for toolkit in listed}["blender"]["enabled"] is True
 
-    response = operator.put("/admin/tool-packages/blender", json={"enabled": False})
+    response = operator.put("/admin/toolkits/blender", json={"enabled": False})
     assert response.status_code == 200, response.text
-    assert surface.services.baseline["packages"] == []
-    assert surface.audit.rows[-1].action == "settings.tool_package_disabled"
+    assert surface.services.baseline["toolkits"] == []
+    assert surface.audit.rows[-1].action == "settings.toolkit_disabled"
 
 
-def test_a_package_neuman_does_not_ship_cannot_be_enabled(surface, operator):
-    response = operator.put("/admin/tool-packages/blender2", json={"enabled": True})
+def test_a_toolkit_neuman_does_not_have_cannot_be_enabled(surface, operator):
+    response = operator.put("/admin/toolkits/blender2", json={"enabled": True})
     assert response.status_code == 404
     assert (
-        "packages" not in surface.services.baseline or not surface.services.baseline["packages"]
+        "toolkits" not in surface.services.baseline or not surface.services.baseline["toolkits"]
     )
 
 
-def test_only_an_operator_enables_a_package(monkeypatch, surface, client):
+def test_only_an_operator_enables_a_toolkit(monkeypatch, surface, client):
     as_peer(monkeypatch, client, 1001, "alice")
-    response = client.put("/admin/tool-packages/blender", json={"enabled": True})
+    response = client.put("/admin/toolkits/blender", json={"enabled": True})
     assert response.status_code == 403

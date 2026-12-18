@@ -34,8 +34,13 @@ python3.pkgs.buildPythonApplication {
   format = "pyproject";
 
   # `websockets` is the transport: the daemon holds one authenticated socket to
-  # the core, and it is pure Python, so the client stays portable.
-  propagatedBuildInputs = [ python3.pkgs.websockets ];
+  # the core, and it is pure Python, so the client stays portable. `cryptography`
+  # verifies extension bundles (D150); an extension's signature is checked before
+  # a byte of it is installed.
+  propagatedBuildInputs = [
+    python3.pkgs.cryptography
+    python3.pkgs.websockets
+  ];
 
   nativeBuildInputs = [
     python3.pkgs.setuptools

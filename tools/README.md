@@ -52,18 +52,18 @@ without one (D5).
 | `canvas` | — | no | no |
 | `session_query` | — | no | no |
 
-The `blender` and `slicer` rows are their packages: shipped like the rest,
+The `blender` and `slicer` rows are their toolkits: shipped like the rest,
 present only on an appliance that has enabled them (below).
 
-## Packages
+## Toolkits
 
-`packages/<id>.toml` groups tools an operator enables together for the whole
-appliance, validated against `contracts/schemas/tool-package.schema.json`
-(D101). A tool no package names is built in. A package may declare a program
+`toolkits/<id>.toml` groups tools an operator enables together for the whole
+appliance, validated against `contracts/schemas/toolkit.schema.json`
+(D101, D149). A tool no toolkit names is built in. A toolkit may declare a program
 the person installs (`requires`) — never downloaded, and refused by name when
 missing — and a `host` the client starts on demand, whose `exec` lives in
 `bin/` like any tool's and is named by no manifest, so no dispatch can run it.
-`blender` and `slicer` are the two there are: their hosts are
+`blender` and `slicer` are the two shipped ones: their hosts are
 `bin/blender_host.py` and `bin/slicer_host.py`, installed as
 `neuman-blender-host` and `neuman-slicer-host`, and what each loads into its
 application is `lib/blender_addon.py` and `lib/slicer_startup.py`.

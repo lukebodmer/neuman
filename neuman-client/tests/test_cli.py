@@ -117,6 +117,9 @@ def test_ui_url_is_written_only_after_the_ui_binds(tmp_path, monkeypatch):
         def retry(self) -> None:
             pass
 
+        def reload_extensions(self) -> None:
+            pass
+
         async def watch_build(self, _restart, **_kwargs) -> None:
             # Only a package installed under the process makes this finish.
             await asyncio.Event().wait()
@@ -173,6 +176,9 @@ def test_a_client_with_no_address_serves_the_login_card(tmp_path, monkeypatch):
             self.link = Link(client_release=__version__, client_rpc=1)
 
         def retry(self) -> None:
+            pass
+
+        def reload_extensions(self) -> None:
             pass
 
         async def watch_build(self, _restart, **_kwargs) -> None:

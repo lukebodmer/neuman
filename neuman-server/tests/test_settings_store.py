@@ -39,7 +39,7 @@ def test_a_jsonb_string_is_not_decoded_again():
 
 
 def test_a_jsonb_object_comes_back_as_an_object():
-    baseline = {"schema_version": 2, "roles": {}}
+    baseline = {"schema_version": 3, "roles": {}}
     store = SettingsStore(_Conn({"value": baseline}))
     assert asyncio.run(store.get("baseline")) == baseline
 

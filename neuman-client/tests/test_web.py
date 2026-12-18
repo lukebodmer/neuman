@@ -5046,7 +5046,7 @@ def test_no_rule_in_the_stylesheet_carries_a_colour_literal():
     """
 
     offenders: list[str] = []
-    for sheet in ("neuman.css", "admin.css", "tasks.css"):
+    for sheet in ("neuman.css", "admin.css", "tasks.css", "extensions.css"):
         css = (WEB / sheet).read_text()
 
         # Comments carry prose about colours — including the literals this
@@ -5339,9 +5339,12 @@ def test_each_document_loads_the_palette_and_only_its_own_layout():
         markup = (WEB / page).read_text()
         links[page] = re.findall(r'<link rel="stylesheet" href="[^"]*?([^"/]+\.css)"', markup)
 
-    assert links["index.html"] == ["palette.css", "neuman.css", "tasks.css"], links[
-        "index.html"
-    ]
+    assert links["index.html"] == [
+        "palette.css",
+        "neuman.css",
+        "tasks.css",
+        "extensions.css",
+    ], links["index.html"]
     assert links["admin.html"] == ["palette.css", "admin.css"], links["admin.html"]
 
 
@@ -5782,17 +5785,17 @@ def test_the_model_pane_rides_with_the_identity_and_saves_on_a_press():
     assert '$("pref-instructions-save").onclick = saveInstructions;' in script
 
 
-def test_the_tool_chooser_draws_packages_as_buttons_and_built_ins_as_rows():
+def test_the_tool_chooser_draws_toolkits_as_buttons_and_built_ins_as_rows():
     """The Tools page's shape, in the composer's chooser (D101, D120).
 
-    A package is a card with its mark and its tools as toggle buttons; a
+    A toolkit is a card with its mark and its tools as toggle buttons; a
     built-in tool stays one checkbox. Both are painted by one function, because
-    two renderings of the same catalog is how a package's tools come to be
+    two renderings of the same catalog is how a toolkit's tools come to be
     grouped one way in the popup and another way in Settings.
 
     The per-tool buttons are not decoration: `blender_view` without `blender`
-    is the read-only/asking split the package was built around (D100), so a
-    single package-level switch would take a real choice away.
+    is the read-only/asking split the toolkit was built around (D100), so a
+    single toolkit-level switch would take a real choice away.
     """
 
     markup = (WEB / "index.html").read_text()
@@ -5804,7 +5807,7 @@ def test_the_tool_chooser_draws_packages_as_buttons_and_built_ins_as_rows():
     assert 'paintToolChooser($("tools-rows"' in script, "the popup does not use it"
     assert "paintToolChooser(host" in script, "Settings does not use the same painter"
 
-    # A package's tool is a button whose state is `aria-pressed`, not an input.
+    # A toolkit's tool is a button whose state is `aria-pressed`, not an input.
     assert 'el("button", "tool-toggle")' in script
     assert 'button.setAttribute("aria-pressed"' in script
     assert '.tool-toggle[aria-pressed="true"]' in css, "a switch has no on state"
@@ -5812,7 +5815,7 @@ def test_the_tool_chooser_draws_packages_as_buttons_and_built_ins_as_rows():
     # The supplied Blender mark is a PNG, tried after the SVG extension so a
     # future package can ship either without a second lookup table.
     assert (WEB / "logos" / "blender.png").is_file(), "the Blender mark is missing"
-    assert "logos/${pkg.id}.${types[attempt]}" in script
+    assert "logos/${toolkit.id}.${types[attempt]}" in script
 
 
 def test_the_tools_pane_sets_the_default_for_new_conversations():

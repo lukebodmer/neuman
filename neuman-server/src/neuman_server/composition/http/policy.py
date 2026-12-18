@@ -54,6 +54,7 @@ def policy_routes() -> list[Any]:
         # cannot be asked the question.
         Route("/api/policy/auto-accept", _set_auto_accept, methods=["PUT"]),
         Route("/api/tools", _my_tools, methods=["GET"]),
+        Route("/api/extensions", _my_extensions, methods=["GET"]),
         Route("/api/usage", _my_usage, methods=["GET"]),
     ]
 
@@ -289,12 +290,12 @@ async def _my_tools(request: Request) -> Response:
         )
 
     tools = []
-    # Package id -> the tool names actually in this account's surface. Derived
-    # from the tools appended below rather than from `catalog.packages()`
-    # directly: a disabled package is not installed, and a package whose every
-    # tool is an ungranted diagnostic is not shown either, so a package list
+    # Toolkit id -> the tool names actually in this account's surface. Derived
+    # from the tools appended below rather than from `catalog.toolkits()`
+    # directly: a disabled toolkit is not installed, and a toolkit whose every
+    # tool is an ungranted diagnostic is not shown either, so a toolkit list
     # built separately could offer a chooser row with no tools behind it.
-    package_tools: dict[str, list[str]] = {}
+    toolkit_tools: dict[str, list[str]] = {}
     catalog = services.registry.catalog
     for name in services.registry.names():
         manifest = services.registry.get(name)
@@ -307,7 +308,7 @@ async def _my_tools(request: Request) -> Response:
         # over it and nothing on screen saying it exists.
         if manifest.diagnostic and not decision.allowed:
             continue
-        package = catalog.package_of(name)
+        toolkit = catalog.toolkit_of(name)
         tools.append(
             {
                 "name": name,
@@ -329,28 +330,85 @@ async def _my_tools(request: Request) -> Response:
                 "allowed": decision.allowed,
                 "reason": decision.reason,
                 # None for a built-in. The chooser draws built-ins as one
-                # checkbox each and a package's tools as the package's buttons
-                # (D120); the id is what groups them.
-                "package": package,
+                # checkbox each and a toolkit's tools as the toolkit's buttons
+                # (D120); the id is what groups them. `package` is the shipped
+                # pre-rename name, answered beside `toolkit` for one release
+                # (D149).
+                "toolkit": toolkit,
+                "package": toolkit,
             }
         )
-        if package is not None:
-            package_tools.setdefault(package, []).append(name)
+        if toolkit is not None:
+            toolkit_tools.setdefault(toolkit, []).append(name)
 
-    # The packages with a tool in the list, in the catalog's own order. Only the
+    # The toolkits with a tool in the list, in the catalog's own order. Only the
     # facts a chooser needs: the title and mark identify it, and the summary is
     # its hover text. `requires` and the tools' full manifests are the admin
     # page's job, not a user choosing what this conversation may do.
-    packages = [
+    toolkits = [
         {
-            "id": package.id,
-            "title": package.title,
-            "summary": package.summary,
-            "publisher": package.publisher,
-            "tools": package_tools[package.id],
+            "id": toolkit.id,
+            "title": toolkit.title,
+            "summary": toolkit.summary,
+            "publisher": toolkit.publisher,
+            "tools": toolkit_tools[toolkit.id],
+            # None for a shipped toolkit, the id for one an installed
+            # extension provides (D150). The client uses it to know which
+            # extension's panel a toolkit belongs to.
+            "extension": catalog.extension_of_toolkit(toolkit.id),
         }
-        for package in catalog.packages()
-        if package.id in package_tools
+        for toolkit in catalog.toolkits()
+        if toolkit.id in toolkit_tools
     ]
 
-    return JSONResponse({"tools": tools, "packages": packages})
+    return JSONResponse({"tools": tools, "toolkits": toolkits, "packages": toolkits})
+
+
+async def _my_extensions(request: Request) -> Response:
+    """Extensions offered to this account: enabled, and granting it a tool.
+
+    Metadata only, and never a bundle: the client fetches a bundle from the
+    publisher's own address and verifies its signature against its own trust
+    list (D150). This route tells the person what is on offer and where the
+    signed archive lives; a compromised appliance cannot make an unsigned
+    bundle install by naming it here.
+    """
+
+    from starlette.responses import JSONResponse
+
+    services = services_of(request)
+
+    async with connection(request) as conn:
+        try:
+            principal = await require_principal(request, conn)
+        except Unauthorized as exc:
+            return JSONResponse({"error": exc.reason}, status_code=exc.status)
+
+        policy = await preview_policy(
+            principal.name,
+            source=services.policy_source(),
+            directory=services.directory,
+            grants=GrantStore(conn),
+        )
+
+    catalog = services.registry.catalog
+    enabled = set((services.baseline or {}).get("toolkits") or [])
+    granted = set(policy.tools)
+    offered = []
+    for extension in catalog.extensions():
+        its = [
+            toolkit
+            for toolkit in catalog.toolkits()
+            if catalog.extension_of_toolkit(toolkit.id) == extension.id
+        ]
+        offered_toolkits = [
+            toolkit.id
+            for toolkit in its
+            if toolkit.id in enabled and any(name in granted for name in toolkit.tools)
+        ]
+        if not offered_toolkits:
+            continue
+        item = extension.to_json()
+        item["toolkits"] = offered_toolkits
+        offered.append(item)
+    return JSONResponse({"extensions": offered})

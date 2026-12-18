@@ -108,7 +108,10 @@ providers.
 Every model Neuman supports is a tile, under **On this machine** for models that
 run on your own GPU and **Cloud** for hosted ones. Choose a tile to add it,
 under the name people will see. Adding a model grants it to nobody; a role's
-**Models** decides who may use it.
+**Models** decides who may use it. Removing a model also removes it from the
+defaults, from every role's **Models** and from every account's policy overlay,
+so a stale grant cannot outlive the model. A saved task or a conversation that
+named the model is not rewritten; using it is refused with a clear message.
 
 A local model's tile downloads and verifies its weights, and says what running
 it here would cost: it runs on the cards, it runs with little room beside the
@@ -129,10 +132,11 @@ one without switching. [Setup](setup.md#6-local-models) has the details.
 
 ### Tools
 
-Built-in tools, and **packages**: optional sets of tools, such as Blender or 3D Slicer, that
-you turn on for the whole appliance. Each package says what it does and what a
-person needs installed to use it. Enabling a package grants its tools to nobody;
-add them to a role. [Tools](tools.md) describes every tool.
+Built-in tools, and **toolkits**: optional sets of tools, such as Blender or 3D Slicer,
+that you turn on for the whole appliance. Each toolkit says what it does and what a
+person needs installed to use it. Enabling a toolkit grants its tools to nobody;
+add them to a role. Extensions add toolkits too; install one with
+`neuman-admin extension install <bundle>` and its toolkits appear here (D150). [Tools](tools.md) describes every tool.
 
 ### Prompt
 

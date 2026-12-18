@@ -520,8 +520,8 @@ class FakeRegistry:
         catalog: Any = None,
     ) -> None:
         self.tools = {item.name: item for item in manifests}
-        # Tool name -> the package holding it, for tools shipped but switched off.
-        self.packages = dict(withheld or {})
+        # Tool name -> the toolkit holding it, for tools shipped but switched off.
+        self.toolkits = dict(withheld or {})
         # The full catalog, for the Tools page. The surface hands it the shipped
         # `tools/` tree: a page tested against a fixture catalog would prove only
         # that the fixture agrees with the page.
@@ -537,7 +537,7 @@ class FakeRegistry:
         return len(self.tools)
 
     def withheld(self, name: str) -> str | None:
-        return self.packages.get(name) if name not in self.tools else None
+        return self.toolkits.get(name) if name not in self.tools else None
 
 
 # -- audit ------------------------------------------------------------------

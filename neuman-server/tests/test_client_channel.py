@@ -211,7 +211,7 @@ def test_a_good_hello_registers_the_client_and_is_answered(surface, client):
             "user": "alice",
             "machine": {"label": "ernest", "kind": "client"},
             "release": __version__,
-            "rpc_versions": [2],
+            "rpc_versions": [2, 3],
             "minimum_client": {"release": "0.1.1", "rpc": 2},
         }
         (connection,) = surface.services.execution.connections
@@ -258,10 +258,10 @@ def test_a_shape_this_build_does_not_speak_is_refused_with_both_ends(surface, cl
             assert message["type"] == "error"
             assert message["code"] == "version_mismatch"
             assert "99" in message["message"], message
-            assert message["versions"]["accepted"] == [2]
+            assert message["versions"]["accepted"] == [2, 3]
             assert message["versions"]["server"] == {
                 "release": __version__,
-                "rpc": 2,
+                "rpc": 3,
             }
             assert message["versions"]["client"] == {"release": "0.1.0", "rpc": 99}
             socket.receive_json()

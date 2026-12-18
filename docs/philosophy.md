@@ -93,10 +93,12 @@ verifiable, not promised.
 
 Neuman is open source, and it is meant to grow. It is modular: a tool is a
 manifest declaring what it needs plus a program the person's machine runs, and
-a set of related tools ships as a **package** an administrator switches on from
-the administration page. Packages let the agent work in the applications your
-people already use, alongside them, so new toolsets can be added as your work
-calls for them and left out when it does not.
+a set of related tools ships as a **toolkit** an administrator switches on from
+the administration page. A **extension** adds toolkits that do not ship in the
+release, installed on each machine by the people who own it (D150). They let
+the agent work in the applications your people already use, alongside them, so
+new toolsets can be added as your work calls for them and left out when it
+does not.
 
 The point is that a business should be able to make Neuman fit exactly the work
 it does, and that every addition goes through the same gate, the same

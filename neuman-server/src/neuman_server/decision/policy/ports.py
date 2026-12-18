@@ -90,14 +90,14 @@ class ToolManifest(Protocol):
 
 
 class ToolRegistry(Protocol):
-    """The set of tools this appliance has: built in, or in an enabled package."""
+    """The set of tools this appliance has: built in, or in an enabled toolkit."""
 
     def get(self, name: str) -> ToolManifest | None: ...
 
     def names(self) -> Sequence[str]: ...
 
     def withheld(self, name: str) -> str | None:
-        """The package a shipped tool is in, when that package is not enabled.
+        """The toolkit a shipped tool is in, when that toolkit is not enabled.
 
         None for a tool that is present, built in, or not shipped at all.
         """

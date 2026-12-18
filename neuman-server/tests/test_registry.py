@@ -161,10 +161,10 @@ def test_names_are_returned_in_a_stable_order(tmp_path):
     assert list(load_registry(tmp_path).names()) == ["alpha", "zeta"]
 
 
-# -- tool packages (D101) ------------------------------------------------------
+# -- toolkits (D101, D149) ------------------------------------------------------
 
-PACKAGE = """
-[package]
+TOOLKIT = """
+[toolkit]
 id = "reading"
 title = "Reading"
 summary = "Read files"
@@ -174,23 +174,23 @@ tools = ["fs_read"]
 """
 
 
-def _package(tmp_path, name: str, body: str) -> None:
-    directory = tmp_path / "packages"
+def _toolkit(tmp_path, name: str, body: str) -> None:
+    directory = tmp_path / "toolkits"
     directory.mkdir(exist_ok=True)
     (directory / f"{name}.toml").write_text(body)
 
 
-def test_a_package_tool_is_present_only_while_its_package_is_enabled(tmp_path):
+def test_a_toolkit_tool_is_present_only_while_its_toolkit_is_enabled(tmp_path):
     """The live view follows `enabled()` on every read, not once (docs/security-model.md).
 
-    A package switched off in the panel must be gone from the next step's gate,
+    A toolkit switched off in the panel must be gone from the next step's gate,
     the way a revoked grant is; a view that captured the set at construction
     would keep it until a restart.
     """
 
     _write(tmp_path, "fs_read", VALID)
     _write(tmp_path, "fs_list", VALID.replace('"fs_read"', '"fs_list"'))
-    _package(tmp_path, "reading", PACKAGE)
+    _toolkit(tmp_path, "reading", TOOLKIT)
     enabled: list[str] = []
     installed = load_registry(tmp_path).installed(lambda: enabled)
 
@@ -205,20 +205,20 @@ def test_a_package_tool_is_present_only_while_its_package_is_enabled(tmp_path):
     assert installed.withheld("fs_read") is None
 
 
-def test_a_granted_tool_in_a_disabled_package_is_refused_by_name(tmp_path):
-    """`package_not_enabled`, not `unknown_tool`: the remedy is the Tools page."""
+def test_a_granted_tool_in_a_disabled_toolkit_is_refused_by_name(tmp_path):
+    """`toolkit_not_enabled`, not `unknown_tool`: the remedy is the Tools page."""
 
     from neuman_server.decision.policy import gate
     from neuman_server.decision.policy.compose import EffectivePolicy
 
     _write(tmp_path, "fs_read", VALID)
-    _package(tmp_path, "reading", PACKAGE)
+    _toolkit(tmp_path, "reading", TOOLKIT)
     enabled: list[str] = []
     installed = load_registry(tmp_path).installed(lambda: enabled)
     policy = EffectivePolicy(tools=("fs_read",), files_read=("/srv",))
 
     decision = gate.check("fs_read", policy, installed)
-    assert decision.reason == "package_not_enabled", decision
+    assert decision.reason == "toolkit_not_enabled", decision
     assert gate.grantable(policy, installed) == []
 
     enabled.append("reading")
@@ -228,25 +228,25 @@ def test_a_granted_tool_in_a_disabled_package_is_refused_by_name(tmp_path):
 @pytest.mark.parametrize(
     ("file", "body", "problem"),
     [
-        ("other", PACKAGE, "does not match its file"),
-        ("reading", PACKAGE.replace('["fs_read"]', '["fs_missing"]'), "has no manifest"),
-        ("reading", PACKAGE.replace('"neuman"', '"acme"'), "violates its schema"),
+        ("other", TOOLKIT, "does not match its file"),
+        ("reading", TOOLKIT.replace('["fs_read"]', '["fs_missing"]'), "has no manifest"),
+        ("reading", TOOLKIT.replace('"neuman"', '"acme"'), "violates its schema"),
     ],
 )
-def test_a_package_that_does_not_fit_the_tree_fails_the_registry(tmp_path, file, body, problem):
+def test_a_toolkit_that_does_not_fit_the_tree_fails_the_registry(tmp_path, file, body, problem):
     """Fails closed as a whole, as a bad manifest does."""
 
     _write(tmp_path, "fs_read", VALID)
-    _package(tmp_path, file, body)
+    _toolkit(tmp_path, file, body)
     with pytest.raises(RegistryError, match=problem):
         load_registry(tmp_path)
 
 
-def test_a_tool_in_two_packages_fails_the_registry(tmp_path):
-    """It would be present while either is on, which neither package says."""
+def test_a_tool_in_two_toolkits_fails_the_registry(tmp_path):
+    """It would be present while either is on, which neither toolkit says."""
 
     _write(tmp_path, "fs_read", VALID)
-    _package(tmp_path, "reading", PACKAGE)
-    _package(tmp_path, "again", PACKAGE.replace('id = "reading"', 'id = "again"'))
+    _toolkit(tmp_path, "reading", TOOLKIT)
+    _toolkit(tmp_path, "again", TOOLKIT.replace('id = "reading"', 'id = "again"'))
     with pytest.raises(RegistryError, match="already in"):
         load_registry(tmp_path)

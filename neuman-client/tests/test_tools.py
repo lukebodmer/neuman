@@ -505,8 +505,8 @@ def test_the_shipped_unbounded_tools_persist_and_the_pagers_do_not(tmp_path):
         assert not host.tool(name).persist_output, name
 
 
-def _package_tree(tmp_path: Path, requires: str) -> tuple[Path, Path]:
-    """One package with one tool and a host, as the shipped tree lays it out."""
+def _toolkit_tree(tmp_path: Path, requires: str) -> tuple[Path, Path]:
+    """One toolkit with one tool and a host, as the shipped tree lays it out."""
 
     manifests = tmp_path / "manifests"
     bin_dir = tmp_path / "bin"
@@ -515,22 +515,22 @@ def _package_tree(tmp_path: Path, requires: str) -> tuple[Path, Path]:
         "scene",
         '[tool]\nname = "scene"\nexec = "scene"\nwait_ms = 30000\nmax_output_bytes = 4096\n',
     )
-    (manifests / "packages").mkdir()
-    (manifests / "packages" / "studio.toml").write_text(
-        '[package]\nid = "studio"\ntools = ["scene"]\n'
-        f'[package.requires]\nprogram = "{requires}"\nname = "Studio"\n'
+    (manifests / "toolkits").mkdir()
+    (manifests / "toolkits" / "studio.toml").write_text(
+        '[toolkit]\nid = "studio"\ntools = ["scene"]\n'
+        f'[toolkit.requires]\nprogram = "{requires}"\nname = "Studio"\n'
         'url = "https://studio.example/download"\n'
-        '[package.host]\nexec = "studio-host"\n',
+        '[toolkit.host]\nexec = "studio-host"\n',
         encoding="utf-8",
     )
     _install(bin_dir, "scene", "studio-host")
     return manifests, bin_dir
 
 
-def test_a_package_tool_whose_program_is_missing_says_what_to_install(tmp_path, monkeypatch):
+def test_a_toolkit_tool_whose_program_is_missing_says_what_to_install(tmp_path, monkeypatch):
     """The user installs the program; the refusal tells them which, and where (D101)."""
 
-    manifests, bin_dir = _package_tree(tmp_path, "studio-that-is-not-installed")
+    manifests, bin_dir = _toolkit_tree(tmp_path, "studio-that-is-not-installed")
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setenv("TMPDIR", str(tmp_path))
     host = ToolHost(manifests_dir=manifests, bin_dir=bin_dir)
@@ -542,10 +542,10 @@ def test_a_package_tool_whose_program_is_missing_says_what_to_install(tmp_path, 
     assert "Studio" in message and "https://studio.example/download" in message
 
 
-def test_a_package_tool_and_its_host_are_told_the_same_socket(tmp_path, monkeypatch):
+def test_a_toolkit_tool_and_its_host_are_told_the_same_socket(tmp_path, monkeypatch):
     """One value for both ends, chosen by the client, so they cannot drift."""
 
-    manifests, bin_dir = _package_tree(tmp_path, "sh")
+    manifests, bin_dir = _toolkit_tree(tmp_path, "sh")
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setenv("TMPDIR", str(tmp_path))
     host = ToolHost(manifests_dir=manifests, bin_dir=bin_dir)
@@ -603,7 +603,7 @@ def test_a_host_without_a_browser_does_not_advertise_browse(tmp_path):
 
 
 def test_a_built_in_tool_has_no_host(tmp_path):
-    manifests, bin_dir = _package_tree(tmp_path, "sh")
+    manifests, bin_dir = _toolkit_tree(tmp_path, "sh")
     _manifest(
         manifests,
         "fs_read",
@@ -615,11 +615,11 @@ def test_a_built_in_tool_has_no_host(tmp_path):
     assert host.host_for("fs_read") is None
 
 
-def test_the_shipped_packages_load_on_the_client(tmp_path, monkeypatch):
-    """The client reads the same `tools/packages/` the server validates (D2, D3).
+def test_the_shipped_toolkits_load_on_the_client(tmp_path, monkeypatch):
+    """The client reads the same `tools/toolkits/` the server validates (D2, D3).
 
     With no Blender on the PATH, a Blender tool is refused by name — which is
-    only possible if the client knows the tool is in the package.
+    only possible if the client knows the tool is in the toolkit.
     """
 
     monkeypatch.setenv("PATH", str(tmp_path))

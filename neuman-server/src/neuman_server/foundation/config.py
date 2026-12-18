@@ -95,6 +95,13 @@ class Settings:
     # The tool registry: <registry_dir>/<name>/manifest.toml.
     registry_dir: Path = Path("/etc/neuman/registry")
 
+    # Extensions (D150) are signed bundles installed on each half. The server
+    # reads their manifests from `state_dir / "extensions"` and never runs
+    # their programs. The pinned publisher key is a deployment value (base64 of
+    # the raw Ed25519 key), never one the server hands a client; empty means no
+    # first-party key is pinned yet, as the Sparkle key began (D141).
+    extension_public_key: str = ""
+
     # HTTP surface.
     bind: str = "127.0.0.1"
     port: int = 8443
@@ -182,6 +189,18 @@ class Settings:
         return self.state_dir / "policies"
 
     @property
+    def extensions_dir(self) -> Path:
+        """Where installed extension bundles live on the server (D150)."""
+
+        return self.state_dir / "extensions"
+
+    @property
+    def extension_keys_path(self) -> Path:
+        """The publisher keys this server's operator has trusted (D150)."""
+
+        return self.state_dir / "extension-keys.json"
+
+    @property
     def secrets_dir(self) -> Path:
         """Where provider keys entered in the administration page are kept (D77).
 
@@ -235,6 +254,7 @@ class Settings:
             audit_mirror_path=path("NEUMAN_AUDIT_MIRROR", "/var/log/neuman/audit.jsonl"),
             admin_socket=path("NEUMAN_ADMIN_SOCKET", "/run/neuman/admin/admin.sock"),
             registry_dir=path("NEUMAN_REGISTRY_DIR", "/etc/neuman/registry"),
+            extension_public_key=source.get("NEUMAN_EXTENSION_PUBLIC_KEY") or "",
             bind=source.get("NEUMAN_BIND") or "127.0.0.1",
             port=integer("NEUMAN_PORT", 8443),
             public_name=_public_name(source.get("NEUMAN_PUBLIC_NAME") or ""),
@@ -298,6 +318,7 @@ class Settings:
 
         self.state_dir.mkdir(mode=0o750, parents=True, exist_ok=True)
         self.overlay_dir.mkdir(mode=0o750, parents=True, exist_ok=True)
+        self.extensions_dir.mkdir(mode=0o750, parents=True, exist_ok=True)
         # `mode` applies only when the directory is created, and the umask can
         # narrow it further but never widen it; the chmod makes an existing one
         # right too, since a key directory anyone can list is half a leak.

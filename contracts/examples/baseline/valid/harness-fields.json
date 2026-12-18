@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "defaults": {"auto_accept": "safe", "max_iterations": 20},
   "roles": {
     "engineer": {"models": ["anthropic/claude-opus-5"], "tokens_daily": 200000, "auto_accept": "yolo"},

@@ -7,7 +7,7 @@ name = "neuman-client"
 version = "0.5.1"
 description = "Run Neuman's tools on the user's own machine"
 requires-python = ">=3.12"
-dependencies = ["websockets"]
+dependencies = ["cryptography>=42", "websockets"]
 
 [project.scripts]
 neuman-client = "neuman_client.cli:main"

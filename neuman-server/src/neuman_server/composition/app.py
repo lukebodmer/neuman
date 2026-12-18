@@ -56,7 +56,7 @@ _log = get_logger("neuman.server")
 
 # What a fresh database starts with: no policy and no catalog. `providers` and
 # `models` are optional in the schema and absent reads as empty.
-EMPTY_BASELINE: dict[str, Any] = {"schema_version": 2, "defaults": {}, "roles": {}, "users": []}
+EMPTY_BASELINE: dict[str, Any] = {"schema_version": 3, "defaults": {}, "roles": {}, "users": []}
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,7 +96,7 @@ class Services:
 
     settings: Settings
     database: Database
-    # The tools present now: built in, and those of every package the live
+    # The tools present now: built in, and those of every toolkit the live
     # baseline enables (D101). The full catalog is `registry.catalog`.
     registry: InstalledRegistry
     directory: DatabaseDirectory
@@ -368,7 +368,7 @@ def build_services(settings: Settings) -> Services:
     """Construct every adapter from settings. No I/O beyond reading the registry."""
 
     try:
-        catalog = load_registry(settings.registry_dir)
+        catalog = load_registry(settings.registry_dir, settings.extensions_dir)
     except RegistryError as exc:
         # Fail closed and loudly: an appliance with no valid tool set should not
         # come up pretending it can work (docs/decisions.md D5).
@@ -389,7 +389,7 @@ def build_services(settings: Settings) -> Services:
         database=database,
         # Reads `services.baseline` on every call, so the view follows each
         # admin write: the name is bound below, before anything can call it.
-        registry=catalog.installed(lambda: (services.baseline or {}).get("packages") or ()),
+        registry=catalog.installed(lambda: (services.baseline or {}).get("toolkits") or ()),
         directory=DatabaseDirectory(database),
         passwords=Argon2Passwords(),
         execution=ClientHub(),

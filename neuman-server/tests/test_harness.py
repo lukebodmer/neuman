@@ -5247,7 +5247,7 @@ def _catalog(**overrides):
     from neuman_server.decision.harness.catalog import ModelCatalog
 
     baseline = {
-        "schema_version": 2,
+        "schema_version": 3,
         "defaults": {},
         "roles": {},
         "users": [],

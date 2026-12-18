@@ -1,0 +1,335 @@
+"""Client extensions: verification, install, trust, tool host and local API (D150)."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import hashlib
+import io
+import json
+import shutil
+import tarfile
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+from neuman_client import extensions as store
+from neuman_client.extensions import (
+    ExtensionError,
+    UntrustedKey,
+    bundle_digest,
+    install_archive,
+    install_from_dir,
+    list_installed,
+    load_extension,
+    read_data,
+    read_manifest,
+    remove_installed,
+    sign_payload,
+)
+from neuman_client.session import Session
+from neuman_client.tools import MissingProgram, ToolHost
+from neuman_client.ui import UiServer
+
+REPO = Path(__file__).resolve().parents[2]
+SECURITY = REPO / "extensions" / "security"
+TOKEN = "a" * 32
+
+
+def _make_writable(root: Path) -> None:
+    """Copies from the Nix store inherit its read-only modes; tests edit them."""
+
+    root.chmod(0o755)
+    for path in root.rglob("*"):
+        if path.is_dir():
+            path.chmod(0o755)
+        elif path.stat().st_mode & 0o111:
+            path.chmod(0o755)
+        else:
+            path.chmod(0o644)
+
+
+def _key() -> tuple[Ed25519PrivateKey, str]:
+    key = Ed25519PrivateKey.generate()
+    public = base64.b64encode(
+        key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    ).decode("ascii")
+    return key, public
+
+
+def _signed_bundle(tmp_path: Path) -> tuple[Path, str]:
+    root = tmp_path / "security"
+    shutil.copytree(SECURITY, root)
+    _make_writable(root)
+    key, public = _key()
+    document = read_manifest(root)
+    section = document["extension"]
+    payload = sign_payload(str(section["id"]), str(section["version"]), bundle_digest(root))
+    (root / "extension.sig").write_text(
+        json.dumps(
+            {
+                "algorithm": "ed25519",
+                "public_key": public,
+                "signature": base64.b64encode(key.sign(payload)).decode("ascii"),
+            }
+        ),
+        encoding="utf-8",
+    )
+    return root, store.fingerprint(public)
+
+
+def _archive(root: Path) -> bytes:
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+        for path in sorted(root.rglob("*")):
+            archive.add(path, arcname=path.relative_to(root).as_posix(), recursive=False)
+    return buffer.getvalue()
+
+
+def test_installing_needs_the_person_to_trust_the_key(tmp_path):
+    root, key_fp = _signed_bundle(tmp_path)
+    state = tmp_path / "state"
+
+    with pytest.raises(UntrustedKey) as refused:
+        install_from_dir(state, root)
+    assert refused.value.fingerprint == key_fp
+    assert list_installed(state) == []
+
+    installed = install_from_dir(state, root, trust=key_fp)
+    assert installed.id == "security"
+    assert installed.fingerprint == key_fp
+    assert [item.id for item in list_installed(state)] == ["security"]
+    assert store.read_trusted_keys(state) == {key_fp: installed.public_key}
+    assert (state / "extensions" / "security" / "extension.sig").is_file()
+
+
+def test_a_pinned_key_installs_without_the_fingerprint(tmp_path, monkeypatch):
+    root, _key_fp = _signed_bundle(tmp_path)
+    record = json.loads((root / "extension.sig").read_text())
+    monkeypatch.setenv(store.PINNED_KEY_ENV, record["public_key"])
+    installed = install_from_dir(tmp_path / "state", root)
+    assert installed.id == "security"
+
+
+def test_a_tampered_bundle_is_refused(tmp_path):
+    root, _key_fp = _signed_bundle(tmp_path)
+    path = root / "bin" / "net_scan"
+    path.write_text(path.read_text() + "\nprint('x')\n", encoding="utf-8")
+    with pytest.raises(ExtensionError, match="signature does not match"):
+        load_extension(root)
+
+
+def test_an_archive_installs_and_a_traversal_is_refused(tmp_path):
+    root, key_fp = _signed_bundle(tmp_path)
+    installed = install_archive(tmp_path / "state", _archive(root), trust=key_fp)
+    assert installed.id == "security"
+
+    bad = io.BytesIO()
+    with tarfile.open(fileobj=bad, mode="w:gz") as archive:
+        info = tarfile.TarInfo("../escape")
+        info.size = 1
+        archive.addfile(info, io.BytesIO(b"x"))
+    with pytest.raises(ExtensionError, match="unsafe path"):
+        install_archive(tmp_path / "state2", bad.getvalue())
+
+
+def test_remove_removes_the_bundle_and_its_data(tmp_path):
+    root, key_fp = _signed_bundle(tmp_path)
+    state = tmp_path / "state"
+    install_from_dir(state, root, trust=key_fp)
+    data = store.data_dir(state, "security")
+    data.mkdir(parents=True, exist_ok=True)
+    (data / "net-scan.md").write_text("# scan\n", encoding="utf-8")
+
+    remove_installed(state, "security")
+    assert list_installed(state) == []
+    assert not data.exists()
+
+
+def test_the_tool_host_loads_extension_tools_and_their_data_directory(tmp_path):
+    root, key_fp = _signed_bundle(tmp_path)
+    state = tmp_path / "state"
+    install_from_dir(state, root, trust=key_fp)
+
+    host = ToolHost(
+        manifests_dir=REPO / "tools",
+        bin_dir=REPO / "tools" / "bin",
+        extensions_dir=state / "extensions",
+    )
+
+    assert "net_scan" in host.names() and "vuln_scan" in host.names()
+    assert (
+        host.tool_digests()["net_scan"]
+        == hashlib.sha256(
+            (root / "tools" / "net_scan" / "manifest.toml").read_bytes()
+        ).hexdigest()
+    )
+    assert host.panels() == [
+        {
+            "extension": "security",
+            "id": "security",
+            "title": "Security",
+            "toolkit": "security_net",
+        }
+    ]
+    command = host.command("net_scan", {"targets": ["127.0.0.1"]}, dispatch_id="d1")
+    assert command is not None
+    assert command.argv[0].endswith("/extensions/security/bin/net_scan")
+    assert command.env is not None
+    assert command.env["NEUMAN_EXTENSION_DATA_DIR"] == str(
+        state / "extensions-data" / "security"
+    )
+
+    with pytest.raises(MissingProgram, match="Nmap"):
+        host.host_for("net_scan")
+
+
+def test_panel_data_reads_only_text_and_newest_first(tmp_path):
+    state = tmp_path / "state"
+    data = store.data_dir(state, "security")
+    data.mkdir(parents=True, exist_ok=True)
+    (data / "old.md").write_text("# old\n", encoding="utf-8")
+    (data / "new.md").write_text("# new\n", encoding="utf-8")
+    (data / ".hidden").write_text("secret", encoding="utf-8")
+    (data / "binary.bin").write_bytes(b"\xff\xfe")
+
+    files = read_data(state, "security")
+    names = [entry["name"] for entry in files]
+    assert names[0] == "new.md"
+    assert set(names) >= {"new.md", "old.md"}
+    assert ".hidden" not in names and "binary.bin" not in names
+
+
+# -- the local API ------------------------------------------------------------
+
+
+def _get(ui: UiServer, path: str, *, cookie: str | None = None) -> tuple[int, bytes]:
+    request = Request(f"http://127.0.0.1:{ui.port}{path}")
+    if cookie:
+        request.add_header("Cookie", cookie)
+    try:
+        with urlopen(request, timeout=10) as response:
+            return response.status, response.read()
+    except HTTPError as error:
+        return error.code, error.read()
+
+
+async def test_the_local_api_lists_installed_extensions_and_their_reports(tmp_path):
+    root, key_fp = _signed_bundle(tmp_path)
+    state = tmp_path / "state"
+    install_from_dir(state, root, trust=key_fp)
+    data = store.data_dir(state, "security")
+    data.mkdir(parents=True, exist_ok=True)
+    (data / "net-scan.md").write_text("# Network scan\n", encoding="utf-8")
+
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "index.html").write_text("<h1>neuman</h1>", encoding="utf-8")
+    server = UiServer(
+        web_root=web,
+        server_url="",
+        session=Session(tmp_path / "session.json"),
+        token=TOKEN,
+        port=0,
+        extensions_dir=store.extensions_dir(state),
+    )
+    await server.start()
+    try:
+        cookie = f"neuman_client={TOKEN}"
+        status, body = await asyncio.to_thread(
+            _get, server, "/api/local/extensions", cookie=cookie
+        )
+        assert status == 200
+        installed = json.loads(body)["installed"]
+        assert [item["id"] for item in installed] == ["security"]
+        assert installed[0]["panel"]["title"] == "Security"
+
+        status, body = await asyncio.to_thread(
+            _get, server, "/api/local/extensions/security/data", cookie=cookie
+        )
+        assert status == 200
+        files = json.loads(body)["files"]
+        assert files[0]["name"] == "net-scan.md"
+        assert files[0]["media_type"] == "text/markdown"
+
+        status, _body = await asyncio.to_thread(
+            _get, server, "/api/local/extensions/nope/data", cookie=cookie
+        )
+        assert status == 404
+    finally:
+        await server.stop()
+
+
+def test_the_page_has_the_extensions_entry_and_no_extension_code_slot():
+    """D151: the client draws panels from data; extensions never ship JS."""
+
+    index = (REPO / "neuman-client" / "web" / "src" / "index.html").read_text()
+    script = (REPO / "neuman-client" / "web" / "src" / "extensions.js").read_text()
+
+    assert 'id="extensions-link"' in index
+    assert 'id="panel-view"' in index
+    assert "extensions.js" in index
+    assert "renderMarkdown(" in script
+    # The panel is text only; there is no innerHTML assignment for extension
+    # content and no dynamic script creation.
+    assert "innerHTML" not in script
+    assert 'createElement("script")' not in script
+
+
+def test_net_scan_runs_nmap_and_writes_the_panel_report(tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    fake = tmp_path / "nmap"
+    fake.write_text(
+        f"#!{sys.executable}\n"
+        "print('''<?xml version=\"1.0\"?><nmaprun><host>"
+        '<status state="up"/><address addr="192.0.2.10" addrtype="ipv4"/>'
+        '<hostnames><hostname name="host.example"/></hostnames>'
+        '<ports><port protocol="tcp" portid="22"><state state="open"/>'
+        '<service name="ssh" product="OpenSSH"/></port></ports>'
+        "</host></nmaprun>''')\n",
+        encoding="utf-8",
+    )
+    fake.chmod(0o755)
+    data = tmp_path / "data"
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}:{os.environ.get('PATH', '')}",
+        "NEUMAN_EXTENSION_DATA_DIR": str(data),
+    }
+    completed = subprocess.run(
+        [
+            sys.executable,
+            str(SECURITY / "bin" / "net_scan"),
+            json.dumps({"targets": ["192.0.2.10"], "ports": "22"}),
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=30,
+    )
+    assert completed.returncode == 0, completed.stderr
+    result = json.loads(completed.stdout)
+    assert result["hosts"][0]["ports"][0]["port"] == 22
+    assert (data / "net-scan.json").is_file()
+    assert "192.0.2.10" in (data / "net-scan.md").read_text(encoding="utf-8")
+
+    refused = subprocess.run(
+        [
+            sys.executable,
+            str(SECURITY / "bin" / "net_scan"),
+            json.dumps({"targets": ["-oN", "x"]}),
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=30,
+    )
+    assert refused.returncode == 2
+    assert "refusing target" in refused.stderr

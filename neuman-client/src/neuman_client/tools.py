@@ -15,15 +15,18 @@ section 3).
 
 from __future__ import annotations
 
+import hashlib
 import json
+import logging
 import os
 import shutil
 import tomllib
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .executor import Command
+from .extensions import ExtensionError, load_extension
 from .platform import (
     BROWSE_SOCKET_ENV,
     BROWSE_TAB_ENV,
@@ -31,6 +34,13 @@ from .platform import (
     HOST_SOCKET_ENV,
     host_socket,
 )
+
+_log = logging.getLogger("neuman_client.tools")
+
+# The data directory an extension's tools may write reports into (D151). The
+# client sets it for tools the extension provides; the panel reads the same
+# directory. Outside the extension's own directory, whose digest would change.
+EXTENSION_DATA_ENV = "NEUMAN_EXTENSION_DATA_DIR"
 
 __all__ = [
     "HostSpec",
@@ -55,7 +65,7 @@ class PathOutsideSurface(RuntimeError):
 
 
 class MissingProgram(RuntimeError):
-    """A tool package needs a program this machine does not have (D101).
+    """A tool toolkit needs a program this machine does not have (D101).
 
     Neuman never installs it. The message names the program and where to get
     it, and reaches the model as the dispatch's refusal, so the person is told
@@ -64,8 +74,8 @@ class MissingProgram(RuntimeError):
 
 
 @dataclass(frozen=True, slots=True)
-class Package:
-    """What the client needs to know about one tool package."""
+class Toolkit:
+    """What the client needs to know about one tool toolkit."""
 
     id: str
     tools: tuple[str, ...]
@@ -77,9 +87,9 @@ class Package:
 
 @dataclass(frozen=True, slots=True)
 class HostSpec:
-    """A package host the daemon should have running before a tool dials it."""
+    """A toolkit host the daemon should have running before a tool dials it."""
 
-    package: str
+    toolkit: str
     executable: Path
     socket: Path
     environment: dict[str, str]
@@ -108,6 +118,13 @@ class Tool:
     # Only a tool whose work is expected to outlive its wait declares this.
     background: bool = False
     daemon: bool = False
+    # Where this tool's `exec` resolves, when it is not the installation's own
+    # bin directory: an extension's tools run from the extension's `bin/`.
+    bin_dir: Path | None = None
+    # SHA-256 of the manifest file. Sent for extension tools in the handshake
+    # so the core can tell two installations of an extension apart (D150).
+    manifest_digest: str = ""
+    extension_id: str | None = None
 
 
 class ToolHost:
@@ -123,13 +140,21 @@ class ToolHost:
         browser: bool = True,
         spill_dir: str | Path | None = None,
         drops_dir: str | Path | None = None,
+        extensions_dir: str | Path | None = None,
     ) -> None:
         self._bin = Path(bin_dir)
         self._tools, self._server_native = _load(Path(manifests_dir))
-        self._packages = _load_packages(Path(manifests_dir) / "packages", self._tools)
-        self._package_of = {
-            tool: package for package in self._packages.values() for tool in package.tools
+        self._toolkits = _load_toolkits(Path(manifests_dir) / "toolkits", self._tools)
+        self._toolkit_of = {
+            tool: toolkit for toolkit in self._toolkits.values() for tool in toolkit.tools
         }
+        self._builtin_tools = dict(self._tools)
+        self._builtin_toolkits = dict(self._toolkits)
+        self._builtin_toolkit_of = dict(self._toolkit_of)
+        self._extensions_dir = Path(extensions_dir) if extensions_dir is not None else None
+        self._toolkit_bin: dict[str, Path] = {}
+        self._extension_panels: list[dict[str, str]] = []
+        self._reload_extensions()
         # Where `browse` finds the browser bridge. The client owns both ends —
         # the bridge it starts and the tool it runs — so it hands the path over
         # rather than letting the two default independently and drift.
@@ -161,6 +186,81 @@ class ToolHost:
         tool = self._tools.get(name)
         return tool if tool is not None and tool.daemon else None
 
+    def _reload_extensions(self) -> None:
+        """Rebuild the tool set from built-ins plus installed extensions."""
+
+        self._tools = dict(self._builtin_tools)
+        self._toolkits = dict(self._builtin_toolkits)
+        self._toolkit_of = dict(self._builtin_toolkit_of)
+        self._toolkit_bin = {}
+        self._extension_panels = []
+        root = self._extensions_dir
+        if root is None or not root.is_dir():
+            return
+        for child in sorted(root.iterdir()):
+            if not child.is_dir() or child.name.startswith("."):
+                continue
+            try:
+                extension = load_extension(child, expected_id=child.name)
+                if (child / "tools").is_dir():
+                    ext_tools, server_native = _load(child / "tools", bin_dir=child / "bin")
+                else:
+                    ext_tools, server_native = {}, frozenset()
+                if server_native:
+                    raise ExtensionError("extensions may carry client tools only")
+                duplicated = [name for name in ext_tools if name in self._tools]
+                if duplicated:
+                    raise ExtensionError(f"tool already installed: {duplicated}")
+                ext_toolkits = (
+                    _load_toolkits(child / "toolkits", ext_tools)
+                    if (child / "toolkits").is_dir()
+                    else {}
+                )
+                listed = {name for toolkit in ext_toolkits.values() for name in toolkit.tools}
+                loose = sorted(set(ext_tools) - listed)
+                if loose:
+                    raise ExtensionError(f"extension tools not in a toolkit: {loose}")
+                duplicated_toolkits = [tid for tid in ext_toolkits if tid in self._toolkits]
+                if duplicated_toolkits:
+                    raise ExtensionError(f"toolkit already installed: {duplicated_toolkits}")
+                for name, tool in ext_tools.items():
+                    self._tools[name] = replace(tool, extension_id=extension.id)
+                self._toolkits.update(ext_toolkits)
+                for toolkit in ext_toolkits.values():
+                    for name in toolkit.tools:
+                        self._toolkit_of[name] = toolkit
+                    self._toolkit_bin[toolkit.id] = child / "bin"
+                if extension.panel is not None:
+                    self._extension_panels.append(
+                        {
+                            "extension": extension.id,
+                            "id": extension.panel.id,
+                            "title": extension.panel.title,
+                            "toolkit": extension.panel.toolkit,
+                        }
+                    )
+            except (ExtensionError, ToolHostError, OSError) as error:
+                _log.warning("extension %s skipped: %s", child.name, error)
+
+    def reload_extensions(self) -> None:
+        """Re-read the installed extensions (after an install or removal)."""
+
+        self._reload_extensions()
+
+    def tool_digests(self) -> dict[str, str]:
+        """Manifest digests for the extension tools this client offers."""
+
+        return {
+            name: tool.manifest_digest
+            for name, tool in self._tools.items()
+            if tool.extension_id is not None and tool.manifest_digest
+        }
+
+    def panels(self) -> list[dict[str, str]]:
+        """Panels declared by the extensions installed on this machine."""
+
+        return list(self._extension_panels)
+
     def resolve(self, name: str) -> Path | None:
         """The executable for `name`, or None when the client cannot run it.
 
@@ -172,7 +272,7 @@ class ToolHost:
         tool = self._tools.get(name)
         if tool is None or tool.daemon:
             return None
-        executable = self._bin / tool.executable
+        executable = (tool.bin_dir or self._bin) / tool.executable
         if not executable.is_file():
             return None
         return executable
@@ -180,18 +280,18 @@ class ToolHost:
     def host_for(self, name: str) -> HostSpec | None:
         """What must be running for `name` to work, once its program is checked.
 
-        Raises `MissingProgram` when `name`'s package requires a program this
+        Raises `MissingProgram` when `name`'s toolkit requires a program this
         machine lacks. Checked per dispatch rather than at startup, so a person
         who installs it is not also told to restart the client. None for a tool
-        in no package, or in a package with no host.
+        in no toolkit, or in a toolkit with no host.
         """
 
-        package = self._package_of.get(name)
-        if package is None:
+        toolkit = self._toolkit_of.get(name)
+        if toolkit is None:
             return None
         program = None
-        if package.requires is not None:
-            wanted = package.requires
+        if toolkit.requires is not None:
+            wanted = toolkit.requires
             program = shutil.which(wanted["program"])
             if program is None:
                 raise MissingProgram(
@@ -199,23 +299,23 @@ class ToolHost:
                     f"machine (no `{wanted['program']}` on the PATH the Neuman client "
                     f"runs with). Install {wanted['name']} from {wanted['url']} and try again."
                 )
-        if package.host is None:
+        if toolkit.host is None:
             return None
-        socket = host_socket(package.id)
+        socket = host_socket(toolkit.id)
         if socket is None:
             raise OSError(
-                f"the {package.id} package's host needs a private runtime directory "
+                f"the {toolkit.id} toolkit's host needs a private runtime directory "
                 "for its socket, and this session has none"
             )
-        executable = self._bin / package.host
+        executable = self._toolkit_bin.get(toolkit.id, self._bin) / toolkit.host
         if not executable.is_file():
             raise FileNotFoundError(
-                f"the {package.id} package's host `{package.host}` is not installed"
+                f"the {toolkit.id} toolkit's host `{toolkit.host}` is not installed"
             )
         environment = {**os.environ, HOST_SOCKET_ENV: str(socket)}
         if program is not None:
             environment[HOST_PROGRAM_ENV] = program
-        return HostSpec(package.id, executable, socket, environment)
+        return HostSpec(toolkit.id, executable, socket, environment)
 
     def names(self) -> frozenset[str]:
         """The tool names this client offers.
@@ -277,11 +377,17 @@ class ToolHost:
             extra[BROWSE_SOCKET_ENV] = self._browse_socket
         if self._browse_tab:
             extra[BROWSE_TAB_ENV] = self._browse_tab
-        package = self._package_of.get(name)
-        if package is not None and package.host is not None:
-            socket = host_socket(package.id)
+        toolkit = self._toolkit_of.get(name)
+        if toolkit is not None and toolkit.host is not None:
+            socket = host_socket(toolkit.id)
             if socket is not None:
                 extra[HOST_SOCKET_ENV] = str(socket)
+        if tool.extension_id is not None and self._extensions_dir is not None:
+            # The extension's own data directory, outside the bundle so the
+            # digest is not invalidated by a report written into it (D151).
+            extra[EXTENSION_DATA_ENV] = str(
+                self._extensions_dir.parent / "extensions-data" / tool.extension_id
+            )
         env = {**os.environ, **extra} if extra else None
         return Command(
             argv=(str(executable), json.dumps(args, separators=(",", ":"))),
@@ -351,14 +457,18 @@ class ToolHost:
         check(tool.read_paths, "read", read_allowed)
 
 
-def _load(manifests_dir: Path) -> tuple[dict[str, Tool], frozenset[str]]:
+def _load(
+    manifests_dir: Path, *, bin_dir: Path | None = None
+) -> tuple[dict[str, Tool], frozenset[str]]:
     tools: dict[str, Tool] = {}
     server_native: set[str] = set()
     for manifest in sorted(manifests_dir.glob("*/manifest.toml")):
         try:
-            data = tomllib.loads(manifest.read_text(encoding="utf-8"))
-        except (OSError, tomllib.TOMLDecodeError) as error:
+            raw = manifest.read_bytes()
+            data = tomllib.loads(raw.decode("utf-8"))
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
             raise ToolHostError(f"{manifest}: {error}") from error
+        digest = hashlib.sha256(raw).hexdigest()
 
         section = data.get("tool")
         if not isinstance(section, dict):
@@ -392,6 +502,8 @@ def _load(manifests_dir: Path) -> tuple[dict[str, Tool], frozenset[str]]:
                 ),
                 persist_output=False,
                 daemon=True,
+                bin_dir=bin_dir,
+                manifest_digest=digest,
             )
             continue
         if executable is None:
@@ -430,27 +542,29 @@ def _load(manifests_dir: Path) -> tuple[dict[str, Tool], frozenset[str]]:
             paths=_string_list(section.get("paths"), manifest, "paths"),
             read_paths=_string_list(section.get("read_paths"), manifest, "read_paths"),
             background=_bool(section.get("background"), False, manifest, "background"),
+            bin_dir=bin_dir,
+            manifest_digest=digest,
         )
     return tools, frozenset(server_native)
 
 
-def _load_packages(directory: Path, tools: dict[str, Tool]) -> dict[str, Package]:
-    """The client's half of the package contract (D101): which tools, needing what.
+def _load_toolkits(directory: Path, tools: dict[str, Tool]) -> dict[str, Toolkit]:
+    """The client's half of the toolkit contract (D101): which tools, needing what.
 
     The server validates the same files against the schema; this reads the
     three fields that decide what happens on this machine, and refuses a file
     whose shape would make one of them mean something else.
     """
 
-    packages: dict[str, Package] = {}
+    toolkits: dict[str, Toolkit] = {}
     for path in sorted(directory.glob("*.toml")):
         try:
             data = tomllib.loads(path.read_text(encoding="utf-8"))
         except (OSError, tomllib.TOMLDecodeError) as error:
             raise ToolHostError(f"{path}: {error}") from error
-        section = data.get("package")
+        section = data.get("toolkit")
         if not isinstance(section, dict) or section.get("id") != path.stem:
-            raise ToolHostError(f"{path}: no [package] table whose id is {path.stem!r}")
+            raise ToolHostError(f"{path}: no [toolkit] table whose id is {path.stem!r}")
         names = _string_list(section.get("tools"), path, "tools")
         unknown = [name for name in names if name not in tools]
         if unknown:
@@ -468,8 +582,8 @@ def _load_packages(directory: Path, tools: dict[str, Tool]) -> dict[str, Package
             not isinstance(host, str) or "/" in host or host in (".", "..")
         ):
             raise ToolHostError(f"{path}: a host exec must be a bare name, got {host!r}")
-        packages[path.stem] = Package(id=path.stem, tools=names, requires=requires, host=host)
-    return packages
+        toolkits[path.stem] = Toolkit(id=path.stem, tools=names, requires=requires, host=host)
+    return toolkits
 
 
 def _positive_int(value: object, default: int, manifest: Path, field: str) -> int:

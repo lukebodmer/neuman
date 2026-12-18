@@ -681,6 +681,9 @@ async function api(method, path, body) {
     // would be reading a sentence meant for a person.
     failure.code = payload && payload.error;
     failure.status = response.status;
+    // The whole refusal, for a caller that needs a field the sentence does not
+    // carry — the extensions trust card reads the key fingerprint (D151).
+    failure.payload = payload;
     throw failure;
   }
   return payload;
@@ -2280,6 +2283,7 @@ function showLogin(message) {
   // `tasks.js` loads after this file, so the first sign-in screen can run
   // before it exists.
   if (typeof tasksSignedOut === "function") tasksSignedOut();
+  if (typeof extensionsSignedOut === "function") extensionsSignedOut();
   // The poll goes with the account: the rows it holds are one person's work, and
   // the next to sign in must not be shown them even for the four seconds before
   // their own answer arrives.
@@ -2322,7 +2326,7 @@ function showLogin(message) {
   // account's grant, and the next person to sign in must not be shown which
   // tools the last one had.
   toolCatalog = [];
-  toolPackages = [];
+  toolkits = [];
   toolSelection = null;
   draftToolSelection = null;
   draftToolsTouched = false;
@@ -2422,6 +2426,7 @@ function showChat(account) {
   // The task list's poll, which keeps the rail's Tasks count current. If
   // `tasks.js` has not run yet it starts itself on seeing `csrf`.
   if (typeof tasksSignedIn === "function") tasksSignedIn();
+  if (typeof extensionsSignedIn === "function") extensionsSignedIn();
 }
 
 // Up to two initials from an account name. A single token gives its first two
@@ -6787,7 +6792,7 @@ function jobDuration(ms) {
 // switched everything off. A selection naming every tool currently installed
 // would look identical to the default today and diverge from it tomorrow.
 let toolCatalog = [];       // every tool, granted or not, from `/api/tools`
-let toolPackages = [];      // the enabled packages those tools belong to
+let toolkits = [];      // the enabled toolkits those tools belong to
 let toolSelection = null;   // null = all granted
 let draftToolSelection = null;
 // Whether the draft's tool selection is the person's own choice yet. The
@@ -6804,7 +6809,7 @@ async function loadTools() {
   try {
     const data = await api("GET", "/api/tools");
     toolCatalog = data.tools || [];
-    toolPackages = data.packages || [];
+    toolkits = data.toolkits || [];
   } catch (error) {
     // The *previous* catalog is kept rather than cleared, which matters on a
     // re-read: a narrowing already stored on the server stays in force whether
@@ -6851,7 +6856,7 @@ function paintTools() {
   const granted = grantedTools();
 
   // Both choosers are painted here because both depend on the same catalog and
-  // the same grant: a package enabled or a role changed since the last read
+  // the same grant: a toolkit enabled or a role changed since the last read
   // must reach Settings › Tools as well as the popup. The chip's own visibility
   // is decided afterwards, because Settings is still useful with one tool.
   paintDefaultTools();
@@ -6887,7 +6892,7 @@ function paintTools() {
   paintToolAll($("tools-all"), active, saveToolSelection);
   paintToolChooser($("tools-rows"), active, {
     toggle: toggleTool,
-    package: togglePackage,
+    toolkit: toggleToolkit,
   });
 }
 
@@ -6913,32 +6918,32 @@ function selectionValue(next) {
 // The chooser, in both places it appears: the composer's popup, where it
 // narrows this conversation, and Settings › Tools, where it decides what a new
 // one starts with. One painter because two renderings of one catalog is how the
-// two come to disagree about which tools a package holds (D50, D120).
+// two come to disagree about which tools a toolkit holds (D50, D120).
 //
-// Built-in tools stay one checkbox each. A package is a card with its mark and
+// Built-in tools stay one checkbox each. A toolkit is a card with its mark and
 // its tools as buttons, mirroring the Tools page in the administration panel;
-// `change.package` switches the whole package, `change.toggle` one tool.
+// `change.toolkit` switches the whole toolkit, `change.toggle` one tool.
 function paintToolChooser(host, active, change) {
   host.replaceChildren();
 
-  const described = new Set(toolPackages.map((pkg) => pkg.id));
-  const packages = toolPackages
-    .map((pkg) => ({ pkg, tools: packageTools(pkg.id) }))
+  const described = new Set(toolkits.map((toolkit) => toolkit.id));
+  const grouped = toolkits
+    .map((toolkit) => ({ toolkit, tools: toolkitTools(toolkit.id) }))
     .filter((entry) => entry.tools.length);
-  if (packages.length) {
-    host.appendChild(el("div", "tool-section-head", "Packages"));
-    const grid = el("div", "tool-package-grid");
-    for (const entry of packages) {
-      grid.appendChild(toolPackageCard(entry.pkg, entry.tools, active, change));
+  if (grouped.length) {
+    host.appendChild(el("div", "tool-section-head", "Toolkits"));
+    const grid = el("div", "tool-toolkit-grid");
+    for (const entry of grouped) {
+      grid.appendChild(toolkitCard(entry.toolkit, entry.tools, active, change));
     }
     host.appendChild(grid);
   }
 
-  // A tool whose package the server did not describe is still a tool that can
+  // A tool whose toolkit the server did not describe is still a tool that can
   // run; it falls back to the built-in list rather than disappearing from a
   // chooser whose job is to show the whole surface.
   const builtins = toolCatalog.filter(
-    (tool) => !tool.package || !described.has(tool.package));
+    (tool) => !tool.toolkit || !described.has(tool.toolkit));
   if (builtins.length) {
     host.appendChild(el("div", "tool-section-head", "Built in"));
     for (const tool of builtins) {
@@ -6947,54 +6952,54 @@ function paintToolChooser(host, active, change) {
   }
 }
 
-function packageTools(packageId) {
-  return toolCatalog.filter((tool) => tool.package === packageId);
+function toolkitTools(toolkitId) {
+  return toolCatalog.filter((tool) => tool.toolkit === toolkitId);
 }
 
-// One package, drawn like a Tools-page tile that kept its tools: the mark and
+// One toolkit, drawn like a Tools-page tile that kept its tools: the mark and
 // name identify the capability, the header switches all of its granted tools,
-// and the buttons beneath keep the per-tool split the package was made for —
+// and the buttons beneath keep the per-tool split the toolkit was made for —
 // `blender_view` without `blender` is a real choice (D100).
-function toolPackageCard(pkg, tools, active, change) {
-  const card = el("div", "tool-package");
+function toolkitCard(toolkit, tools, active, change) {
+  const card = el("div", "tool-toolkit");
   const granted = tools.filter((tool) => tool.allowed);
   const on = granted.filter((tool) => active.has(tool.name));
   const allOn = granted.length > 0 && on.length === granted.length;
   card.classList.toggle("added", allOn);
   card.classList.toggle("ungranted", granted.length === 0);
 
-  const head = el("button", "tool-package-head");
+  const head = el("button", "tool-toolkit-head");
   head.type = "button";
   head.disabled = granted.length === 0;
-  // The summary says what the package is; the first line says what the press
+  // The summary says what the toolkit is; the first line says what the press
   // does, because a header that toggles everything is not obvious from the
   // mark alone.
   head.title = granted.length
-    ? `${allOn ? "Turn all off" : "Turn all on"}\n${packageTitle(pkg, tools)}`
-    : packageTitle(pkg, tools);
-  head.appendChild(packageLogo(pkg));
-  const text = el("span", "tool-package-text");
-  text.appendChild(el("span", "tool-package-title", pkg.title));
-  if (pkg.publisher === "community") {
-    text.appendChild(el("span", "tool-package-badge", "community"));
+    ? `${allOn ? "Turn all off" : "Turn all on"}\n${toolkitTitle(toolkit, tools)}`
+    : toolkitTitle(toolkit, tools);
+  head.appendChild(toolkitLogo(toolkit));
+  const text = el("span", "tool-toolkit-text");
+  text.appendChild(el("span", "tool-toolkit-title", toolkit.title));
+  if (toolkit.publisher === "community") {
+    text.appendChild(el("span", "tool-toolkit-badge", "community"));
   }
   head.appendChild(text);
-  head.appendChild(el("span", "tool-package-state", packageState(granted.length, on.length)));
-  head.onclick = () => change.package(pkg.id, !allOn);
+  head.appendChild(el("span", "tool-toolkit-state", toolkitState(granted.length, on.length)));
+  head.onclick = () => change.toolkit(toolkit.id, !allOn);
   card.appendChild(head);
 
-  const row = el("div", "tool-package-tools");
+  const row = el("div", "tool-toolkit-tools");
   for (const tool of tools) {
-    row.appendChild(toolPackageButton(tool, active, change.toggle));
+    row.appendChild(toolkitButton(tool, active, change.toggle));
   }
   card.appendChild(row);
   return card;
 }
 
-// A package tool as a toggle button. It carries the same facts the built-in row
+// A toolkit tool as a toggle button. It carries the same facts the built-in row
 // does — on or off, whether it writes, whether it is a diagnostic — because a
-// tool does not stop having those properties by being in a package.
-function toolPackageButton(tool, active, toggle) {
+// tool does not stop having those properties by being in a toolkit.
+function toolkitButton(tool, active, toggle) {
   const button = el("button", "tool-toggle");
   button.type = "button";
   button.setAttribute("aria-pressed", String(tool.allowed && active.has(tool.name)));
@@ -7020,17 +7025,17 @@ function toolPackageButton(tool, active, toggle) {
 }
 
 // "All 3 on", "1 of 3 on", "Off", or "Not granted". The figure is the
-// selection, not the package's health: a package can be enabled and granted to
+// selection, not the toolkit's health: a toolkit can be enabled and granted to
 // nobody, which is the state an operator fixes on the Roles page.
-function packageState(total, on) {
+function toolkitState(total, on) {
   if (!total) return "Not granted";
   if (!on) return "Off";
   if (on === total) return total === 1 ? "On" : `All ${total} on`;
   return `${on} of ${total} on`;
 }
 
-function packageTitle(pkg, tools) {
-  const parts = [pkg.summary || pkg.title];
+function toolkitTitle(toolkit, tools) {
+  const parts = [toolkit.summary || toolkit.title];
   const ungranted = tools.filter((tool) => !tool.allowed).length;
   if (ungranted) {
     parts.push(
@@ -7041,36 +7046,36 @@ function packageTitle(pkg, tools) {
   return parts.join("\n");
 }
 
-// The package's mark, from `logos/` beside the model marks. An SVG is preferred
+// The toolkit's mark, from `logos/` beside the model marks. An SVG is preferred
 // because it scales; the supplied Blender mark is a PNG, so the same stem is
-// tried with that extension second. The winner is remembered per package, so a
-// repaint does not re-request a file that is not there. A package with neither
+// tried with that extension second. The winner is remembered per toolkit, so a
+// repaint does not re-request a file that is not there. A toolkit with neither
 // gets its initial, as the Tools page's tiles do.
-const packageLogoFiles = new Map();
-function packageLogo(pkg) {
+const toolkitLogoFiles = new Map();
+function toolkitLogo(toolkit) {
   const monogram = el(
     "span",
-    "tool-package-mono",
-    (pkg.title || pkg.id || "?").slice(0, 1).toUpperCase(),
+    "tool-toolkit-mono",
+    (toolkit.title || toolkit.id || "?").slice(0, 1).toUpperCase(),
   );
-  if (!pkg.id || packageLogoFiles.get(pkg.id) === null) return monogram;
+  if (!toolkit.id || toolkitLogoFiles.get(toolkit.id) === null) return monogram;
 
   const image = document.createElement("img");
   image.alt = "";
-  image.className = "tool-package-logo";
-  const known = packageLogoFiles.get(pkg.id);
+  image.className = "tool-toolkit-logo";
+  const known = toolkitLogoFiles.get(toolkit.id);
   const types = known ? [known] : ["svg", "png"];
   let attempt = 0;
   const next = () => {
     if (attempt >= types.length) {
-      packageLogoFiles.set(pkg.id, null);
+      toolkitLogoFiles.set(toolkit.id, null);
       if (image.parentNode) image.replaceWith(monogram);
       return;
     }
-    image.src = `logos/${pkg.id}.${types[attempt]}`;
+    image.src = `logos/${toolkit.id}.${types[attempt]}`;
     attempt += 1;
   };
-  image.onload = () => packageLogoFiles.set(pkg.id, types[attempt - 1]);
+  image.onload = () => toolkitLogoFiles.set(toolkit.id, types[attempt - 1]);
   image.onerror = next;
   next();
   return image;
@@ -7078,7 +7083,7 @@ function packageLogo(pkg) {
 
 // Settings › Tools: the same chooser over the account's default rather than
 // this conversation's selection (D120). The two are painted from one function
-// so a package's tools cannot be grouped one way in the popup and another way
+// so a toolkit's tools cannot be grouped one way in the popup and another way
 // in Settings.
 function defaultActiveTools() {
   const granted = grantedTools();
@@ -7099,7 +7104,7 @@ function paintDefaultTools() {
   } else {
     paintToolChooser(host, active, {
       toggle: toggleDefaultTool,
-      package: toggleDefaultPackage,
+      toolkit: toggleDefaultToolkit,
     });
   }
 
@@ -7118,9 +7123,9 @@ function toggleDefaultTool(name, on) {
   saveDefaultToolSelection(selectionValue(next));
 }
 
-function toggleDefaultPackage(packageId, on) {
+function toggleDefaultToolkit(toolkitId, on) {
   const next = defaultActiveTools();
-  for (const tool of packageTools(packageId)) {
+  for (const tool of toolkitTools(toolkitId)) {
     if (!tool.allowed) continue;
     if (on) next.add(tool.name);
     else next.delete(tool.name);
@@ -7236,12 +7241,12 @@ function toggleTool(name, on) {
   saveToolSelection(selectionValue(next));
 }
 
-// A package's header switches all of its granted tools at once. The ungranted
+// A toolkit's header switches all of its granted tools at once. The ungranted
 // ones are ignored: a selection is a narrowing of the grant, so there is no
 // state in which one of them could be "on" here.
-function togglePackage(packageId, on) {
+function toggleToolkit(toolkitId, on) {
   const next = activeTools();
-  for (const tool of packageTools(packageId)) {
+  for (const tool of toolkitTools(toolkitId)) {
     if (!tool.allowed) continue;
     if (on) next.add(tool.name);
     else next.delete(tool.name);
@@ -12408,7 +12413,7 @@ async function signIn() {
       username: $("username").value,
       password: $("password").value,
     };
-    // A client installed from a `.pkg` is told its appliance here, once. The
+    // A client installed from a `.toolkit` is told its appliance here, once. The
     // field is hidden as soon as the client has an address (D114).
     if (!$("server").classList.contains("hidden")) {
       credentials.server = $("server").value;

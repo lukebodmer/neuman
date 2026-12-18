@@ -25,7 +25,7 @@ __all__ = ["Decision", "check", "check_machine", "grantable"]
 # an operator greps for them.
 NOT_GRANTED = "tool_not_granted"
 UNKNOWN_TOOL = "unknown_tool"
-PACKAGE_NOT_ENABLED = "package_not_enabled"
+TOOLKIT_NOT_ENABLED = "toolkit_not_enabled"
 INSUFFICIENT_REACH = "insufficient_reach"
 MACHINE_NOT_GRANTED = "machine_not_granted"
 ALLOWED = "ok"
@@ -53,13 +53,13 @@ def check(tool: str, policy: EffectivePolicy, registry: ToolRegistry) -> Decisio
         return Decision(False, NOT_GRANTED, f"{tool!r} is not granted to this user")
 
     manifest = registry.get(tool)
-    if manifest is None and (package := registry.withheld(tool)) is not None:
+    if manifest is None and (toolkit := registry.withheld(tool)) is not None:
         # Granted, shipped, and switched off for the whole appliance. Its own
         # reason because the remedy is the Tools page, not the role (D101).
         return Decision(
             False,
-            PACKAGE_NOT_ENABLED,
-            f"{tool!r} is in the {package!r} tool package, which this appliance has not enabled",
+            TOOLKIT_NOT_ENABLED,
+            f"{tool!r} is in the {toolkit!r} toolkit, which this appliance has not enabled",
         )
     if manifest is None:
         # Granted but unknown: the policy names a tool this appliance does not

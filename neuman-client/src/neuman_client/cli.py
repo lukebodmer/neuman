@@ -25,6 +25,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import doctor
+from . import extensions as extension_store
 from .daemon import ClientDaemon
 from .drops import DropStore
 from .executor import Executor
@@ -214,6 +215,23 @@ def _build_parser() -> argparse.ArgumentParser:
     wait.add_argument("--timeout", type=float, default=30.0)
     wait.add_argument("--interval", type=float, default=0.2)
 
+    extensions = sub.add_parser("extension", help="signed extension bundles on this machine")
+    ext_sub = extensions.add_subparsers(dest="extension_command", required=True)
+    ext_list = ext_sub.add_parser("list", help="installed extensions")
+    ext_list.add_argument("--json", action="store_true", dest="as_json")
+    ext_install = ext_sub.add_parser(
+        "install", help="install a signed bundle from a directory or .tar.gz archive"
+    )
+    ext_install.add_argument("source")
+    ext_install.add_argument(
+        "--trust",
+        metavar="FINGERPRINT",
+        default=None,
+        help="trust the signing key with this fingerprint and install",
+    )
+    ext_remove = ext_sub.add_parser("remove", help="remove an installed extension")
+    ext_remove.add_argument("extension")
+
     return parser
 
 
@@ -238,6 +256,7 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
             browser=find_chromium() is not None,
             spill_dir=spill,
             drops_dir=drops.root,
+            extensions_dir=extension_store.extensions_dir(state),
         )
     except ToolHostError as error:
         print(f"neuman-client: unusable manifests: {error}", file=sys.stderr)
@@ -326,6 +345,8 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
             link=daemon.link,
             retry=daemon.retry,
             machine=machine,
+            extensions_dir=extension_store.extensions_dir(state),
+            extensions_changed=daemon.reload_extensions,
         )
         # A leftover file from a previous run names a URL nothing is listening
         # on. A browser opened against it never completes the token bootstrap,
@@ -688,6 +709,8 @@ def main(argv: list[str] | None = None) -> int:
         return _open(args)
     if args.command == "wait-for-ui":
         return _wait_for_ui(args)
+    if args.command == "extension":
+        return _extension_command(args)
     if args.command in (None, "run"):
         return _run(args, parser)
     parser.error(f"unknown command: {args.command}")
@@ -696,3 +719,58 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+# -- extensions ---------------------------------------------------------------
+
+
+def _extension_command(args: argparse.Namespace) -> int:
+    state = Path(args.state_dir).expanduser()
+    if args.extension_command == "list":
+        installed = extension_store.list_installed(state)
+        if args.as_json:
+            print(json.dumps([item.to_json() for item in installed], indent=2, sort_keys=True))
+        elif not installed:
+            print("neuman-client: no extensions installed on this machine")
+        else:
+            for item in installed:
+                print(f"{item.id} {item.version}  {item.title}  ({item.fingerprint})")
+        return 0
+    if args.extension_command == "install":
+        source = Path(args.source).expanduser()
+        try:
+            if source.is_dir():
+                installed = extension_store.install_from_dir(state, source, trust=args.trust)
+            elif source.is_file():
+                installed = extension_store.install_archive(
+                    state, source.read_bytes(), trust=args.trust
+                )
+            else:
+                print(f"neuman-client: {source}: no such file or directory", file=sys.stderr)
+                return 1
+        except extension_store.UntrustedKey as untrusted:
+            print(
+                f"neuman-client: signed by an untrusted key for {untrusted.publisher} "
+                f"({untrusted.fingerprint}).\n"
+                f"  Re-run with --trust {untrusted.fingerprint} to trust it.",
+                file=sys.stderr,
+            )
+            return 1
+        except extension_store.ExtensionError as error:
+            print(f"neuman-client: {error}", file=sys.stderr)
+            return 1
+        print(
+            f"neuman-client: installed {installed.id} {installed.version} "
+            f"({installed.fingerprint}); restart the client (or install from the "
+            "Extensions view) to advertise its tools"
+        )
+        return 0
+    if args.extension_command == "remove":
+        try:
+            extension_store.remove_installed(state, args.extension)
+        except extension_store.ExtensionError as error:
+            print(f"neuman-client: {error}", file=sys.stderr)
+            return 1
+        print(f"neuman-client: removed {args.extension}")
+        return 0
+    return 2  # pragma: no cover

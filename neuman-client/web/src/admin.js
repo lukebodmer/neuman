@@ -3980,7 +3980,7 @@ async function catalogChanged(data, tab) {
 // than a broken image.
 //
 // A stem may be an SVG or a PNG. SVG is tried first because a vector mark
-// scales; the Blender package's supplied mark is a PNG, so the same stem is
+// scales; the Blender toolkit's supplied mark is a PNG, so the same stem is
 // tried with that extension next. The resolved file — or `null` for a stem with
 // neither — is remembered, so a section that repaints every second and a half
 // during a download does not re-request it each time.
@@ -4194,7 +4194,7 @@ async function loadProviders() {
 
 // -- tools --------------------------------------------------------------------
 //
-// A tool in no package is always present; a package is a set of tools the release
+// A tool in no toolkit is always present; a toolkit is a set of tools the release
 // ships and an operator turns on for the whole appliance (D101). Enabling one
 // grants it to nobody — a role does that — and downloads nothing: what it needs
 // on a person's machine, they install, and the dialog says what.
@@ -4224,43 +4224,43 @@ function toolRow(tool) {
 }
 
 async function loadTools() {
-  const data = await api("GET", "/api/admin/tool-packages");
-  $("package-tiles").replaceChildren(
-    ...data.packages.map((pkg) =>
+  const data = await api("GET", "/api/admin/toolkits");
+  $("toolkit-tiles").replaceChildren(
+    ...data.toolkits.map((toolkit) =>
       tile({
-        stem: pkg.id,
-        mark: pkg.title,
-        label: pkg.title,
-        caption: pkg.enabled ? "enabled" : "enable",
-        added: pkg.enabled,
-        badges: pkg.publisher === "community" ? ["community"] : [],
-        title: pkg.summary,
-        action: async () => packageDialog(pkg),
+        stem: toolkit.id,
+        mark: toolkit.title,
+        label: toolkit.title,
+        caption: toolkit.enabled ? "enabled" : "enable",
+        added: toolkit.enabled,
+        badges: toolkit.publisher === "community" ? ["community"] : [],
+        title: toolkit.summary,
+        action: async () => toolkitDialog(toolkit),
       })
     )
   );
   $("builtin-tools").replaceChildren(...data.builtin.map(toolRow));
 }
 
-function packageDialog(pkg) {
-  const body = [element("p", null, pkg.summary), dialogHint(pkg.description)];
-  if (pkg.requires) {
+function toolkitDialog(toolkit) {
+  const body = [element("p", null, toolkit.summary), dialogHint(toolkit.description)];
+  if (toolkit.requires) {
     const needs = element("p", "admin-hint");
-    const link = element("a", null, pkg.requires.url);
-    link.href = pkg.requires.url;
+    const link = element("a", null, toolkit.requires.url);
+    link.href = toolkit.requires.url;
     link.target = "_blank";
     link.rel = "noreferrer";
     needs.append(
-      `Each person using it needs ${pkg.requires.name} installed on their own machine; ` +
+      `Each person using it needs ${toolkit.requires.name} installed on their own machine; ` +
         "Neuman does not install it. Get it from ",
       link
     );
     body.push(needs);
   }
-  body.push(element("p", "admin-dialog-label", "Tools"), ...pkg.tools.map(toolRow));
-  openDialog(pkg.title, body, pkg.enabled ? "Disable" : "Enable", async () => {
-    await api("PUT", `/api/admin/tool-packages/${encodeURIComponent(pkg.id)}`, {
-      enabled: !pkg.enabled,
+  body.push(element("p", "admin-dialog-label", "Tools"), ...toolkit.tools.map(toolRow));
+  openDialog(toolkit.title, body, toolkit.enabled ? "Disable" : "Enable", async () => {
+    await api("PUT", `/api/admin/toolkits/${encodeURIComponent(toolkit.id)}`, {
+      enabled: !toolkit.enabled,
     });
     closeDialog();
     // The role editor's list of grantable tools is the installed set, which
@@ -4270,9 +4270,9 @@ function packageDialog(pkg) {
     loaded.delete("roles");
     await loadTools();
     note(
-      pkg.enabled
-        ? `${pkg.title} disabled: its tools are withdrawn from everyone at their next step.`
-        : `${pkg.title} enabled. Add its tools to a role to let people use them.`
+      toolkit.enabled
+        ? `${toolkit.title} disabled: its tools are withdrawn from everyone at their next step.`
+        : `${toolkit.title} enabled. Add its tools to a role to let people use them.`
     );
   });
 }

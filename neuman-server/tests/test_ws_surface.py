@@ -733,7 +733,7 @@ def test_a_read_only_tool_is_approvable_under_auto_accept_never(monkeypatch, tmp
     """
 
     baseline = {
-        "schema_version": 2,
+        "schema_version": 3,
         "defaults": {
             "tools": ["fs_read", "fs_list"],
             "files_read": ["/srv/eng"],
@@ -809,7 +809,7 @@ def test_an_auto_approved_call_reports_its_decision(surface, tmp_path, monkeypat
     """
 
     baseline = {
-        "schema_version": 2,
+        "schema_version": 3,
         "defaults": {
             "tools": ["fs_read", "fs_write"],
             "files_read": ["/srv/eng"],
@@ -903,7 +903,7 @@ def _reasoning_baseline(declaration):
     if declaration is not None:
         model["reasoning"] = declaration
     return {
-        "schema_version": 2,
+        "schema_version": 3,
         "defaults": {
             "tools": ["fs_read"],
             "files_read": ["/srv/eng"],

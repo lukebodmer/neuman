@@ -1,4 +1,4 @@
-"""Generated from schemas/tool-package.schema.json by contracts/codegen — do not edit."""
+"""Generated from schemas/toolkit.schema.json by contracts/codegen — do not edit."""
 
 import json
 
@@ -10,17 +10,17 @@ from ._registry import RESOURCES
 SCHEMA = json.loads(r"""
 {
  "$defs": {
-  "package": {
+  "toolkit": {
    "additionalProperties": false,
    "properties": {
     "description": {
-     "description": "What the package lets someone do, what it needs, and what enabling it exposes \u2014 written for the operator, not the model. Each tool's own `description` is what the model is told.",
+     "description": "What the toolkit lets someone do, what it needs, and what enabling it exposes \u2014 written for the operator, not the model. Each tool's own `description` is what the model is told.",
      "minLength": 1,
      "type": "string"
     },
     "host": {
      "additionalProperties": false,
-     "description": "A long-running companion \u2014 a program in a window the user works in \u2014 that the package's tools talk to over a `0600` Unix socket in the user's runtime directory. The client starts it when one of the tools is dispatched and nothing answers, and leaves it running: closing its window ends it, and the next call starts it again.",
+     "description": "A long-running companion \u2014 a program in a window the user works in \u2014 that the toolkit's tools talk to over a `0600` Unix socket in the user's runtime directory. The client starts it when one of the tools is dispatched and nothing answers, and leaves it running: closing its window ends it, and the next call starts it again.",
      "properties": {
       "exec": {
        "description": "Resolved from the client's own trusted tool directory, exactly as a manifest's `exec` is (D3) \u2014 never a path. No manifest names it, so no dispatch can run it.",
@@ -34,7 +34,7 @@ SCHEMA = json.loads(r"""
      "type": "object"
     },
     "id": {
-     "description": "Must equal the file's name without `.toml`. The name the baseline's `packages` lists.",
+     "description": "Must equal the file's name without `.toml`. The name the baseline's `toolkits` lists.",
      "pattern": "^[a-z][a-z0-9_]*$",
      "type": "string"
     },
@@ -85,7 +85,7 @@ SCHEMA = json.loads(r"""
      "type": "string"
     },
     "tools": {
-     "description": "The tool names this package holds. Each must have a manifest, and a tool belongs to at most one package.",
+     "description": "The tool names this toolkit holds. Each must have a manifest, and a tool belongs to at most one toolkit.",
      "items": {
       "pattern": "^[a-z_][a-z0-9_]*$",
       "type": "string"
@@ -108,16 +108,16 @@ SCHEMA = json.loads(r"""
  },
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "additionalProperties": false,
- "description": "The parsed content of one tools/packages/<id>.toml: a set of tools an operator enables together from the administration page's Tools section (D101). A tool no package names is built in and always present. A package is part of the release \u2014 its tools' manifests and programs ship with the server and the client like every other tool's \u2014 so enabling one downloads nothing and never hands a client code it does not already hold (D3). What it may need on the user's machine is a program the user installs themselves (`requires`), and a long-running companion the client starts when a tool needs it (`host`).",
+ "description": "The parsed content of one toolkits/<id>.toml: a set of tools an operator enables together from the administration page's Tools section (D101). A tool no toolkit names is built in and always present. A shipped toolkit is part of the release \u2014 its tools' manifests and programs ship with the server and the client like every other tool's \u2014 so enabling one downloads nothing and never hands a client code it does not already hold (D3). A toolkit an extension adds arrives when an extension is installed on both halves (D150). What it may need on the user's machine is a program the user installs themselves (`requires`), and a long-running companion the client starts when a tool needs it (`host`).",
  "properties": {
-  "package": {
-   "$ref": "#/$defs/package"
+  "toolkit": {
+   "$ref": "#/$defs/toolkit"
   }
  },
  "required": [
-  "package"
+  "toolkit"
  ],
- "title": "tool-package",
+ "title": "toolkit",
  "type": "object"
 }
 """)

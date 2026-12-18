@@ -225,10 +225,10 @@ def _install_registry(repo: Path, registry: Path) -> None:
         target.mkdir()
         shutil.copy2(manifest, target / "manifest.toml")
 
-    packages = registry / "packages"
-    packages.mkdir()
-    for package in sorted((repo / "tools" / "packages").glob("*.toml")):
-        shutil.copy2(package, packages / package.name)
+    toolkits = registry / "toolkits"
+    toolkits.mkdir()
+    for toolkit in sorted((repo / "tools" / "toolkits").glob("*.toml")):
+        shutil.copy2(toolkit, toolkits / toolkit.name)
 
 
 def _install_tools(repo: Path, out: Path, python_rel: str, git: str) -> None:

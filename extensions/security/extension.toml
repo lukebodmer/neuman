@@ -1,0 +1,29 @@
+# The Security extension: two toolkits that wrap scanners the person installs.
+#
+# An extension rather than a shipped toolkit because it is useful to some
+# deployments and noise to the rest, and because it needs tools this release
+# does not carry (D150). It is installed on the server (for the manifests and
+# the gates) and on the machine that runs the scans, separately; the server
+# never sends it to a client.
+
+[extension]
+id = "security"
+version = "0.1.0"
+title = "Security"
+summary = "Network and web security scans, run on your own machine"
+description = """
+Adds two toolkits that wrap scanners you install yourself: `security_net` runs \
+Nmap against a list of targets, and `security_web` runs Nuclei against a list \
+of URLs. Scans send traffic to the targets named; use them only on networks and \
+systems you own or are explicitly authorised to test. Both write JSON and \
+Markdown reports into this extension's data directory, which the Security \
+panel shows. The extension itself sends nothing to a third party.
+"""
+publisher = "neuman"
+license = "Apache-2.0"
+homepage = "https://github.com/lukebodmer/neuman"
+
+[panel]
+id = "security"
+title = "Security"
+toolkit = "security_net"

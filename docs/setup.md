@@ -352,7 +352,7 @@ approval starts. Create one under **Roles**:
 
 - **Tools** — start with `fs_read`, `fs_list`, `fs_search`, `fs_image`,
   `fs_write`, `shell`; add `python`, `git`, `browse`, `web_fetch`, and the tools
-  of any package you have enabled (section 8) as needed.
+  of any toolkit you have enabled (section 8) as needed.
 - **Files read / write** — `$HOME` is the spelling to use: it names the home of
   whichever machine runs the tool, so a role that means "their home" keeps
   meaning it when the client is not on this host. Write `$HOME/Documents` for a
@@ -550,17 +550,26 @@ model.
 
 ## 8. Tools beyond the basic set
 
-The built-in tools are always there. Others ship as **packages** that an
+The built-in tools are always there. Others ship as **toolkits** that an
 administrator turns on for the whole appliance under **Tools** in the
-administration page (D101). A tile says what a package does, which tools it
+administration page (D101). A tile says what a toolkit does, which tools it
 holds, what each needs and whether it asks for approval, and what a person needs
 installed on their own machine for it to work.
 
-Enabling a package downloads nothing and grants nothing. Add its tools to a role
+Enabling a toolkit downloads nothing and grants nothing. Add its tools to a role
 under **Roles**, as with any tool. Disabling it withdraws the tools from
 everyone at their next step and leaves the roles as they were.
 
-**Blender** is the first package: the agent builds 3D models in a Blender that
+A toolkit the release does not carry arrives as an **extension** (D150): a signed
+bundle installed on the server with `neuman-admin extension install <bundle>` and
+on each client that runs its tools with `neuman-client extension install
+<bundle>`, or from the window's Extensions view when the appliance offers it.
+The signature is checked against a key the machine's own configuration trusts;
+the first install of a new key names its fingerprint. Extensions add toolkits,
+docs and, optionally, a panel view in the window; they carry no code into the
+server or the browser page.
+
+**Blender** is the first toolkit: the agent builds 3D models in a Blender that
 the person watches and can work in at the same time (D100). Linux only, for now.
 Each person who uses it installs Blender themselves — Neuman does not — and a
 machine without it is told so, with where to get it, the first time a Blender
@@ -577,7 +586,7 @@ Every change the agent makes is one step on Blender's undo stack, named
 scripts never run. If Blender opens and then closes, its output is in
 `~/.local/share/neuman/client/hosts/blender.log`.
 
-**3D Slicer** is the second package, and the same bargain: the agent reads and
+**3D Slicer** is the second toolkit, and the same bargain: the agent reads and
 changes the images the person has open in their own 3D Slicer while they watch
 and can work in it (D134). Linux only, for now. Each person installs Slicer
 themselves — the official Linux installer puts `Slicer` on their PATH — and a

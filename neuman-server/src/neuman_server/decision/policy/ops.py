@@ -14,11 +14,13 @@ socket both call these functions; neither can author policy any other way.
 
 from __future__ import annotations
 
+import copy
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
 from ...foundation.logging import get_logger
-from ...foundation.state import delete_overlay, read_overlay, write_overlay
+from ...foundation.state import delete_overlay, list_overlays, read_overlay, write_overlay
 from ..audit import chain
 from ..audit.ports import AuditRepository
 from ..identity.authz import AdminPolicy, require_admin
@@ -50,6 +52,9 @@ __all__ = [
     "preview_draft",
     "preview_policy",
     "preview_policy_detail",
+    "prune_model_overlays",
+    "prune_models",
+    "removed_models",
     "revoke_role",
     "set_overlay",
 ]
@@ -92,6 +97,64 @@ class DraftPreview:
 
     policy: EffectivePolicy
     conflicts: tuple[RoleConflict, ...]
+
+
+def removed_models(current: dict[str, Any], proposed: dict[str, Any]) -> tuple[str, ...]:
+    """Model names the proposed catalog no longer contains.
+
+    A baseline write can add, rename or remove a model entry; only a name that
+    was in the old catalog and is gone from the new one is removed.
+    """
+
+    before = set((current.get("models") or {}).keys())
+    after = set((proposed.get("models") or {}).keys())
+    return tuple(sorted(before - after))
+
+
+def prune_models(document: dict[str, Any], removed: Iterable[str]) -> dict[str, Any]:
+    """Remove `removed` model names from every baseline model grant.
+
+    The baseline layers are additive (lists union), so an emptied list is left
+    as `[]`: the role now grants no model instead of keeping a name nobody can
+    choose. The input document is not mutated.
+    """
+
+    names = set(removed)
+    cleaned = copy.deepcopy(document)
+    layers = [cleaned.get("defaults")]
+    layers.extend((cleaned.get("roles") or {}).values())
+    for layer in layers:
+        if isinstance(layer, dict) and isinstance(layer.get("models"), list):
+            layer["models"] = [name for name in layer["models"] if name not in names]
+    return cleaned
+
+
+def prune_model_overlays(overlay_dir: str | Any, removed: Iterable[str]) -> list[str]:
+    """Strip `removed` model names from every account overlay's model list.
+
+    An overlay's list replaces the layers below, so a key emptied by this stays
+    as `[]` rather than being deleted: dropping it would widen the account to
+    whatever its roles grant, and a removal must never widen. Returns the
+    accounts whose overlay was rewritten.
+    """
+
+    names = set(removed)
+    if not names:
+        return []
+    changed: list[str] = []
+    for account in list_overlays(overlay_dir):
+        fragment = read_overlay(overlay_dir, account)
+        if not isinstance(fragment, dict):
+            continue
+        models = fragment.get("models")
+        if not isinstance(models, list):
+            continue
+        kept = [name for name in models if name not in names]
+        if kept == models:
+            continue
+        write_overlay(overlay_dir, account, {**fragment, "models": kept})
+        changed.append(account)
+    return changed
 
 
 async def preview_policy(

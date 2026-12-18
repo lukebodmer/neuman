@@ -1,4 +1,4 @@
-"""Adding providers, models and tool packages from what Neuman ships (D76, D77, D101).
+"""Adding providers, models and toolkits from what Neuman ships (D76, D77, D101).
 
 The administration page offers the presets as tiles: a provider is added by
 pasting its key, and a model by choosing it on a provider the appliance has.
@@ -11,9 +11,9 @@ A model on this machine is added the same way once its weights are verified.
 The weights themselves are fetched by `neuman-fetch` (D79); these routes only
 ask it to, naming a preset.
 
-A tool package is enabled the same way: a baseline write naming it in
-`packages`, which puts the release's own tools for it in front of the gate and
-grants them to nobody (D101). Nothing is downloaded — what a package needs on a
+A toolkit is enabled the same way: a baseline write naming it in
+`toolkits`, which puts the release's own tools for it in front of the gate and
+grants them to nobody (D101). Nothing is downloaded — what a toolkit needs on a
 user's machine is that user's to install.
 
 A key arrives in a request body and goes straight to a file the server alone can
@@ -80,8 +80,13 @@ def admin_catalog_routes() -> list[Any]:
         Route("/admin/weights/{preset}/fetch", _fetch, methods=["POST"]),
         Route("/admin/weights/{preset}/cancel", _cancel_fetch, methods=["POST"]),
         Route("/admin/weights/{preset}/delete", _delete_weights, methods=["POST"]),
-        Route("/admin/tool-packages", _tool_packages, methods=["GET"]),
-        Route("/admin/tool-packages/{package}", _set_tool_package, methods=["PUT"]),
+        Route("/admin/toolkits", _toolkits, methods=["GET"]),
+        Route("/admin/toolkits/{toolkit}", _set_toolkit, methods=["PUT"]),
+        # The shipped pre-rename route, kept for one release so an older admin
+        # UI or script does not lose the Tools page while the halves update on
+        # different days (D149).
+        Route("/admin/tool-packages", _toolkits, methods=["GET"]),
+        Route("/admin/tool-packages/{package}", _set_toolkit, methods=["PUT"]),
     ]
 
 
@@ -706,7 +711,7 @@ def _write_key(services: Any, name: str, value: Any) -> str:
         raise _Refused(400, "invalid_key", str(exc)) from exc
 
 
-# -- tool packages -------------------------------------------------------------
+# -- toolkits ------------------------------------------------------------------
 
 
 def _granted_by(baseline: dict[str, Any], tool: str) -> list[str]:
@@ -729,12 +734,12 @@ def _tool_row(manifest: Any, baseline: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def _tool_packages(request: Request) -> Response:
-    """The Tools page: what is built in, and every package with whether it is on.
+async def _toolkits(request: Request) -> Response:
+    """The Tools page: what is built in, and every toolkit with whether it is on.
 
     Each tool carries what decides its exposure — the reach it needs, whether it
     asks, whether it returns a picture — and the layers granting it, so enabling
-    a package is decided with the same facts a role edit is. Diagnostics are
+    a toolkit is decided with the same facts a role edit is. Diagnostics are
     left out of the built-in list, as they are out of every chooser (D33).
     """
 
@@ -748,37 +753,39 @@ async def _tool_packages(request: Request) -> Response:
 
     catalog = services.registry.catalog
     baseline = services.baseline or {}
-    enabled = set(baseline.get("packages") or [])
+    enabled = set(baseline.get("toolkits") or [])
     builtin = [
         _tool_row(manifest, baseline)
         for name in catalog.names()
-        if catalog.package_of(name) is None
+        if catalog.toolkit_of(name) is None
         and (manifest := catalog.get(name)) is not None
         and not manifest.diagnostic
     ]
-    packages = [
+    toolkits = [
         {
-            "id": package.id,
-            "title": package.title,
-            "summary": package.summary,
-            "description": package.description,
-            "publisher": package.publisher,
-            "enabled": package.id in enabled,
-            "requires": package.requires,
-            "host": package.host is not None,
+            "id": toolkit.id,
+            "title": toolkit.title,
+            "summary": toolkit.summary,
+            "description": toolkit.description,
+            "publisher": toolkit.publisher,
+            "enabled": toolkit.id in enabled,
+            "requires": toolkit.requires,
+            "host": toolkit.host is not None,
             "tools": [
                 _tool_row(manifest, baseline)
-                for name in package.tools
+                for name in toolkit.tools
                 if (manifest := catalog.get(name)) is not None
             ],
         }
-        for package in catalog.packages()
+        for toolkit in catalog.toolkits()
     ]
-    return JSONResponse({"builtin": builtin, "packages": packages})
+    # `packages` is the shipped pre-rename name, answered alongside for one
+    # release (D149).
+    return JSONResponse({"builtin": builtin, "toolkits": toolkits, "packages": toolkits})
 
 
-async def _set_tool_package(request: Request) -> Response:
-    """Enable or disable one package for the whole appliance (D101).
+async def _set_toolkit(request: Request) -> Response:
+    """Enable or disable one toolkit for the whole appliance (D101).
 
     Enabling grants nothing: a role's `tools` decides who may use each tool,
     and the page says which roles already name them. Disabling withdraws the
@@ -789,30 +796,34 @@ async def _set_tool_package(request: Request) -> Response:
     from starlette.responses import JSONResponse
 
     services = services_of(request)
-    package_id = request.path_params["package"]
+    toolkit_id = request.path_params.get("toolkit") or request.path_params.get("package")
     try:
-        if services.registry.catalog.package(package_id) is None:
-            raise _Refused(
-                404, "unknown_package", f"Neuman ships no tool package `{package_id}`"
-            )
+        if services.registry.catalog.toolkit(toolkit_id) is None:
+            raise _Refused(404, "unknown_toolkit", f"Neuman has no toolkit `{toolkit_id}`")
         body = await _body(request)
         enabled = body.get("enabled")
         if not isinstance(enabled, bool):
             raise _Refused(400, "invalid_request", "`enabled` must be true or false")
 
         def mutate(document: dict[str, Any]) -> None:
-            current = [name for name in document.get("packages") or [] if name != package_id]
-            document["packages"] = sorted([*current, package_id] if enabled else current)
+            current = [name for name in document.get("toolkits") or [] if name != toolkit_id]
+            document["toolkits"] = sorted([*current, toolkit_id] if enabled else current)
 
         document = await _commit(
             request,
             mutate,
-            action="settings.tool_package_enabled"
-            if enabled
-            else "settings.tool_package_disabled",
-            payload={"package": package_id},
+            action="settings.toolkit_enabled" if enabled else "settings.toolkit_disabled",
+            payload={"toolkit": toolkit_id},
         )
     except _Refused as refused:
         return _error(refused)
 
-    return JSONResponse({"package": package_id, "enabled": enabled, "baseline": document})
+    # `package` beside `toolkit` for one release (D149).
+    return JSONResponse(
+        {
+            "toolkit": toolkit_id,
+            "package": toolkit_id,
+            "enabled": enabled,
+            "baseline": document,
+        }
+    )

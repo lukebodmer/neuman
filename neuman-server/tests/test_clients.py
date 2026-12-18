@@ -360,7 +360,7 @@ async def test_cancel_reaches_the_client():
 
     assert channel.sent[-1] == {
         "type": "cancel",
-        "rpc_version": 2,
+        "rpc_version": 3,
         "dispatch_id": "d12345678",
     }
     assert not connection.closed

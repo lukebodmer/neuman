@@ -176,10 +176,11 @@ group grants together.
 | Part | Language | Tier | What it is |
 |---|---|---|---|
 | [`neuman-server`](neuman-server/) | Python | unprivileged | The decision core and inference: policy, identity, approval, the agent loop, the model gateway, both APIs |
-| [`neuman-client`](neuman-client/) | Python | the user's machine | The executor, the browser host and the chat window: runs Neuman's tools as the acting human, starts the Chromium `browse` drives and any tool package's host (Blender, 3D Slicer) when its tools first need it, and serves the UI from `web/` |
+| [`neuman-client`](neuman-client/) | Python | the user's machine | The executor, the browser host and the chat window: runs Neuman's tools as the acting human, starts the Chromium `browse` drives and any toolkit's host (Blender, 3D Slicer) when its tools first need it, and serves the UI from `web/` |
 | [`neuman-admin`](neuman-admin/) | Python | operator | The CLI, over a Unix socket authenticated by peer credentials |
 | [`contracts`](contracts/) | JSON Schema |  | The wire formats, with two independent implementations |
-| [`tools`](tools/) |  |  | Manifests, executables and tool packages: the client's tools, the one the core answers itself, and the sets an operator enables |
+| [`tools`](tools/) |  |  | Manifests, executables and toolkits: the client's tools, the one the core answers itself, and the sets an operator enables |
+| [`extensions`](extensions/) | Python | publisher / owner | Signed optional bundles (D150): the Security extension, and the tool that signs and packs one |
 | [`nix`](nix/) | Nix | composition | The module, the ISO, and the VM tests that are the release gate |
 
 ## Tests
@@ -222,7 +223,7 @@ exercising the code was a fake that agreed with it.
 - [`docs/networking.md`](docs/networking.md): every socket, port, tunnel and
   outbound path, and what enforces each
 - [`docs/tools.md`](docs/tools.md): what the tools let you do, every shipped
-  tool and package, what happens between the model proposing a call and the
+  tool and toolkit, what happens between the model proposing a call and the
   human's own machine running it, and one message that tries them all
 - [`docs/canvas.md`](docs/canvas.md): the one generated HTML page per branch,
   its sandbox, the private event port, and the declared local media route

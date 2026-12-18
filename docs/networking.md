@@ -54,7 +54,7 @@ conversation path.
 | Client UI | TCP `127.0.0.1:8642`, and one WebSocket per branch the window is showing through it; the canvas shell and declared local media are additional HTTP routes on the same loopback listener | the user's browser → client | loopback only, a per-install token cookie, same origin as the executor, and the core's cookie never reaches the browser |
 | Admin | Unix `/run/neuman/admin/admin.sock` | operator CLI → server | mode `0660`, group `neuman`; authority re-checked in the core |
 | Browse / CDP | Unix socket in the user runtime directory: `$XDG_RUNTIME_DIR` on Linux, `$TMPDIR` on macOS | the client's `browse` tool → the user's Chromium | mode `0600` in the user's `0700` runtime directory; both ends are on the user's machine |
-| Tool package host | Unix `$XDG_RUNTIME_DIR/neuman-<package>.sock` on Linux, `$TMPDIR/neuman-<package>.sock` on macOS | a package's tools → its host, e.g. the add-on inside the user's Blender | mode `0600` in the user's `0700` runtime directory, set by the umask at `bind`; both ends are on the user's machine |
+| Toolkit host | Unix `$XDG_RUNTIME_DIR/neuman-<toolkit>.sock` on Linux, `$TMPDIR/neuman-<toolkit>.sock` on macOS | a toolkit's tools → its host, e.g. the add-on inside the user's Blender | mode `0600` in the user's `0700` runtime directory, set by the umask at `bind`; both ends are on the user's machine |
 | Model, in use | loopback TCP, `runtime.chatPort` (8081) | server → the chat router in `neuman-runtime` | loopback; a local model is the only place a conversation does not leave the machine |
 | Runtime control | Unix `/run/neuman/runtime/control.sock` | server → `neuman-runtime`: status, load, unload | mode `0660` in a `0750` directory; names a model, never a unit, flag or file |
 | Weights | Unix `/run/neuman/fetch/control.sock`, then HTTPS out | server → `neuman-fetch` → the Hugging Face Hub | the socket as above; the request names a preset, and the bytes are checked against its pinned hash |
@@ -314,10 +314,10 @@ The profile is the client's choice (`own` by default, `copy` to seed the user's
 real cookies), and the browser's outbound traffic is the user's own network, not
 the appliance's.
 
-## Tool package hosts: Blender and 3D Slicer
+## Toolkit hosts: Blender and 3D Slicer
 
-A tool package may have a host: a program in a window the person works in, which
-the package's tools reach over `$XDG_RUNTIME_DIR/neuman-<package>.sock` (D101).
+A toolkit may have a host: a program in a window the person works in, which
+the toolkit's tools reach over `$XDG_RUNTIME_DIR/neuman-<toolkit>.sock` (D101).
 The client starts the host when one of those tools is dispatched and nothing
 answers there, and names the same path to the host and to the tools in
 `NEUMAN_HOST_SOCKET`. Both ends are on the user's machine; the appliance is not
@@ -386,6 +386,11 @@ problem, not a network problem.** What the core decides is whether a
 network-declaring tool is *offered* — a `needs = ["network"]` tool is withheld
 from an account whose policy grants no network — and what stands between a
 request and the wire after that is the verdict that let the call run.
+
+An extension install is another client request on the same terms: the client
+fetches the signed archive from the publisher's `https://` source URL on the
+user's own network, verifies it, and stores it locally (D150). The appliance
+only relays the address in the catalog; it never carries the bundle's bytes.
 
 The appliance's own outbound path is the model gateway: the server connects to
 the configured provider endpoint (or to a local runtime on loopback), and the

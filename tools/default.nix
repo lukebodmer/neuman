@@ -80,7 +80,7 @@ stdenvNoCC.mkDerivation {
     cp bin/blender.py $out/lib/blender.py
     install_tool blender.py neuman-blender-tool
 
-    # The Blender package's host (D101). Named by the package file, never by a
+    # The Blender toolkit's host (D101). Named by the toolkit file, never by a
     # manifest, so the client can start it and no dispatch can.
     cp bin/blender_host.py $out/lib/blender_host.py
     install_tool blender_host.py neuman-blender-host
@@ -90,8 +90,8 @@ stdenvNoCC.mkDerivation {
     cp bin/slicer.py $out/lib/slicer.py
     install_tool slicer.py neuman-slicer-tool
 
-    # The Slicer package's host, and the `--python-script` it passes Slicer.
-    # Named by the package file, never by a manifest (D101).
+    # The Slicer toolkit's host, and the `--python-script` it passes Slicer.
+    # Named by the toolkit file, never by a manifest (D101).
     cp bin/slicer_host.py $out/lib/slicer_host.py
     install_tool slicer_host.py neuman-slicer-host
 

@@ -1,4 +1,4 @@
-"""Starting a tool package's host on demand (D101), against a real process.
+"""Starting a toolkit's host on demand (D101), against a real process.
 
 The host here is a few lines of Python that binds the socket it is told to, as
 the Blender host's add-on does. A fake `Popen` would prove only that the
@@ -35,7 +35,7 @@ def _spec(tmp_path: Path) -> HostSpec:
     script.write_text(f"#!{sys.executable}\n{HOST}", encoding="utf-8")
     script.chmod(0o755)
     return HostSpec(
-        package="studio",
+        toolkit="studio",
         executable=script,
         socket=tmp_path / "studio.sock",
         environment={

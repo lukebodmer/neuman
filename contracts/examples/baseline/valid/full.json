@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "defaults": {"files_read": ["/usr/share/doc"]},
   "roles": {
     "engineer": {"tools": ["fs_read", "fs_write", "fs_search", "shell"], "files_read": ["/srv/eng"], "files_write": ["/srv/eng/work"]},

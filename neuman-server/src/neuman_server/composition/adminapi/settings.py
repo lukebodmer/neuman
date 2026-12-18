@@ -23,7 +23,12 @@ from ...decision.harness.prompt import DEFAULT_NAME
 from ...decision.identity.authz import Denied, require_admin
 from ...decision.policy.fragments import SCALAR_DEFAULTS
 from ...decision.policy.generations import record
-from ...decision.policy.ops import preview_policy
+from ...decision.policy.ops import (
+    preview_policy,
+    prune_model_overlays,
+    prune_models,
+    removed_models,
+)
 from ...decision.policy.roles import RoleError, rename_in_baseline
 from ...decision.policy.source import (
     PolicySource,
@@ -104,6 +109,16 @@ async def _put_baseline(request: Request) -> Response:
         except Denied as exc:
             return JSONResponse({"error": "forbidden", "detail": str(exc)}, status_code=403)
 
+        # Removing a model from the catalog must not leave it granted. A role
+        # or an account overlay naming a name the catalog no longer has is a
+        # stale grant; the panel warns about it and the user cannot choose it.
+        # Every such reference is removed in the same write that removes the
+        # model, so the stored policy never disagrees with the catalog.
+        current = services.baseline if isinstance(services.baseline, dict) else {}
+        removed = removed_models(current, document)
+        if removed:
+            document = prune_models(document, removed)
+
         conflicts = await baseline_role_conflicts(
             PolicySource(
                 baseline=document,
@@ -144,6 +159,12 @@ async def _put_baseline(request: Request) -> Response:
         # Swap the dict rather than mutating it: a turn already holding the old
         # document keeps it for that step, and the next read sees the new one.
         services.baseline = document
+        pruned_overlays: list[str] = []
+        if removed:
+            # The overlay is a file, not a row; its model list is rewritten so
+            # the account's policy follows the catalog, and an emptied list
+            # stays as [] so the overlay still replaces rather than widening.
+            pruned_overlays = prune_model_overlays(str(services.settings.overlay_dir), removed)
         publish_runtime(services)
 
         await record_generations(conn, services)
@@ -157,6 +178,8 @@ async def _put_baseline(request: Request) -> Response:
                 "users": len(document.get("users") or []),
                 "models": len(document.get("models") or {}),
                 "providers": len(document.get("providers") or {}),
+                "models_removed": list(removed),
+                "overlays_pruned": pruned_overlays,
             },
             mirror=services.settings.audit_mirror_path,
         )

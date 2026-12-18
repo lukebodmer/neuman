@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""Scan hosts with the Nmap installed on this machine (the security extension).
+
+The manifest declares the need for network reach and the client checks the
+program is installed before dispatching. This script still checks both: a
+tool is run as the person and is not a boundary, but a clear refusal is better
+than a traceback. Targets are passed as separate argv entries, never through a
+shell, and validated to start with a letter or digit so none can be read as an
+Nmap option.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
+
+_TARGET = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]*$")
+_PORTS = re.compile(r"^[0-9][0-9,\-]{0,63}$")
+
+
+def fail(message: str, code: int = 2) -> None:
+    print(f"net_scan: {message}", file=sys.stderr)
+    raise SystemExit(code)
+
+
+def parse(stdout: str, targets: list[str], generated_at: str) -> dict:
+    root = ET.fromstring(stdout)
+    hosts = []
+    for host in root.findall(".//host"):
+        state = host.find("status")
+        if state is None or state.get("state") != "up":
+            continue
+        addresses = host.findall("address")
+        address = next((a.get("addr") for a in addresses if a.get("addr")), None)
+        address_type = next((a.get("addrtype") for a in addresses if a.get("addr")), None)
+        hostnames = [
+            name.get("name")
+            for name in host.findall("./hostnames/hostname")
+            if name.get("name")
+        ]
+        ports = []
+        for port in host.findall("./ports/port"):
+            port_state = port.find("state")
+            if port_state is None or port_state.get("state") != "open":
+                continue
+            service = port.find("service")
+            entry = {
+                "port": int(port.get("portid", "0")),
+                "protocol": port.get("protocol", "tcp"),
+            }
+            if service is not None:
+                for key in ("name", "product", "version"):
+                    if service.get(key):
+                        entry["service" if key == "name" else key] = service.get(key)
+            ports.append(entry)
+        hosts.append(
+            {
+                "address": address,
+                "address_type": address_type,
+                "hostnames": hostnames,
+                "ports": ports,
+            }
+        )
+    return {
+        "tool": "net_scan",
+        "generated_at": generated_at,
+        "targets": targets,
+        "hosts": hosts,
+    }
+
+
+def markdown(result: dict) -> str:
+    lines = [
+        "# Network scan",
+        "",
+        f"Generated {result['generated_at']}",
+        "",
+        "Targets: " + ", ".join(f"`{target}`" for target in result["targets"]),
+        "",
+    ]
+    if not result["hosts"]:
+        lines.append("No hosts answered.")
+        return "\n".join(lines) + "\n"
+    for host in result["hosts"]:
+        name = host["address"] or "(no address)"
+        if host["hostnames"]:
+            name += " (" + ", ".join(host["hostnames"]) + ")"
+        lines.append(f"## {name}")
+        lines.append("")
+        if not host["ports"]:
+            lines.append("No open ports in the scanned set.")
+        for port in host["ports"]:
+            service = " ".join(
+                part for part in (port.get("service"), port.get("product"), port.get("version")) if part
+            )
+            lines.append(
+                f"- {port['port']}/{port['protocol']}"
+                + (f" — {service}" if service else "")
+            )
+        lines.append("")
+    return "\n".join(lines)
+
+
+def write_report(result: dict) -> None:
+    directory = os.environ.get("NEUMAN_EXTENSION_DATA_DIR")
+    if not directory:
+        return
+    try:
+        os.makedirs(directory, exist_ok=True)
+        with open(os.path.join(directory, "net-scan.json"), "w", encoding="utf-8") as stream:
+            json.dump(result, stream, indent=2, sort_keys=True)
+            stream.write("\n")
+        with open(os.path.join(directory, "net-scan.md"), "w", encoding="utf-8") as stream:
+            stream.write(markdown(result))
+    except OSError as error:
+        print(f"net_scan: could not write the report: {error}", file=sys.stderr)
+
+
+def main() -> int:
+    try:
+        args = json.loads(sys.argv[1]) if len(sys.argv) > 1 else {}
+    except (ValueError, IndexError) as error:
+        fail(f"the argument must be a JSON object: {error}")
+    if not isinstance(args, dict):
+        fail("the argument must be a JSON object")
+    targets = args.get("targets")
+    if not isinstance(targets, list) or not targets or len(targets) > 32:
+        fail("`targets` must be a list of 1 to 32 hosts or CIDR ranges")
+    for target in targets:
+        if (
+            not isinstance(target, str)
+            or not (1 <= len(target) <= 64)
+            or not _TARGET.fullmatch(target)
+        ):
+            fail(f"refusing target {target!r}: expected a host name, IP address or CIDR range")
+    ports = args.get("ports")
+    if ports is not None and (not isinstance(ports, str) or not _PORTS.fullmatch(ports)):
+        fail("`ports` must look like `22,80,443` or `1-1024`")
+
+    nmap = shutil.which("nmap")
+    if nmap is None:
+        fail(
+            "Nmap is not installed on this machine; install it from "
+            "https://nmap.org/download.html and try again"
+        )
+
+    command = [nmap, "-oX", "-", "-T4"]
+    if ports:
+        command += ["-p", ports]
+    else:
+        command += ["-F"]
+    command += list(targets)
+
+    try:
+        completed = subprocess.run(
+            command, capture_output=True, text=True, timeout=540, check=False
+        )
+    except subprocess.TimeoutExpired:
+        fail("the Nmap scan did not finish within 540 seconds", code=1)
+    except OSError as error:
+        fail(f"could not run Nmap: {error}")
+
+    if not completed.stdout.strip():
+        detail = completed.stderr.strip() or f"nmap exited {completed.returncode}"
+        fail(detail, code=1)
+
+    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    try:
+        result = parse(completed.stdout, list(targets), stamp)
+    except ET.ParseError as error:
+        fail(f"could not read Nmap's XML output: {error}", code=1)
+    write_report(result)
+    print(json.dumps(result, indent=2, sort_keys=True))
+    if completed.returncode != 0:
+        print(
+            f"net_scan: nmap reported exit {completed.returncode}: "
+            f"{completed.stderr.strip()[:500]}",
+            file=sys.stderr,
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

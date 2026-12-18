@@ -241,6 +241,14 @@ SCHEMA = json.loads(r"""
     "rpc_version": {
      "$ref": "#/$defs/rpcVersion"
     },
+    "tool_digests": {
+     "additionalProperties": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+     },
+     "description": "Manifest digest per extension tool this client offers (v3; optional). The client hashes the manifest files it loaded from its own installation and sends the hex SHA-256; the core compares it with the manifest it holds before advertising the tool. Two installations of different extension versions do not dispatch one through the other's gate, and a tool whose digest does not match is simply not offered (D150). Built-in tools need no entry: both halves ship one release of those, and an old client that omits this property still gets the built-in set (D111).",
+     "type": "object"
+    },
     "tools": {
      "description": "The tool names this client offers: the ones it can run, plus the server-native tools its registry carries and its UI can present. A server-native name is answered by the core and never dispatched; it is here so the core can advertise a canvas the client can draw. A client that does not carry the manifest does not offer the name, so an old client is not told about a canvas it cannot show (D13, D148, N229). The core intersects this with the catalog and the account's grants; dispatching a name the client did not advertise is a bug on the core's side, and asking is cheaper than a round trip that ends in unknown_tool.",
      "items": {
@@ -441,7 +449,8 @@ SCHEMA = json.loads(r"""
   "rpcVersion": {
    "description": "Every shape this contract knows how to write. It is a set rather than a constant because the two halves update on different days and an appliance update must not strand a client that has not been updated yet (D111): the handshake picks one of these per connection, and every frame on that connection carries the one it picked. Adding a value is the append-only case; removing one is what raises the appliance's floor.",
    "enum": [
-    2
+    2,
+    3
    ]
   },
   "sequence": {

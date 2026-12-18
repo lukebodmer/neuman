@@ -1,0 +1,47 @@
+# Run Nuclei against URLs the caller names.
+#
+# `mutating = true` for the same reason as `net_scan`: it sends requests to
+# other systems. `critical = false`; the gate still requires network reach and
+# a grant.
+
+[tool]
+name = "vuln_scan"
+kind = "client"
+exec = "vuln_scan"
+summary = "Check web targets with Nuclei templates"
+description = """
+Run Nuclei against the URLs in `targets`, using the Nuclei installed on this \
+machine and its own template set. Returns a JSON document with the findings: \
+template id, name, severity and the matched URL. A copy is also written to the \
+Security panel's reports.
+
+Only scan systems you own or are explicitly authorised to test: the scan sends \
+requests to every URL named. Templates that exploit or brute-force are part of \
+Nuclei's set; a person approving the call is approving that. If Nuclei is not \
+installed the dispatch is refused with `missing_program` naming it.
+"""
+
+wait_ms = 120000
+lifetime_ms = 900000
+max_output_bytes = 524288
+persist_output = true
+mutating = true
+critical = false
+needs = ["network"]
+
+[tool.parameters]
+type = "object"
+additionalProperties = false
+required = ["targets"]
+
+[tool.parameters.properties.targets]
+type = "array"
+minItems = 1
+maxItems = 16
+items = { type = "string", minLength = 1, maxLength = 512 }
+description = "URLs to check, starting with http:// or https://. Only systems you are authorised to test."
+
+[tool.parameters.properties.severity]
+type = "string"
+enum = ["info", "low", "medium", "high", "critical"]
+description = "Only report findings at this severity or higher. Omit for all."

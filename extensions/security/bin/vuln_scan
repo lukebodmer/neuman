@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""Run Nuclei against URLs with the nuclei installed on this machine.
+
+The manifest declares the need for network reach and the toolkit names Nuclei
+as a requirement; the client checks that before dispatching. Targets are
+validated URLs passed as separate argv entries, never through a shell.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from datetime import datetime, timezone
+
+_SEVERITIES = {"info", "low", "medium", "high", "critical"}
+
+
+def fail(message: str, code: int = 2) -> None:
+    print(f"vuln_scan: {message}", file=sys.stderr)
+    raise SystemExit(code)
+
+
+def valid_target(value: object) -> bool:
+    if not isinstance(value, str) or not (1 <= len(value) <= 512):
+        return False
+    if not value.startswith(("http://", "https://")):
+        return False
+    return all(char.isprintable() and not char.isspace() for char in value)
+
+
+def finding(line: str) -> dict | None:
+    try:
+        record = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(record, dict):
+        return None
+    info = record.get("info") if isinstance(record.get("info"), dict) else {}
+    return {
+        "template": record.get("template-id"),
+        "name": info.get("name"),
+        "severity": info.get("severity"),
+        "matched_at": record.get("matched-at") or record.get("host"),
+        "type": record.get("type"),
+        "tags": info.get("tags") if isinstance(info.get("tags"), list) else [],
+    }
+
+
+def markdown(result: dict) -> str:
+    lines = [
+        "# Web vulnerability scan",
+        "",
+        f"Generated {result['generated_at']}",
+        "",
+        "Targets: " + ", ".join(f"`{target}`" for target in result["targets"]),
+        "",
+    ]
+    if not result["findings"]:
+        lines.append("No findings returned.")
+        return "\n".join(lines) + "\n"
+    for item in result["findings"]:
+        lines.append(
+            f"- **{item.get('severity') or 'unknown'}** `{item.get('template')}` "
+            f"{item.get('name') or ''} — {item.get('matched_at') or ''}".rstrip()
+        )
+        if item.get("tags"):
+            lines.append(f"  tags: {', '.join(str(tag) for tag in item['tags'])}")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def write_report(result: dict) -> None:
+    directory = os.environ.get("NEUMAN_EXTENSION_DATA_DIR")
+    if not directory:
+        return
+    try:
+        os.makedirs(directory, exist_ok=True)
+        with open(os.path.join(directory, "vuln-scan.json"), "w", encoding="utf-8") as stream:
+            json.dump(result, stream, indent=2, sort_keys=True)
+            stream.write("\n")
+        with open(os.path.join(directory, "vuln-scan.md"), "w", encoding="utf-8") as stream:
+            stream.write(markdown(result))
+    except OSError as error:
+        print(f"vuln_scan: could not write the report: {error}", file=sys.stderr)
+
+
+def main() -> int:
+    try:
+        args = json.loads(sys.argv[1]) if len(sys.argv) > 1 else {}
+    except (ValueError, IndexError) as error:
+        fail(f"the argument must be a JSON object: {error}")
+    if not isinstance(args, dict):
+        fail("the argument must be a JSON object")
+    targets = args.get("targets")
+    if not isinstance(targets, list) or not targets or len(targets) > 16:
+        fail("`targets` must be a list of 1 to 16 URLs")
+    if not all(valid_target(target) for target in targets):
+        fail("every target must be an http:// or https:// URL without whitespace")
+    severity = args.get("severity")
+    if severity is not None and severity not in _SEVERITIES:
+        fail("`severity` must be info, low, medium, high or critical")
+
+    nuclei = shutil.which("nuclei")
+    if nuclei is None:
+        fail(
+            "Nuclei is not installed on this machine; install it from "
+            "https://github.com/projectdiscovery/nuclei/releases and try again"
+        )
+
+    findings: list[dict] = []
+    problems: list[str] = []
+    for target in targets:
+        command = [nuclei, "-jsonl", "-silent", "-no-color", "-disable-update-check", "-u", target]
+        if severity:
+            command += ["-severity", severity]
+        try:
+            completed = subprocess.run(
+                command, capture_output=True, text=True, timeout=240, check=False
+            )
+        except subprocess.TimeoutExpired:
+            problems.append(f"{target}: did not finish within 240 seconds")
+            continue
+        except OSError as error:
+            problems.append(f"{target}: {error}")
+            continue
+        for line in completed.stdout.splitlines():
+            parsed = finding(line)
+            if parsed is not None:
+                findings.append(parsed)
+        if completed.returncode != 0 and completed.stderr.strip():
+            problems.append(f"{target}: {completed.stderr.strip()[:300]}")
+
+    result = {
+        "tool": "vuln_scan",
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "targets": list(targets),
+        "findings": findings,
+    }
+    write_report(result)
+    print(json.dumps(result, indent=2, sort_keys=True))
+    for problem in problems:
+        print(f"vuln_scan: {problem}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

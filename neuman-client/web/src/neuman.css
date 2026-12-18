@@ -2309,7 +2309,7 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* A mutating tool is marked, because switching one off is the main reason to
      open this panel at all. Not a warning colour: these are ordinary tools and
-     the mark is a fact about them, not a danger. A built-in row and a package's
+     the mark is a fact about them, not a danger. A built-in row and a toolkit's
      tool button carry the same mark, so the rule is shared. */
   .tool-tag { font-size: 10px; font-family: ui-monospace, monospace;
     color: var(--warn); border: 1px solid currentColor; border-radius: 4px;
@@ -2317,7 +2317,7 @@
   /* Dimmer than `writes`: this one says "not for real work", which is a
      category rather than a hazard. */
   .tool-tag.diag { color: var(--dim); }
-  /* Inside a package's toggle the mark is one more thing in a pill, so it sits
+  /* Inside a toolkit's toggle the mark is one more thing in a pill, so it sits
      closer to the name. */
   .tool-toggle .tool-tag { margin-left: 2px; }
   /* Ungranted: visible, unselectable, and the reason is in the description slot.
@@ -2328,54 +2328,54 @@
   .tool-row.ungranted .tool-name { color: var(--dim);
     text-decoration: line-through; text-decoration-color: var(--line); }
 
-  /* The packages above the built-in list, drawn like the Tools page's tiles: a
+  /* The toolkits above the built-in list, drawn like the Tools page's tiles: a
      mark, a name, what the selection is doing, and a row of switches for the
-     package's own tools. Built-ins stay checkboxes because they are one
-     undifferentiated list; a package is a capability with a name and a mark.
+     toolkit's own tools. Built-ins stay checkboxes because they are one
+     undifferentiated list; a toolkit is a capability with a name and a mark.
 
-     The header is the whole-package switch and the buttons beneath are the
-     per-tool ones. Both are needed: a package says "this is one capability",
+     The header is the whole-toolkit switch and the buttons beneath are the
+     per-tool ones. Both are needed: a toolkit says "this is one capability",
      while `blender_view` without `blender` is the read-only/asking split D100
-     gave the Blender package. */
+     gave the Blender toolkit. */
   .tool-section-head { display: flex; align-items: center; gap: 8px;
     margin: 4px 8px 6px; color: var(--dim); font-size: 10.5px;
     font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em;
     font-family: ui-sans-serif, system-ui, sans-serif; }
   .tool-section-head::after { content: ""; flex: 1; height: 1px;
     background: var(--line); }
-  .tool-package-grid { display: grid; gap: 8px;
+  .tool-toolkit-grid { display: grid; gap: 8px;
     grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
-  .tool-package { min-width: 0; padding: 8px; border: 1px solid var(--line);
+  .tool-toolkit { min-width: 0; padding: 8px; border: 1px solid var(--line);
     border-radius: 8px; background: var(--surface-raised); }
-  /* The whole package is on: the same accent border the Tools page gives an
-     enabled package. */
-  .tool-package.added { border-color: var(--accent);
+  /* The whole toolkit is on: the same accent border the Tools page gives an
+     enabled toolkit. */
+  .tool-toolkit.added { border-color: var(--accent);
     background: var(--surface-inset); }
-  .tool-package.ungranted { background: var(--panel); }
-  .tool-package-head { display: flex; align-items: center; gap: 8px; width: 100%;
+  .tool-toolkit.ungranted { background: var(--panel); }
+  .tool-toolkit-head { display: flex; align-items: center; gap: 8px; width: 100%;
     padding: 0; border: 0; background: none; color: inherit; text-align: left;
     cursor: pointer; }
   /* The button inherits `button:hover`'s border-colour change and has no
      border; the title moving to the accent is this control's hover. */
-  .tool-package-head:hover:not(:disabled) { border-color: transparent;
+  .tool-toolkit-head:hover:not(:disabled) { border-color: transparent;
     background: none; }
-  .tool-package-head:hover:not(:disabled) .tool-package-title { color: var(--accent); }
-  .tool-package-head:disabled { opacity: 1; cursor: default; }
-  .tool-package-logo, .tool-package-mono { width: 30px; height: 30px; flex: none; }
-  .tool-package-logo { object-fit: contain; }
-  .tool-package-mono { display: grid; place-items: center; border-radius: 7px;
+  .tool-toolkit-head:hover:not(:disabled) .tool-toolkit-title { color: var(--accent); }
+  .tool-toolkit-head:disabled { opacity: 1; cursor: default; }
+  .tool-toolkit-logo, .tool-toolkit-mono { width: 30px; height: 30px; flex: none; }
+  .tool-toolkit-logo { object-fit: contain; }
+  .tool-toolkit-mono { display: grid; place-items: center; border-radius: 7px;
     background: var(--surface-inset); color: var(--dim); font-size: 14px;
     font-weight: 600; }
-  .tool-package-text { display: flex; flex-direction: column; min-width: 0; }
-  .tool-package-title { color: var(--text); font-weight: 600; font-size: 12.5px;
+  .tool-toolkit-text { display: flex; flex-direction: column; min-width: 0; }
+  .tool-toolkit-title { color: var(--text); font-weight: 600; font-size: 12.5px;
     overflow-wrap: anywhere; }
-  .tool-package-badge { align-self: flex-start; margin-top: 1px; color: var(--dim);
+  .tool-toolkit-badge { align-self: flex-start; margin-top: 1px; color: var(--dim);
     border: 1px solid var(--line); border-radius: 4px; padding: 0 3px;
     font: 10px ui-monospace, monospace; }
-  .tool-package-state { margin-left: auto; flex: none; color: var(--dim);
+  .tool-toolkit-state { margin-left: auto; flex: none; color: var(--dim);
     font-size: 11px; font-family: ui-monospace, monospace; }
-  .tool-package-tools { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
-  /* A package's tool is a switch, not a checkbox: the state is `aria-pressed`,
+  .tool-toolkit-tools { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+  /* A toolkit's tool is a switch, not a checkbox: the state is `aria-pressed`,
      and the accent is the "on" an unticked box cannot show. */
   .tool-toggle { display: inline-flex; align-items: center; gap: 4px;
     padding: 2px 8px; border-radius: 999px; font-size: 11px;

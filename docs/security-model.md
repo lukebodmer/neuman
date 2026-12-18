@@ -78,8 +78,10 @@ For a dispatch made on behalf of account `A`:
    clears them rather than reinterpreting them (D112).
 6. **Nothing is dispatchable without a manifest the client already holds.** A
    binary in the client's tool directory with no manifest is unreachable however
-   executable it is (D5). Enabling a package chooses among tools every client
-   already ships; it never sends one (D3, D101).
+   executable it is (D5). Enabling a toolkit chooses among tools the machine
+   already holds; it never sends one (D3, D101). An extension's tools are
+   installed on each half by the people who own it, signed and verified there;
+   the server never delivers a bundle to a client (D150).
 7. **Every governance event is in a hash chain.** Policy changes, grants,
    logins, dispatches and their results, and an administrator reading another
    account's session, are appended with the previous entry's hash, so an edit to
@@ -108,7 +110,10 @@ hold.
 | Identity | the session the client authenticated with; the channel never asks the client to name an account | the account row is re-read on every request, so a disabled account loses its session (D17) |
 | Path surfaces | the client's tool host resolves each declared path with `realpath` and refuses one outside the account's surfaces, which `$HOME` in the policy is expanded into using the home *the client* reports | every manifest declares its path arguments; it does not hold for `shell` or `python` [^surfaces] |
 | Manifest requirement | the registry fails closed at load; the client resolves an `exec` only from its own manifest set | every dispatched name is one a manifest describes |
-| Packages add no code | a package names tools and a host that every client already ships; enabling it is a baseline change the gate reads, and a tool in a disabled package is refused as `package_not_enabled` at the next step | enabling a package never delivers a program or a manifest to a client (D3, D101) |
+| Toolkits add no code | a toolkit names tools every client that has it already holds; enabling it is a baseline change the gate reads, and a tool in a disabled toolkit is refused as `toolkit_not_enabled` at the next step | enabling a toolkit never delivers a program or a manifest to a client (D3, D101) |
+| Extension bundles | the archive's files are hashed into one digest and signed with Ed25519; each half verifies it at install and at load, and the signing key must be in that machine's own trust list (or be pinned by its deployment) before it is installed | the server never carries a bundle to a client, and a client never loads a manifest from the server; installing a bundle is trusting its publisher like any installed program [^extensions] |
+| Extension agreement | the hello (shape 3) carries each extension tool's manifest SHA-256; the core advertises a tool only when the digest equals its own manifest's | the core never advertises an extension tool the client cannot prove it has; an older client without `tool_digests` is offered none |
+| Extension panels | the panel declaration names a toolkit and a title only; the client renders its own components from text/JSON in the extension's data directory, which is outside the bundle so the digest stays valid | no extension code runs in the page, and no extension can alter the client UI or the chat page's CSP |
 | An agent step stays inside its envelope | the authoring check and the run-time `intersect` are the same rules; `policy_for` returns the intersection, resolved to the run's own directory, on every step; a `critical` call is denied before the approval wait | the envelope is never cached across a policy change, and an agent step never falls back to the account's whole policy (D93) |
 | A model cannot choose a task's commands | a run step's argv, working directory and timeout are stored at authoring and quoted by the server; inputs reach it only as environment variables; the authoring check refuses an agent step whose write paths overlap the workspace, a run step's working directory or program, and refuses `shell`/`python` in an agent step a run step follows | no agent step can write where a later run step's program or working directory lies, and no input is spliced into a command line (D96) |
 | A long command stays on the record | the harness appends `job.detached` before the result that names the job; the core appends `job.settled` when the client reports the end, and records jobs as lost when the connection drops, since the client kills them then | the client reports `detached` for every dispatch that outlives its wait; a descendant that leaves the process group (`setsid`) is beyond any client-side mechanism |
@@ -194,7 +199,7 @@ inside the same gate and the same approvals.
 
 ### The acting human's machine: the client
 
-The executor, the browser host, the tool package hosts and the UI, on the
+The executor, the browser host, the toolkit hosts and the UI, on the
 user's own computer, running as the user's own local account. This tier is not
 confined by Neuman at all and is not meant to be: it *is* the human.
 
@@ -378,7 +383,7 @@ more.
   path, so the shell can issue same-origin GETs for images/media outside the
   asset route; the opaque origin cannot read their responses and no state-
   changing route is a GET, and the asset route itself still requires its token.
-- **A package's application runs as the person.** `blender` and `slicer` run
+- **A toolkit's application runs as the person.** `blender` and `slicer` run
   Python the model writes inside the person's own Blender or 3D Slicer, with the
   reach of the `python` tool and an approval in front of it. Each `blender` call
   is one step on Blender's undo stack and each `slicer` `exec` one step on
@@ -456,3 +461,10 @@ deliberately breaking the thing it guards.
 **A fixture that constructs the thing under test proves only that the fixture
 agrees with itself.** N38 was an adapter whose only exercise was a fake, and it
 passed every test there was while being broken in production.
+
+[^extensions]: A signature proves who published a bundle, not that it is safe.
+    An extension's program runs on the client as the person, like any other
+    program they install, so installing is an explicit act with a trust card
+    showing the key fingerprint; enabling its toolkit is an administrator's
+    decision, and granting a tool to a role is another. The server reads only
+    manifests; it never runs extension code.

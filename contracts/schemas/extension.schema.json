@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "extension",
+  "description": "The parsed content of one extension.toml: what an installed extension declares about itself and the UI surface it offers (D150, D151). An extension is a signed, locally installed bundle of toolkits, tool manifests, programs, task recipes and docs; it is installed by a person on each machine that will hold it (the server reads its manifests; a client runs its tools), and the server never delivers it. The bundle's files are hashed and the hash is signed; this document is one of the files. A panel is a view the client draws from the extension's own data directory, not extension code in the page.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["extension"],
+  "properties": {
+    "extension": {"$ref": "#/$defs/extension"},
+    "panel": {"$ref": "#/$defs/panel"}
+  },
+  "$defs": {
+    "extension": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "title", "summary", "description", "publisher", "license"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "Must equal the directory's name inside the extensions directory. A tool, toolkit or extension id is a bare name: it is resolved against a local installation, never a path."},
+        "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$", "description": "The extension's own version. A client and a server that hold different versions of the same extension do not advertise its tools to each other: the manifest digest in the handshake must match (D150)."},
+        "title": {"type": "string", "minLength": 1, "maxLength": 40, "description": "The heading a person sees in the extensions catalog and the panel."},
+        "summary": {"type": "string", "minLength": 1, "maxLength": 120, "description": "One line under the heading, for a person deciding whether to install it."},
+        "description": {"type": "string", "minLength": 1, "maxLength": 4000, "description": "What the extension adds, what it needs on a machine, and anything a person should know before trusting its publisher's signature."},
+        "publisher": {"type": "string", "minLength": 1, "maxLength": 60, "description": "Who says they wrote it. A display name only: the authority is the signing key and its fingerprint, which the installing machine's own configuration trusts."},
+        "license": {"type": "string", "minLength": 1, "maxLength": 40, "description": "The licence the bundle's files are offered under."},
+        "homepage": {"type": "string", "pattern": "^https://", "maxLength": 300, "description": "Where a person can read about it."},
+        "source": {"type": "string", "pattern": "^https://", "maxLength": 300, "description": "Where the client downloads the signed archive. The client fetches it on the person's own network and verifies the signature against a locally trusted key; the appliance only relays this address in the catalog."}
+      }
+    },
+    "panel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "toolkit"],
+      "description": "A view the client draws above the transcript when the extension is installed, its toolkit is enabled, and the account is granted one of its tools. The client owns the rendering: it reads reports from the extension's own data directory and draws them with its own components. No extension code runs in the page.",
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+        "title": {"type": "string", "minLength": 1, "maxLength": 40},
+        "toolkit": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "The toolkit whose enablement and grant gate the panel. The name must be one the extension itself provides."}
+      }
+    }
+  }
+}

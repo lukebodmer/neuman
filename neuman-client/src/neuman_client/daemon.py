@@ -51,7 +51,7 @@ __all__ = ["RPC_VERSION", "ClientDaemon", "hello_payload"]
 
 _log = logging.getLogger("neuman.client.daemon")
 
-RPC_VERSION = 2
+RPC_VERSION = 3
 
 
 class StaleRead(RuntimeError):
@@ -186,7 +186,13 @@ class _Sink:
 
 
 def hello_payload(
-    *, machine: str, home: str, drops: str, tools: Iterable[str], release: str = ""
+    *,
+    machine: str,
+    home: str,
+    drops: str,
+    tools: Iterable[str],
+    release: str = "",
+    tool_digests: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """The handshake frame, built in one place.
 
@@ -212,9 +218,16 @@ def hello_payload(
     `tools` is what this client offers, not only what it can execute: a
     server-native tool is answered by the core, and the name is how the core
     learns this UI can present the result (D13, D148, N229).
+
+    `tool_digests` is the extension tools' manifest SHA-256 (D150). The core
+    compares each with the manifest it holds before advertising the tool, so a
+    client and an appliance carrying different versions of an extension do not
+    dispatch one through the other's gate. Built-in tools need no entry: both
+    halves ship one release of those and an old client speaks shape 2 without
+    the field (D111).
     """
 
-    return {
+    payload = {
         "type": "hello",
         "rpc_version": RPC_VERSION,
         "machine": {"label": machine, "kind": MACHINE_KIND},
@@ -226,6 +239,9 @@ def hello_payload(
         # moved, and what a refusal quotes back (D111).
         "release": release or __version__,
     }
+    if tool_digests:
+        payload["tool_digests"] = dict(sorted(tool_digests.items()))
+    return payload
 
 
 class ClientDaemon:
@@ -254,8 +270,8 @@ class ClientDaemon:
         self._home = home
         self._drops = drops
         self._host = host
-        # The tool package hosts this client starts on demand (D101). None in a
-        # daemon that serves no package tool, which then refuses one.
+        # The toolkit hosts this client starts on demand (D101). None in a
+        # daemon that serves no toolkit tool, which then refuses one.
         self._hosts = hosts
         self._executor = executor
         # Shared with the UI server when there is one: the browser's job menu
@@ -285,6 +301,9 @@ class ClientDaemon:
         # in, or clicked Try again — so a terminal refusal waits for that rather
         # than for a timer.
         self._retry = asyncio.Event()
+        # The live socket, so installing an extension can make this client
+        # reconnect and say hello with the new tool set (D150).
+        self._active_connection: Connection | None = None
 
     @property
     def link(self) -> Link:
@@ -307,6 +326,23 @@ class ClientDaemon:
         """Try the handshake again now, without waiting for a backoff or a timer."""
 
         self._retry.set()
+
+    def reload_extensions(self) -> None:
+        """Re-read installed extensions and reconnect so the new tools are advertised.
+
+        The handshake is where the core learns what this client offers (D150);
+        a tool set that changed without a new hello would not be dispatchable
+        until the next reconnect. Closing the socket lets the run loop do that
+        with the new set.
+        """
+
+        self._host.reload_extensions()
+        connection = self._active_connection
+        if connection is not None:
+            try:
+                asyncio.get_running_loop().create_task(connection.close())
+            except RuntimeError:
+                pass
 
     async def run(self) -> None:
         """Serve until cancelled, reconnecting with capped backoff.
@@ -348,6 +384,7 @@ class ClientDaemon:
 
     async def _serve(self) -> None:
         connection = await self._transport.connect()
+        self._active_connection = connection
         lock = asyncio.Lock()
         inflight = self._inflight
         tasks: set[asyncio.Task[None]] = set()
@@ -409,6 +446,8 @@ class ClientDaemon:
             self._jobs.on_settled = None
             await self._jobs.kill_all()
             await connection.close()
+            if self._active_connection is connection:
+                self._active_connection = None
 
     async def _handshake(self, connection: Connection) -> None:
         """Say who we are, and read what the appliance answers with.
@@ -633,7 +672,7 @@ class ClientDaemon:
                 await out.answer(exit_code, text)
                 return
 
-            # A package tool: check the program it needs, and have its host
+            # A toolkit tool: check the program it needs, and have its host
             # starting before the tool dials it. Before `command`, so a missing
             # program is refused rather than spawned to fail (D101).
             host = self._host.host_for(tool)

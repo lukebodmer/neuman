@@ -28,7 +28,7 @@ class _Running:
 
 def _baseline(**extra):
     base = {
-        "schema_version": 2,
+        "schema_version": 3,
         "defaults": {"models": ["m"]},
         "roles": {},
         "users": [],

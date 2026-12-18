@@ -79,7 +79,7 @@ Four things about this table explain its shape:
   the user's machine when one of them is first called, the way `browse` talks to
   Chromium (D100, D134). Each `blender` call is one step on Blender's undo stack
   and each `slicer` `exec` one step on Slicer's, so the person can Ctrl-Z the
-  agent's edit. They are packages (below), so an appliance has them only once an
+  agent's edit. They are toolkits (below), so an appliance has them only once an
   administrator enables them.
 - **`env_probe` is installed and granted to nobody.** The chat window and the
   harness use it to report a working directory's development environment; a
@@ -88,17 +88,17 @@ Four things about this table explain its shape:
   the tool chooser either, where an ungranted row would invite someone to grant
   a capability that is not one (D33).
 
-## Packages
+## Toolkits
 
 Most tools are **built in**: every appliance has them, and a role decides who
 may use them. A tool useful to some deployments and noise to the rest ships in a
-**package** instead, a file in `tools/packages/` naming the tools it holds, and
-an administrator turns it on for the whole appliance from the **Tools** page of
-the administration interface (D101). Blender was the first, and 3D Slicer follows
-the same shape:
+**toolkit** instead, a file in `toolkits/` naming the tools it holds, and an
+administrator turns it on for the whole appliance from the **Tools** page of the
+administration interface (D101). Blender was the first, and 3D Slicer follows the
+same shape:
 
 ```toml
-[package]
+[toolkit]
 id = "blender"                # equals the file's name; what the baseline lists
 title = "Blender"
 summary = "Build and look at 3D models in a Blender the user watches and works in"
@@ -106,53 +106,129 @@ description = """..."""       # for the administrator deciding whether to enable
 publisher = "neuman"          # or "community": both reviewed into the release
 tools = ["blender", "blender_scene", "blender_view"]
 
-[package.requires]            # a program the person installs themselves
+[toolkit.requires]            # a program the person installs themselves
 program = "blender"           # looked for on the PATH the client runs with
 name = "Blender"
 url = "https://www.blender.org/download/"
 
-[package.host]                # a companion the client starts on demand
+[toolkit.host]                # a companion the client starts on demand
 exec = "neuman-blender-host"  # resolved like a manifest's `exec`, never a path
 ```
 
-A package moves through three states, the way a model preset does:
+A toolkit has three states, the way a model preset does. One an extension adds
+(D150, below) is first **installed** on the server and on the machine that runs
+its tools; the next two states are the same for a shipped toolkit:
 
 | State | Where it is | Who decides |
 |---|---|---|
-| **Shipped** | the release: the package file, its tools' manifests and programs, on the server and every client | Neuman, by review |
-| **Enabled** | the baseline's `packages` | an administrator, on the Tools page |
+| **Shipped** | the release: the toolkit file, its tools' manifests and programs, on the server and every client | Neuman, by review |
+| **Installed** | an extension's signed bundle, on the server and on the client that runs its tools | the people who own each machine |
+| **Enabled** | the baseline's `toolkits` | an administrator, on the Tools page |
 | **Granted** | a role's `tools`, as for any tool | an administrator, on the role |
 
-**Enabling downloads nothing and grants nothing.** Every package's code is
-already on every client, so the server only chooses among programs a client
-already trusts (D3). Granted tools in a disabled package are refused as
-`package_not_enabled` at the next step, and the roles that name them keep the
-names, so enabling the package again restores what they said.
+The name *package* is reserved for software packages (Nix, Ubuntu, Python):
+the group of tools an operator enables is a toolkit (D149).
 
-**What a package needs on a person's machine is theirs to install.** `requires`
+**Enabling downloads nothing and grants nothing.** A shipped toolkit's code is
+already on every client, so the server only chooses among programs a client
+already trusts (D3); an extension's toolkit is on the client because the person
+installed it there, never because the server sent it. Granted tools in a
+disabled toolkit are refused as `toolkit_not_enabled` at the next step, and the
+roles that name them keep the names, so enabling the toolkit again restores what
+they said.
+
+**What a toolkit needs on a person's machine is theirs to install.** `requires`
 names it. The client checks on every dispatch, so installing it needs no
 restart, and without it refuses with `missing_program`: *"blender_view needs
 Blender, which is not installed on this machine … Install Blender from
 https://www.blender.org/download/ and try again."* The model tells the person.
 
 **A host is started when it is first needed.** The first time one of the
-package's tools is dispatched and nothing answers on
+toolkit's tools is dispatched and nothing answers on
 `$XDG_RUNTIME_DIR/neuman-<id>.sock`, the client starts the host in its own
 session and leaves it running, because it is the person's window. Its output
-goes to the client's `hosts/<id>.log`. The host and the package's tools are told
+goes to the client's `hosts/<id>.log`. The host and the toolkit's tools are told
 the socket in one variable, `NEUMAN_HOST_SOCKET`, and the host is told the
 program the client found in `NEUMAN_HOST_PROGRAM`.
 
-**A package is a card in the tool chooser.** The composer's chooser groups
-enabled packages by their mark: the package's header switches all of its granted
+**A toolkit is a card in the tool chooser.** The composer's chooser groups
+enabled toolkits by their mark: the toolkit's header switches all of its granted
 tools, and the tools themselves are toggle buttons beneath it, so
 `blender_view` can stay on while `blender` is off. Built-in tools remain one
-checkbox each, and a tool in a disabled package is absent because it is not in
+checkbox each, and a tool in a disabled toolkit is absent because it is not in
 the registry. Settings › Tools draws the same catalog with the same painter and
 writes the account's default for a new conversation (D120): `NULL` is every
 granted tool and `[]` is none. The default is staged by the client as the new
 branch's `tool_selection` and intersected by the branch PATCH, so it is a
 narrowing like any other and never a grant.
+
+## Extensions
+
+A toolkit the release does not carry arrives as an **extension**: a signed
+bundle installed by a person on each machine that will hold it (D150). An
+extension contains a manifest (`extension.toml`), zero or more toolkits,
+their tool manifests and programs in `bin/`, optionally docs and task recipes,
+and optionally a panel declaration (D151). It is not a plugin: nothing in the
+core imports it, no code of it runs in the server or the browser page, and
+there is no in-process hook.
+
+**Installed in two places, by the people who own them.** `neuman-admin
+extension install <dir>` puts the bundle on the server, which reads its
+manifests so the gate and the catalog know it; `neuman-client extension install
+<dir>` (or the Extensions view in the window) puts the same bundle on the
+client, which is where its programs run. The server never sends a bundle to a
+client; the client downloads one from the publisher's `source` URL on the
+person's own network, or takes a local file, and verifies it itself.
+
+**Signature and trust.** Every file except `extension.sig` is hashed into one
+digest; the digest, id and version are signed with Ed25519. `extension.sig`
+carries the public key, and its fingerprint (SHA-256 of the 32 key bytes) is
+the identity a trust card shows. A key is trusted only when the machine's own
+configuration says so: a pinned deployment key (`NEUMAN_EXTENSION_PUBLIC_KEY`
+on the server, `NEUMAN_CLIENT_EXTENSION_KEY` on a client), or a fingerprint the
+operator (for the server) or the person (for a client) named when installing.
+The trust list is `extension-keys.json` under the state directory. A signature
+proves authorship, not safety: the programs run as the person, like any other
+program they install, which is why installation is an explicit act and the
+toolkit still has to be enabled and granted.
+
+**Two installations must agree.** The client offers the extension tools it has
+installed, and its hello carries each extension tool's manifest SHA-256
+(`tool_digests`, protocol shape 3). The core advertises a tool only when the
+digest matches its own installed manifest; a client with a different version,
+or an older client without the field, is simply offered no extension tools.
+There is no function of the protocol by which the server supplies a manifest
+(D3).
+
+**The catalog.** The appliance answers `GET /api/extensions` with the
+extensions offered to the signed-in account: the extension is installed on the
+server, its toolkit is enabled, and one of that toolkit's tools is granted to
+the account. The entry is metadata only — title, publisher, version,
+fingerprint, source URL, panel — never the bundle. The window's Extensions view
+lists what is offered and what is installed on this machine, installs from the
+source URL with the trust card when the key is new, and removes; `POST
+/api/local/extensions/install` and `/remove` are handled by the client, not
+forwarded.
+
+**An extension's panel is data (D151).** An extension may declare one panel
+(id, title, toolkit) in `extension.toml`. When the extension is installed on
+this machine, its toolkit is enabled and the account is granted one of its
+tools, the rail's foot gets an entry named for the panel. The client draws the
+panel from text and JSON files in the extension's data directory
+(`<state>/extensions-data/<id>/`), which the client passes to the extension's
+tools as `NEUMAN_EXTENSION_DATA_DIR`. No extension code runs in the page: the
+client owns the rendering, the stylesheet and the CSP, as it does for every
+other view.
+
+**An extension's data is outside its directory.** The digest covers the bundle,
+so reports written inside it would fail verification at the next start. The
+data directory sits beside `extensions/`, not inside it; removing the extension
+removes both.
+
+**An installed extension that fails to verify is skipped, not fatal.** The
+server logs the reason and keeps its built-in tools; a client likewise skips it.
+An extension may not shadow a built-in tool or toolkit, and may only carry
+client tools: a server-native tool is the release's own (D13).
 
 ## Approval: what asks, and when
 
@@ -282,7 +358,7 @@ So a user with no writable path has no write reach, whatever a role fragment
 claims. The order of checks decides what the refusal *says*: a tool that was
 never granted reports `tool_not_granted` even if it would also fail reach,
 because that is the fact an administrator can act on. The reason codes
-(`tool_not_granted`, `package_not_enabled`, `unknown_tool`, `insufficient_reach`,
+(`tool_not_granted`, `toolkit_not_enabled`, `unknown_tool`, `insufficient_reach`,
 `tool_not_selected`) are stable strings that reach the audit chain, so they can
 be searched for.
 
@@ -313,10 +389,10 @@ WebSocket to the core (`/client`, D56), wherever the client is. It resolves the
 tool *name* against its own manifest set and runs the program as the user, in
 the conversation's working directory, with the user's environment.
 
-A tool in a package gets two more checks first. If the package `requires` a
+A tool in a toolkit gets two more checks first. If the toolkit `requires` a
 program and the client's PATH has none, the dispatch is refused with
 `missing_program` and a sentence naming the program and where to get it; the
-model passes that on. If the package has a `host` and nothing answers on its
+model passes that on. If the toolkit has a `host` and nothing answers on its
 socket, the client starts the host and the tool waits for it to come up.
 
 **6. Observe.** The client streams `started`, stdout and stderr with sequence
@@ -591,9 +667,12 @@ outage; a silently present malformed one is worse.
    is the shipped case (`open_path` vs `shot`'s `path`).
 6. Grant it in a role. Reach is derived: a tool declaring `needs = ["network"]`
    also needs `policy.network = "any"`, or it is not offered. A tool not every
-   deployment wants goes in a package instead of the built-in set: add it to a
-   file in `tools/packages/`, with `requires` for any program the person must
-   install and `host` for a companion the client should start.
+   deployment wants goes in a toolkit instead of the built-in set: add it to a
+   file in `tools/toolkits/`, with `requires` for any program the person must
+   install and `host` for a companion the client should start. A tool the
+   release should not carry at all goes in an extension's `tools/<name>/` with
+   its manifest, and its program in that extension's `bin/` (D150); the
+   extension's `[panel]` can give it a view (D151).
 7. Test it against the real transport. Two of the most serious bugs in this
    tree, a capability that reached nothing anywhere and a model client that
    never sent its API key, passed every test that existed, because the only
@@ -630,7 +709,9 @@ neither: they are rows in Postgres (D68).
 |---|---|
 | `client/spill/` | Output a dispatch produced that outgrew its preview. The model reads it back by name, whatever its surfaces |
 | `client/drops/` | Files the person dropped on the chat window, which the agent may read whatever its surfaces (D102) |
-| `client/hosts/` | One log per tool package host the client started, such as `blender.log`: where to look when a host opens and then stops |
+| `client/hosts/` | One log per toolkit host the client started, such as `blender.log`: where to look when a host opens and then stops |
+| `extensions/` (client and server) | Installed extension bundles, each a signed directory (D150). Reports an extension's tools write go in `extensions-data/<id>/` beside it, outside the bundle so the digest stays valid |
+| `extension-keys.json` | Publisher public keys this machine's owner has trusted, by fingerprint; a deployment may pin a key through `NEUMAN_EXTENSION_PUBLIC_KEY` (server) or `NEUMAN_CLIENT_EXTENSION_KEY` (client) |
 | `browser/` | The Chromium profile `neuman-browser` uses when its profile is `own`. Deliberately *not* `~/.config/chromium`, so nothing Neuman drives touches the profile your own browsing depends on |
 
 **In your own directories**, Neuman writes the work you asked for, and briefly
@@ -647,6 +728,6 @@ the file is emptied rather than left looking like content (N109).
 - [`networking.md`](networking.md): every link a dispatch uses
 - [`context.md`](context.md): what happens when tool output fills the context
 - [`decisions.md`](decisions.md): D2, D3, D13, D23, D26, D28, D31, D42, D50,
-  D55, D56, D57, D59, D98, D100, D101, D102
+  D55, D56, D57, D59, D98, D100, D101, D102, D149, D150, D151
 - [`gotchas.md`](gotchas.md): every observed failure. Read before changing a
   boundary

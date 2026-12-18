@@ -85,13 +85,13 @@ rm -rf "$STAGE/opt/neuman/lib/bin"
 
 # 4. The registry: the manifests the server gates on, as the flake's
 #    neuman-registry package carries them (D3).
-mkdir -p "$STAGE/usr/share/neuman/registry/packages"
+mkdir -p "$STAGE/usr/share/neuman/registry/toolkits"
 for manifest in "$ROOT"/tools/*/manifest.toml; do
     name=$(basename "$(dirname "$manifest")")
     install -d "$STAGE/usr/share/neuman/registry/$name"
     install -m 0644 "$manifest" "$STAGE/usr/share/neuman/registry/$name/manifest.toml"
 done
-install -m 0644 "$ROOT"/tools/packages/*.toml "$STAGE/usr/share/neuman/registry/packages/"
+install -m 0644 "$ROOT"/tools/toolkits/*.toml "$STAGE/usr/share/neuman/registry/toolkits/"
 
 # 5. The rest of the tree.
 install -d "$STAGE/usr/bin" "$STAGE/usr/lib/systemd/system" "$STAGE/usr/lib/tmpfiles.d"

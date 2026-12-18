@@ -2,7 +2,7 @@
 
 The client runs as the human on their own machine, so it needs the local home
 directory, a private place to keep state, runtime sockets for the browser
-bridge and the tool package hosts, the programs those drive, and the display flags
+bridge and the toolkit hosts, the programs those drive, and the display flags
 they need. Those are the only differences between Linux and macOS; the
 executor, the tool host and the daemon are the same code on both.
 
@@ -60,9 +60,9 @@ BROWSE_TAB_ENV = "NEUMAN_BROWSE_TAB"
 # does (N184).
 BROWSER_PROFILE_ENV = "NEUMAN_BROWSER_PROFILE"
 
-# What the client names to a tool package's host and to that package's tools:
+# What the client names to a toolkit's host and to that toolkit's tools:
 # the socket the host answers on, and the program it found for the host to run
-# (D101). Generic, so a package adds no variable here.
+# (D101). Generic, so a toolkit adds no variable here.
 HOST_SOCKET_ENV = "NEUMAN_HOST_SOCKET"
 HOST_PROGRAM_ENV = "NEUMAN_HOST_PROGRAM"
 
@@ -131,15 +131,15 @@ def browse_socket() -> Path | None:
     return runtime / "neuman-browse.sock" if runtime else None
 
 
-def host_socket(package: str) -> Path | None:
-    """Where tool package `package`'s host answers, or None with no private runtime.
+def host_socket(toolkit: str) -> Path | None:
+    """Where a toolkit's host answers, or None with no private runtime.
 
     In the runtime directory for the reason the browse socket is: `0700`, and
     cleared at logout, so the socket's own mode is the access control.
     """
 
     runtime = _host.runtime_dir()
-    return runtime / f"neuman-{package}.sock" if runtime else None
+    return runtime / f"neuman-{toolkit}.sock" if runtime else None
 
 
 def browser_is_confined(chromium: str | None) -> bool:

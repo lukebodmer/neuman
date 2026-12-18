@@ -269,7 +269,7 @@ async def test_ending_a_sessions_jobs_cancels_them_by_their_dispatch():
     other = await hub.end_session_jobs(user="alice", session_id="sess2")
 
     assert ended == ["7f3a9c"] and other == []
-    assert channel.sent[-1] == {"type": "cancel", "rpc_version": 2, "dispatch_id": "d1c0ffee01"}
+    assert channel.sent[-1] == {"type": "cancel", "rpc_version": 3, "dispatch_id": "d1c0ffee01"}
 
 
 # -- the harness: whether a call may become a job --------------------------------

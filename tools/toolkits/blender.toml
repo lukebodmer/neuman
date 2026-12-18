@@ -1,6 +1,6 @@
 # Blender: build and look at 3D models in a Blender the user watches (D100).
 #
-# A package rather than three built-in tools because it is useful to some
+# A toolkit rather than three built-in tools because it is useful to some
 # deployments and noise to the rest: a role editor listing `blender_view` to an
 # accounting firm is a row nobody should have to read past (D101).
 #
@@ -12,7 +12,7 @@
 # first time one of the tools is dispatched and nothing is answering, and the
 # Blender it opens stays open for the person to work in.
 
-[package]
+[toolkit]
 id = "blender"
 title = "Blender"
 summary = "Build and look at 3D models in a Blender the user watches and works in"
@@ -30,10 +30,10 @@ approval under `safe`; looking does not. `blender_view` needs a model with visio
 publisher = "neuman"
 tools = ["blender", "blender_scene", "blender_view"]
 
-[package.requires]
+[toolkit.requires]
 program = "blender"
 name = "Blender"
 url = "https://www.blender.org/download/"
 
-[package.host]
+[toolkit.host]
 exec = "neuman-blender-host"

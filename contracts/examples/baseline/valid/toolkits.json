@@ -1,0 +1,1 @@
+{"schema_version": 3, "defaults": {}, "roles": {"designer": {"tools": ["blender", "blender_view"]}}, "users": [], "toolkits": ["blender"]}

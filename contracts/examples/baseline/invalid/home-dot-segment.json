@@ -1,1 +1,1 @@
-{"schema_version": 2, "defaults": {"files_read": ["$HOME/./Documents"]}, "roles": {}, "users": []}
+{"schema_version": 3, "defaults": {"files_read": ["$HOME/./Documents"]}, "roles": {}, "users": []}

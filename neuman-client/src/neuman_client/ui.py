@@ -42,6 +42,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from . import extensions as extension_store
 from . import trust
 from .drops import MAX_DROP_BYTES, DropStore
 from .jobs import Job, JobRegistry
@@ -316,6 +317,8 @@ class UiServer:
         link: Link | None = None,
         retry: Callable[[], None] | None = None,
         machine: str = "",
+        extensions_dir: str | Path | None = None,
+        extensions_changed: Callable[[], None] | None = None,
     ) -> None:
         self._web_root = Path(web_root)
         self._server = server_url.rstrip("/")
@@ -351,6 +354,11 @@ class UiServer:
         # themselves, because the window is served by the machine they are at and
         # the branch may name another.
         self._machine = machine
+        # Installed extensions, and the callback that reloads the tool host and
+        # reconnects after an install or removal (D150). None for a UI with no
+        # executor beside it: nothing to reload then.
+        self._extensions_dir = Path(extensions_dir) if extensions_dir is not None else None
+        self._extensions_changed = extensions_changed
         self._sweeping: asyncio.Task[None] | None = None
         self._server_socket: asyncio.AbstractServer | None = None
 
@@ -468,6 +476,13 @@ class UiServer:
             # the core: the core has no idea which TLS store this Mac has.
             if request.path == "/api/trust":
                 await self._api_trust(request, writer)
+                return
+            # Extension bundles are installed and verified here, on the person's
+            # machine, and never come from the core (D150).
+            if request.path == "/api/local/extensions" or request.path.startswith(
+                "/api/local/extensions/"
+            ):
+                await self._api_extensions(request, writer)
                 return
             if request.path.startswith("/api/"):
                 await self._proxy_api(request, writer)
@@ -980,6 +995,9 @@ class UiServer:
 
         self._sweeping = asyncio.create_task(sweep())
 
+    async def _api_extensions(self, request: _Request, writer: asyncio.StreamWriter) -> None:
+        await _api_extensions_impl(self, request, writer)
+
     def _same_origin(self, request: _Request) -> bool:
         """A browser's mutation has to name the origin this request was sent to.
 
@@ -1312,3 +1330,155 @@ class UiServer:
                 await upstream_writer.wait_closed()
             except OSError:
                 pass
+
+
+# -- extension routes: local, because the bundle is ---------------------------
+
+
+_EXTENSION_DATA_PATH = re.compile(r"^/api/local/extensions/([a-z][a-z0-9_]*)/data$")
+
+
+def _installed_extension(state: Path, extension_id: str) -> Any:
+    for item in extension_store.list_installed(state):
+        if item.id == extension_id:
+            return item
+    return None
+
+
+async def _api_extensions_impl(
+    server: UiServer, request: _Request, writer: asyncio.StreamWriter
+) -> None:
+    if not server._authorised(request):
+        writer.write(_not_this_client())
+        return
+    if server._extensions_dir is None:
+        writer.write(_api_error(404, "no_extensions", "this UI has no extension store"))
+        return
+    state = server._extensions_dir.parent
+
+    if request.path == "/api/local/extensions":
+        if request.method != "GET":
+            writer.write(_response(405, "Method Not Allowed"))
+            return
+        installed = extension_store.list_installed(state)
+        body = json.dumps({"installed": [item.to_json() for item in installed]}).encode("utf-8")
+        writer.write(
+            _response(
+                200,
+                "OK",
+                content_type="application/json",
+                body=body,
+                headers={"Cache-Control": "no-store"},
+            )
+        )
+        return
+
+    match = _EXTENSION_DATA_PATH.fullmatch(request.path)
+    if match:
+        if request.method != "GET":
+            writer.write(_response(405, "Method Not Allowed"))
+            return
+        extension_id = match.group(1)
+        if _installed_extension(state, extension_id) is None:
+            writer.write(_api_error(404, "unknown_extension", "no such extension is installed"))
+            return
+        files = await asyncio.to_thread(extension_store.read_data, state, extension_id)
+        writer.write(
+            _response(
+                200,
+                "OK",
+                content_type="application/json",
+                body=json.dumps({"extension": extension_id, "files": files}).encode("utf-8"),
+                headers={"Cache-Control": "no-store"},
+            )
+        )
+        return
+
+    if (
+        request.path != "/api/local/extensions/install"
+        and request.path != "/api/local/extensions/remove"
+    ):
+        writer.write(_response(404, "Not Found"))
+        return
+    if request.method != "POST":
+        writer.write(_response(405, "Method Not Allowed"))
+        return
+    if not server._same_origin(request):
+        writer.write(_response(403, "Forbidden", body=b"origin_not_allowed"))
+        return
+    try:
+        body = json.loads(request.body or b"{}")
+    except ValueError:
+        writer.write(_api_error(400, "invalid_request", "The request was not JSON."))
+        return
+    if not isinstance(body, dict):
+        writer.write(_api_error(400, "invalid_request", "The request must be an object."))
+        return
+
+    if request.path == "/api/local/extensions/remove":
+        extension_id = body.get("id")
+        if not isinstance(extension_id, str):
+            writer.write(_api_error(400, "invalid_request", "An extension id is required."))
+            return
+        try:
+            await asyncio.to_thread(extension_store.remove_installed, state, extension_id)
+        except extension_store.ExtensionError as error:
+            writer.write(_api_error(400, "unknown_extension", str(error)))
+            return
+        if server._extensions_changed is not None:
+            server._extensions_changed()
+        writer.write(
+            _response(
+                200,
+                "OK",
+                content_type="application/json",
+                body=json.dumps({"removed": extension_id}).encode("utf-8"),
+            )
+        )
+        return
+
+    source = body.get("source")
+    trust = body.get("trust")
+    if not isinstance(source, str) or not source:
+        writer.write(_api_error(400, "invalid_request", "A source URL is required."))
+        return
+    if trust is not None and not isinstance(trust, str):
+        writer.write(_api_error(400, "invalid_request", "trust must be a fingerprint or null."))
+        return
+    try:
+        installed = await asyncio.to_thread(
+            extension_store.install_from_url, state, source, trust=trust
+        )
+    except extension_store.UntrustedKey as untrusted:
+        writer.write(
+            _response(
+                409,
+                "Conflict",
+                content_type="application/json",
+                body=json.dumps(
+                    {
+                        "error": "untrusted_key",
+                        "detail": str(untrusted),
+                        "fingerprint": untrusted.fingerprint,
+                        "public_key": untrusted.public_key,
+                        "publisher": untrusted.publisher,
+                    }
+                ).encode("utf-8"),
+                headers={"Cache-Control": "no-store"},
+            )
+        )
+        return
+    except extension_store.ExtensionError as error:
+        writer.write(_api_error(400, "extension_error", str(error)))
+        return
+    if server._extensions_changed is not None:
+        server._extensions_changed()
+    writer.write(
+        _response(
+            200,
+            "OK",
+            content_type="application/json",
+            body=json.dumps({"extension": installed.to_json()}).encode("utf-8"),
+            headers={"Cache-Control": "no-store"},
+        )
+    )

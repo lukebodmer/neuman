@@ -5147,6 +5147,105 @@ Final until explicitly reversed here, with a new entry.
   the host-scoped allowance becomes a problem. The alternative — a trusted component library — would be safer
   but would not be "any HTML", and the user asked for a generated surface.
 
+- **D149 — The enablement group is a toolkit; an extension is the installable
+  bundle.** D101 called the group of tools an operator enables a *tool
+  package*. That name collided with software packages (Nix, Ubuntu, Python,
+  npm), which the repository also talks about constantly, and the collision
+  would have become fatal the moment an installable artifact had a name of its
+  own. From 0.6.0 the vocabulary is: a **tool** is one callable capability; a
+  **toolkit** is the named group an operator enables in the baseline and a role
+  grants (renamed from tool package); an **extension** is a signed bundle a
+  person installs on a machine (D150); a **panel** is a view an extension
+  declares and the client draws (D151). A **package** is software a package
+  manager installs, and is never a Neuman concept.
+
+  The rename is mechanical across the tree but the stored baseline is a
+  document with a version: `baseline.schema.json` moves `packages` to
+  `toolkits` and `schema_version` 2 to 3, and migration `0008_toolkits.sql`
+  rewrites the row. The HTTP response carries `toolkits` and the shipped
+  `packages` spelling for one release, and the admin routes keep
+  `/admin/tool-packages` as an alias, so a client and server updated on
+  different days do not lose the Tools page (D111). The refusal code is
+  `toolkit_not_enabled`. Historical release notes and older decision entries
+  keep the words they shipped with; `docs/tools.md` and the admin page are
+  current.
+
+- **D150 — An extension is a signed bundle installed on each half, never sent
+  by the server.** An extension is a directory with `extension.toml`, toolkits,
+  tool manifests, programs in `bin/`, and optionally docs, task recipes and a
+  panel. Every file except the top-level `extension.sig` is hashed into one
+  digest; the digest, id and version are signed with Ed25519, and the signature
+  carries the public key and a fingerprint (SHA-256 of the key bytes). The
+  server and a client each install the same bundle themselves — the server so
+  the gate and catalog can read its manifests, the client because its
+  programs run there, as the person. The server never delivers a bundle or a
+  manifest to a client; a client downloads from the publisher's `https://`
+  source on the person's own network or takes a local file, and verifies it
+  against its own trust list (`<state>/extension-keys.json`, plus a deployment
+  pin through `NEUMAN_EXTENSION_PUBLIC_KEY` on the server or
+  `NEUMAN_CLIENT_EXTENSION_KEY` on a client). Installing with an untrusted key
+  is refused with its fingerprint; repeating with that fingerprint is the
+  consent. The server's `neuman-admin extension install`, the client's
+  `neuman-client extension install` / Extensions view, and the admin HTTP routes
+  are the install paths. An extension carries client tools only: a
+  server-native tool is the release's own (D13). An extension may not shadow a
+  built-in tool or toolkit. A bad or unverifiable installed extension is
+  skipped and logged while the built-in registry stays; a bad built-in still
+  fails the whole registry.
+
+  **Two installations must agree.** The client's hello (protocol shape 3,
+  `rpc_version` 3; shape 2 remains accepted) carries `tool_digests`, the
+  manifest SHA-256 of each extension tool it holds. The core advertises an
+  extension tool only when the digest equals the manifest it holds, so two
+  versions cannot dispatch one through the other's gate; an older client that
+  omits the field is offered no extension tools. The cost: an extension must be
+  installed twice (server and each client that runs it), a signature proves
+  authorship and not safety — the program runs as the person, like any program
+  they install — and a publisher key is now a thing a deployment has to pin or
+  a person has to accept by fingerprint, with the friction that implies.
+
+- **D151 — An extension's UI is a panel the client draws from data, and its
+  catalog is metadata with a client-side download.** An extension may declare
+  one `[panel]` (id, title, toolkit). The client puts an entry in the rail's
+  foot when the extension is installed on this machine, its toolkit is enabled
+  and the account is granted one of that toolkit's tools; the entry opens a
+  main view the client renders itself from text and JSON files in
+  `<state>/extensions-data/<id>/` (the directory is passed to the extension's
+  tools as `NEUMAN_EXTENSION_DATA_DIR` and sits outside the bundle so the
+  digest stays valid). No extension JavaScript runs in the chat page, which
+  holds the CSRF token and can approve calls, and the client's CSP stays
+  `script-src 'self'`; an `innerHTML` slot or an in-page hook would hand an
+  extension more authority than its declared tools. `GET /api/extensions`
+  answers the signed-in account with offered extension metadata (enabled
+  toolkit intersect granted tool) — never the bundle; the Extensions view
+  installs from the source URL through the client's own `POST
+  /api/local/extensions/install`, which downloads on the person's network,
+  verifies, and shows the trust card when the key is new. The cost: a custom
+  look needs client components rather than arbitrary HTML, there is no hosted
+  marketplace (the appliance only relays a source address), and the panel's
+  reports are whatever the extension's tools write to its data directory, not a
+  queryable store.
+
+
+- **D152 — Removing a model from the catalog removes its grants in the same
+  write.** A model entry is a name in `baseline.models`; every place that grants
+  it — `baseline.defaults.models`, each `baseline.roles[*].models`, and each
+  account overlay's `models` list — is filtered when a baseline write drops the
+  name from the catalog (the PUT `/admin/baseline` path, including the admin
+  page's Delete model and `neuman-admin baseline set`). Groups need no separate
+  pass: a group grants a role, and the role's list is what changes. An overlay
+  list that becomes empty stays `[]` rather than having the field deleted,
+  because an overlay list replaces the layers below and dropping it would widen
+  the account to whatever its roles grant; a removal must never widen. The
+  audit payload records `models_removed` and `overlays_pruned`, and the baseline
+  write still bumps every account's generation so a live session sees the new
+  policy. Saved tasks and a branch's or account's selected model are not
+  rewritten: those are choices, validated at use, and the client/task reports
+  the missing model rather than silently substituting another; the cost is that
+  a stale reference is fixed by its owner rather than by the catalog edit. The
+  comparison is against the stored baseline before the write, so a failed
+  compare-and-set changes no overlay file.
+
 ## Platform ground truth
 
 Facts about Linux, Postgres, Python, and Nix that the design must assume.

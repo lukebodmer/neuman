@@ -1,7 +1,7 @@
-"""Start a tool package's host when one of its tools needs it (D101).
+"""Start a toolkit's host when one of its tools needs it (D101).
 
 A host is a program in a window the person works in — Blender, for the Blender
-package — that the package's tools reach over a socket. Nobody should have to
+toolkit — that the toolkit's tools reach over a socket. Nobody should have to
 start it by hand before asking for the work: the first tool call starts it, and
 the tool waits for its socket.
 
@@ -14,7 +14,7 @@ dispatch that started it and the client too: it is the person's window, may
 hold unsaved work, and closing it is theirs to do. A host already answering —
 one left from a previous client, say — is used rather than started twice.
 
-Its output goes to `<state>/hosts/<package>.log`, the one place to look when a
+Its output goes to `<state>/hosts/<toolkit>.log`, the one place to look when a
 host opens and then stops.
 """
 
@@ -55,7 +55,7 @@ class HostManager:
         from the first.
         """
 
-        process = self._running.get(spec.package)
+        process = self._running.get(spec.toolkit)
         if process is not None and process.poll() is None:
             return
         if _answers(spec.socket):
@@ -64,8 +64,8 @@ class HostManager:
         # host opens a window, so it must be named before the host inherits it.
         adopt_display()
         self._log_dir.mkdir(parents=True, exist_ok=True)
-        with open(self._log_dir / f"{spec.package}.log", "ab") as log:
-            self._running[spec.package] = subprocess.Popen(
+        with open(self._log_dir / f"{spec.toolkit}.log", "ab") as log:
+            self._running[spec.toolkit] = subprocess.Popen(
                 [os.fspath(spec.executable)],
                 env={**spec.environment, **_display(os.environ)},
                 stdin=subprocess.DEVNULL,

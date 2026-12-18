@@ -392,7 +392,7 @@ def test_versions_names_the_product_without_a_session(client):
     assert response.json() == {
         "product": "neuman",
         "release": __version__,
-        "rpc_versions": [2],
+        "rpc_versions": [2, 3],
         "minimum_client": {"release": "0.1.1", "rpc": 2},
     }
 
@@ -760,7 +760,7 @@ def test_usage_carries_the_cap_each_account_is_measured_against(monkeypatch, tmp
     """
 
     baseline = {
-        "schema_version": 2,
+        "schema_version": 3,
         "defaults": {
             "tools": ["fs_read"],
             "files_read": [],
@@ -792,7 +792,7 @@ def test_usage_puts_the_account_nearest_its_cap_first(monkeypatch, tmp_path):
     """
 
     baseline = {
-        "schema_version": 2,
+        "schema_version": 3,
         "defaults": {
             "tools": ["fs_read"],
             "files_read": [],
@@ -1926,7 +1926,7 @@ def _home_baseline(tmp_path, read):
     """
 
     baseline = {
-        "schema_version": 2,
+        "schema_version": 3,
         "defaults": {
             "tools": ["fs_read"],
             "files_read": read,
@@ -2514,7 +2514,7 @@ def test_every_path_is_rechecked_not_just_the_new_one(surface, client):
     # Policy narrows: the baseline no longer grants /srv/eng. The baseline is
     # runtime state now, so the test changes the object the next read composes.
     surface.services.baseline = {
-        "schema_version": 2,
+        "schema_version": 3,
         "defaults": {
             "tools": ["fs_read"],
             "files_read": ["/srv/other"],
@@ -2763,7 +2763,7 @@ def test_a_granted_diagnostic_is_listed_and_marked(surface, client):
 
     # The baseline is runtime state now, not a file re-read on every request.
     surface.services.baseline = {
-        "schema_version": 2,
+        "schema_version": 3,
         "defaults": {
             "tools": ["fs_read", "hog"],
             "files_read": ["/srv/eng"],
@@ -2783,19 +2783,19 @@ def test_a_granted_diagnostic_is_listed_and_marked(surface, client):
     assert tools["hog"]["diagnostic"] is True
 
 
-def test_the_tool_list_carries_the_package_a_tool_belongs_to(surface, client):
-    """The chooser groups package tools as the Tools page does (D101, D120).
+def test_the_tool_list_carries_the_toolkit_a_tool_belongs_to(surface, client):
+    """The chooser groups toolkit tools as the Tools page does (D101, D120).
 
-    `package` is `null` for a built-in, and the package entry carries only the
+    `toolkit` is `null` for a built-in, and the toolkit entry carries only the
     facts a person needs to recognise the capability: its title, summary and
-    publisher. A package is present only when one of its tools is in the list,
-    so a disabled package cannot become a chooser row with nothing behind it.
+    publisher. A toolkit is present only when one of its tools is in the list,
+    so a disabled toolkit cannot become a chooser row with nothing behind it.
     """
 
     tools_dir = Path(__file__).resolve().parents[2] / "tools"
     surface.services.registry = load_registry(tools_dir).installed(lambda: ["blender"])
     surface.services.baseline = {
-        "schema_version": 2,
+        "schema_version": 3,
         "defaults": {
             "tools": ["fs_read", "blender", "blender_scene", "blender_view"],
             "files_read": ["/srv/eng"],
@@ -2803,7 +2803,7 @@ def test_the_tool_list_carries_the_package_a_tool_belongs_to(surface, client):
             "auto_accept": "safe",
             "models": ["m"],
         },
-        "packages": ["blender"],
+        "toolkits": ["blender"],
         "roles": {},
         "users": [{"name": "alice"}],
         **CATALOG,
@@ -2813,34 +2813,37 @@ def test_the_tool_list_carries_the_package_a_tool_belongs_to(surface, client):
     authenticate(surface, client)
     body = client.get("/api/tools").json()
     tools = {tool["name"]: tool for tool in body["tools"]}
+    assert tools["fs_read"]["toolkit"] is None
     assert tools["fs_read"]["package"] is None
+    assert tools["blender"]["toolkit"] == "blender"
     assert tools["blender"]["package"] == "blender"
 
-    packages = {package["id"]: package for package in body["packages"]}
-    assert set(packages) == {"blender"}
-    assert packages["blender"]["title"] == "Blender"
-    assert packages["blender"]["publisher"] == "neuman"
-    assert packages["blender"]["tools"] == [
+    toolkits = {toolkit["id"]: toolkit for toolkit in body["toolkits"]}
+    assert body["packages"] == body["toolkits"]
+    assert set(toolkits) == {"blender"}
+    assert toolkits["blender"]["title"] == "Blender"
+    assert toolkits["blender"]["publisher"] == "neuman"
+    assert toolkits["blender"]["tools"] == [
         "blender",
         "blender_scene",
         "blender_view",
     ]
 
 
-def test_a_disabled_package_is_not_a_chooser_row(surface, client):
+def test_a_disabled_toolkit_is_not_a_chooser_row(surface, client):
     """Installed is the registry's answer, and that is what the chooser draws.
 
-    The baseline may still name a package that is switched off (a role keeps
-    the grant so enabling it again restores what it said), so the packages in
+    The baseline may still name a toolkit that is switched off (a role keeps
+    the grant so enabling it again restores what it said), so the toolkits in
     the payload are derived from the tools actually present rather than from
-    the baseline. A disabled package's tools cannot be selected, and a row for
+    the baseline. A disabled toolkit's tools cannot be selected, and a row for
     it would only say so twice.
     """
 
     tools_dir = Path(__file__).resolve().parents[2] / "tools"
     surface.services.registry = load_registry(tools_dir).installed(lambda: [])
     surface.services.baseline = {
-        "schema_version": 2,
+        "schema_version": 3,
         "defaults": {
             "tools": ["fs_read"],
             "files_read": ["/srv/eng"],
@@ -2848,7 +2851,7 @@ def test_a_disabled_package_is_not_a_chooser_row(surface, client):
             "auto_accept": "safe",
             "models": ["m"],
         },
-        "packages": ["blender"],
+        "toolkits": ["blender"],
         "roles": {},
         "users": [{"name": "alice"}],
         **CATALOG,
@@ -2857,8 +2860,9 @@ def test_a_disabled_package_is_not_a_chooser_row(surface, client):
 
     authenticate(surface, client)
     body = client.get("/api/tools").json()
+    assert body["toolkits"] == []
     assert body["packages"] == []
-    assert all(tool["package"] is None for tool in body["tools"])
+    assert all(tool["toolkit"] is None and tool["package"] is None for tool in body["tools"])
 
 
 def test_a_new_session_selects_no_tools_in_particular(surface, client):
@@ -3043,7 +3047,7 @@ def _local_baseline() -> dict[str, Any]:
     """A baseline with one model on this machine."""
 
     return {
-        "schema_version": 2,
+        "schema_version": 3,
         "defaults": {"tools": ["fs_read"], "models": ["qwen-here"]},
         "roles": {},
         "users": [{"name": "carol"}],
@@ -3188,7 +3192,7 @@ def test_the_panel_offers_only_models_policy_grants(monkeypatch, tmp_path):
 
     # And end to end: a granted name appears, and the response carries only that.
     baseline = {
-        "schema_version": 2,
+        "schema_version": 3,
         "defaults": {
             "tools": ["fs_read"],
             "files_read": ["/srv/eng"],
@@ -3238,7 +3242,7 @@ def test_a_chat_model_says_whether_it_is_local_and_what_it_costs(monkeypatch, tm
     """
 
     baseline = {
-        "schema_version": 2,
+        "schema_version": 3,
         "defaults": {
             "tools": ["fs_read"],
             "files_read": ["/srv/eng"],
@@ -3296,7 +3300,7 @@ def test_a_granted_name_with_no_catalog_row_is_marked_unregistered(monkeypatch, 
     """
 
     baseline = {
-        "schema_version": 2,
+        "schema_version": 3,
         "defaults": {
             "tools": ["fs_read"],
             "files_read": ["/srv/eng"],

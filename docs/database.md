@@ -156,7 +156,7 @@ roles, the reach they imply and the per-account overlay live in the `settings`
 row above and the overlay file beside it. This table says who is in scope, not
 what they may reach.
 
-**`settings`** — the policy, model and tool-package baseline under `baseline` and the operator's
+**`settings`** — the policy, model and toolkit baseline under `baseline` and the operator's
 prompt under `prompt`. Created empty by the server on a fresh database, and
 written only by an administrator (D68).
 
@@ -379,9 +379,10 @@ Actions include `identity.account_created`, `identity.bootstrap_admin`,
 `identity.sessions_revoked`, `policy.role_granted`, `policy.role_revoked`,
 `policy.overlay_set`, `policy.overlay_cleared`, `policy.auto_accept`,
 `settings.baseline_set`, `settings.role_renamed`, `settings.prompt_set`,
-`settings.tool_package_enabled`, `settings.tool_package_disabled`, `tool.dispatch`,
+`settings.toolkit_enabled`, `settings.toolkit_disabled`, `tool.dispatch`,
 `tool.denied`, `report.filed`, `report.list`, `report.read`, `report.close`,
-`report.delete`, `ops.backup`, and `ops.restore`.
+`report.delete`, `ops.backup`, `ops.restore`, `extension.installed`, and
+`extension.removed`.
 
 Governance events are emitted by core operations, never by transport surfaces,
 so a surface cannot bypass the chain (D8). Tampering is not prevented — root

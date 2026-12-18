@@ -187,7 +187,20 @@ async def _client_socket(websocket: WebSocket) -> None:
         await _refuse_version(websocket, speaks=speaks, release=release)
         return
 
-    tools = frozenset(tool for tool in hello.get("tools", []) if isinstance(tool, str))
+    raw_tools = frozenset(tool for tool in hello.get("tools", []) if isinstance(tool, str))
+    tool_digests = hello.get("tool_digests")
+    if not isinstance(tool_digests, dict):
+        tool_digests = {}
+    catalog = services.registry.catalog
+    tools = frozenset(
+        tool
+        for tool in raw_tools
+        if catalog.extension_of_tool(tool) is None
+        or (
+            isinstance(tool_digests.get(tool), str)
+            and tool_digests.get(tool) == catalog.manifest_digest(tool)
+        )
+    )
 
     identified = hello.get("machine")
     machine = _machine(identified)

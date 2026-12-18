@@ -66,8 +66,11 @@ _log = get_logger("neuman.server.adapters.clients")
 # updated yet (D111). The handshake settles on one per connection and every
 # frame on that socket carries it, so a client one shape behind keeps working
 # instead of reconnecting forever against a close it cannot read.
-RPC_VERSION = 2
-SUPPORTED_RPC_VERSIONS = frozenset({RPC_VERSION})
+RPC_VERSION = 3
+# Shape 2 stays readable: a client that has not been updated still connects,
+# with no `tool_digests` in its hello, and gets the built-in tools. Extension
+# tools need the digest (D150), so an older client simply is not offered them.
+SUPPORTED_RPC_VERSIONS = frozenset({2, RPC_VERSION})
 
 # The oldest client this build accepts. It moves with the set — dropping a shape
 # is what raises the floor — and the release beside it is the same fact in the

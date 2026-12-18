@@ -144,7 +144,7 @@ async def test_the_handshake_carries_the_home_and_the_tool_names(tmp_path):
     hello = transport.connection.sent[0]
     assert hello == {
         "type": "hello",
-        "rpc_version": 2,
+        "rpc_version": 3,
         # Which computer this is (D112). Required, not optional: a dispatch has
         # to land somewhere nameable, and a default would be a record that says
         # a command ran on a machine it did not.
@@ -339,7 +339,7 @@ async def test_a_cancel_stops_the_process_and_reports_it(tmp_path):
     assert result["exit_code"] == 128 + 9
 
 
-async def test_a_package_tool_without_its_program_is_refused_by_name(tmp_path, monkeypatch):
+async def test_a_toolkit_tool_without_its_program_is_refused_by_name(tmp_path, monkeypatch):
     """`missing_program`, naming the program and where to get it (D101).
 
     Not spawned to fail: the tool never runs, and the refusal is the sentence
@@ -348,10 +348,10 @@ async def test_a_package_tool_without_its_program_is_refused_by_name(tmp_path, m
 
     _host(tmp_path)  # lays out `echoer` and `sleeper`
     manifests = tmp_path / "manifests"
-    (manifests / "packages").mkdir()
-    (manifests / "packages" / "studio.toml").write_text(
-        '[package]\nid = "studio"\ntools = ["echoer"]\n'
-        '[package.requires]\nprogram = "studio-not-installed"\nname = "Studio"\n'
+    (manifests / "toolkits").mkdir()
+    (manifests / "toolkits" / "studio.toml").write_text(
+        '[toolkit]\nid = "studio"\ntools = ["echoer"]\n'
+        '[toolkit.requires]\nprogram = "studio-not-installed"\nname = "Studio"\n'
         'url = "https://studio.example/download"\n',
         encoding="utf-8",
     )

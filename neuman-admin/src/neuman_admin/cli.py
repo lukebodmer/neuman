@@ -373,6 +373,29 @@ def build_parser() -> argparse.ArgumentParser:
     restore.add_argument("source", help="a directory written by `neuman-admin backup`")
     restore.set_defaults(handler=_restore)
 
+    # -- extensions ---------------------------------------------------------
+    extensions = sub.add_parser(
+        "extension", help="signed extension bundles installed on the server"
+    ).add_subparsers(dest="subcommand", required=True)
+    extension_list = extensions.add_parser("list", help="installed extensions")
+    extension_list.set_defaults(handler=_extension_list)
+    extension_install = extensions.add_parser(
+        "install", help="install a signed extension directory on the server"
+    )
+    extension_install.add_argument("path", help="the extension bundle directory")
+    extension_install.add_argument(
+        "--trust",
+        metavar="FINGERPRINT",
+        default=None,
+        help="trust the signing key with this fingerprint and install",
+    )
+    extension_install.set_defaults(handler=_extension_install)
+    extension_remove = extensions.add_parser(
+        "remove", help="remove an installed extension (disable its toolkits first)"
+    )
+    extension_remove.add_argument("extension")
+    extension_remove.set_defaults(handler=_extension_remove)
+
     return parser
 
 
@@ -820,3 +843,53 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+# -- extensions ---------------------------------------------------------------
+
+
+def _extension_files(root: Path) -> dict[str, str]:
+    """One extension directory as the base64 file map the server accepts."""
+
+    import base64
+
+    if not root.is_dir():
+        raise SystemExit(f"neuman-admin: {root}: not a directory")
+    files: dict[str, str] = {}
+    for path in sorted(root.rglob("*")):
+        if path.is_dir():
+            continue
+        if path.is_symlink() or not path.is_file():
+            raise SystemExit(f"neuman-admin: {path}: symlinks are not installed")
+        relative = path.relative_to(root).as_posix()
+        files[relative] = base64.b64encode(path.read_bytes()).decode("ascii")
+    if not files:
+        raise SystemExit(f"neuman-admin: {root}: the bundle has no files")
+    return files
+
+
+def _extension_list(client: AdminClient, args: Any) -> Any:
+    del args
+    return client.request("GET", "/admin/extensions")
+
+
+def _extension_install(client: AdminClient, args: Any) -> Any:
+    body: dict[str, Any] = {"files": _extension_files(Path(args.path))}
+    if args.trust:
+        body["trust"] = args.trust
+    try:
+        return client.request("POST", "/admin/extensions", body=body, read_timeout=None)
+    except AdminError as exc:
+        payload = exc.payload if isinstance(exc.payload, dict) else {}
+        if payload.get("error") == "untrusted_key" and payload.get("fingerprint"):
+            fingerprint = payload["fingerprint"]
+            publisher = payload.get("publisher") or "the publisher"
+            raise SystemExit(
+                f"neuman-admin: signed by an untrusted key for {publisher} "
+                f"({fingerprint}).\n  Re-run with --trust {fingerprint} to trust it."
+            ) from None
+        raise
+
+
+def _extension_remove(client: AdminClient, args: Any) -> Any:
+    return client.request("DELETE", f"/admin/extensions/{args.extension}")

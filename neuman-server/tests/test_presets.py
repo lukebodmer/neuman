@@ -45,7 +45,7 @@ def _document(
 
     url = PRESETS["providers"][provider_preset]["url"]
     return {
-        "schema_version": 2,
+        "schema_version": 3,
         "defaults": {},
         "roles": {},
         "users": [],

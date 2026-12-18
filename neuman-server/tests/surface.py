@@ -1312,7 +1312,7 @@ def build_surface(
     # only place a baseline comes from (D68).
     if baseline is None:
         baseline = {
-            "schema_version": 2,
+            "schema_version": 3,
             "defaults": {
                 "tools": ["fs_read", "fs_write"],
                 "files_read": ["/srv/eng"],

@@ -314,15 +314,6 @@ SCHEMA = json.loads(r"""
    "description": "Catalog name -> what the provider is actually sent. The key is the name a user selects and that `fragment.models` grants; `provider_model` is what goes on the wire.",
    "type": "object"
   },
-  "packages": {
-   "description": "The tool packages this appliance has enabled, by id (D101). A tool a package holds is present only while its package is listed here; a tool no package holds is built in. Enabling a package grants its tools to nobody  14 a role's `tools` does that. A name the release does not ship is inert, as a role granting an undeclared model is, so a baseline restored onto a release without the package loads and enables nothing for it.",
-   "items": {
-    "pattern": "^[a-z][a-z0-9_]*$",
-    "type": "string"
-   },
-   "type": "array",
-   "uniqueItems": true
-  },
   "providers": {
    "additionalProperties": {
     "$ref": "#/$defs/provider"
@@ -338,7 +329,16 @@ SCHEMA = json.loads(r"""
    "type": "object"
   },
   "schema_version": {
-   "const": 2
+   "const": 3
+  },
+  "toolkits": {
+   "description": "The toolkits this appliance has enabled, by id (D101, D149). A tool a toolkit holds is present only while its toolkit is listed here; a tool no toolkit holds is built in. Enabling a toolkit grants its tools to nobody \u2014 a role's `tools` does that. A name the appliance has no installed toolkit for is inert, as a role granting an undeclared model is, so a baseline restored onto an appliance without the toolkit or its extension loads and enables nothing for it.",
+   "items": {
+    "pattern": "^[a-z][a-z0-9_]*$",
+    "type": "string"
+   },
+   "type": "array",
+   "uniqueItems": true
   },
   "users": {
    "items": {

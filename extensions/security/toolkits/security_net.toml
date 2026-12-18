@@ -1,0 +1,25 @@
+# Nmap network scanning. The toolkit needs nmap on the machine that runs it;
+# Neuman never installs it (D101). Enabling the toolkit grants its tools to
+# nobody: a role does that.
+
+[toolkit]
+id = "security_net"
+title = "Network scanning"
+summary = "Find hosts, open ports and services with Nmap"
+description = """
+Lets the agent run an Nmap scan against hosts or CIDR ranges you name, using \
+the Nmap installed on your machine. Returns the hosts that answered and their \
+open ports and services, and writes the result to the Security panel's reports.
+
+Scans send traffic to the targets named. Only scan networks and systems you own \
+or are explicitly authorised to test. `net_scan` mutates nothing on this \
+machine but asks for approval under `safe`, because it touches systems beyond \
+it; it needs the account's network reach and is refused without it.
+"""
+publisher = "neuman"
+tools = ["net_scan"]
+
+[toolkit.requires]
+program = "nmap"
+name = "Nmap"
+url = "https://nmap.org/download.html"

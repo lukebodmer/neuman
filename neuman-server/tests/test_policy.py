@@ -216,7 +216,7 @@ def test_policy_hash_ignores_provenance():
 def source(tmp_path):
     return PolicySource(
         baseline={
-            "schema_version": 2,
+            "schema_version": 3,
             "defaults": {"tools": ["fs_read"]},
             "roles": {"eng": {"tools": ["fs_write"]}, "ops": {"tools": ["shell"]}},
             "users": [{"name": "alice", "roles": ["eng"]}],

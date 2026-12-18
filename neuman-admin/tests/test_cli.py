@@ -110,6 +110,9 @@ def all_commands(fragment: str = "-") -> list[list[str]]:
         ["usage", "alice"],
         ["backup", "/var/backups/neuman.sql"],
         ["restore", "/var/backups/neuman-2026-09-21"],
+        ["extension", "list"],
+        ["extension", "install", fragment.rsplit("/", 1)[0]],
+        ["extension", "remove", "security"],
     ]
 
 
@@ -345,6 +348,7 @@ def test_every_command_targets_a_real_route(run, tmp_path):
         path = path.replace("/usage/{name}", "/usage/{account}")
         path = path.replace("/admin/groups/eng", "/admin/groups/{group}")
         path = path.replace("/sessions/abc123", "/sessions/{session_id}")
+        path = path.replace("/admin/extensions/security", "/admin/extensions/{extension}")
 
         assert (call["method"], path) in known, (
             f"{argv} sends {call['method']} {call['path']}, which is not a route "

@@ -5620,3 +5620,22 @@ alternative on a machine with no third-party apt source is no browser at all.
   so a server upgraded ahead of its clients keeps the canvas hidden until the
   client is upgraded; and the hello carries a name the client cannot execute,
   which the dispatch path must keep excluding (D148).
+
+### N230 — A test this session copied from the Nix store could not edit its own copy
+- **What:** the extension tests passed in `nix develop` and failed in
+  `nix build .#checks.x86_64-linux.server-test` with `PermissionError` on the
+  first write to a copied bundle. `shutil.copytree` had preserved the store's
+  read-only directory and file modes, so `copytree(SECURITY, root)` produced a
+  tree the test could read but not sign or tamper with.
+- **Cause:** Nix store paths are 0555/0444 by design, and `copytree`/`copy2`
+  copy permission bits. The dev shell ran the tests against the writable git
+  tree, where the same lines worked.
+- **Fix:** the extension test helper makes its copy writable (directories 0755,
+  files 0755 when executable else 0644) before signing or editing it. The
+  production install path does not need this: it copies into a new directory it
+  creates, then re-verifies the copy's digest.
+- **The lesson:** a test that mutates a copy of a source in the Nix store is
+  running against a different permission model than the dev tree; test through
+  the Nix check, not only the shell, before calling it done.
+- **The cost:** the tests carry a small `_make_writable` helper whose only job is
+  to undo what `copytree` faithfully copied.

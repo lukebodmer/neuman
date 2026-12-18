@@ -47,6 +47,7 @@
         pkgs:
         pkgs.python312.withPackages (ps: [
           ps.argon2-cffi
+          ps.cryptography
           ps.jsonschema
           ps.psycopg
           ps.psycopg-pool
@@ -298,6 +299,7 @@
               propagatedBuildInputs = with pkgs.python312Packages; [
                 contractsPackage
                 argon2-cffi
+                cryptography
                 jsonschema
                 psycopg
                 psycopg-pool
@@ -348,6 +350,16 @@
           neuman-client = pkgs.callPackage ./neuman-client {
             inherit neuman-registry neuman-tools;
           };
+
+          # The Security extension as a separate artifact (D150). It is not
+          # part of the ISO, the server or the client closures: an extension is
+          # installed by the people who own each machine, after signing it with
+          # a key they control (extensions/tool.py).
+          neuman-security-extension = pkgs.runCommand "neuman-security-extension" { } ''
+            mkdir -p $out
+            cp -r ${self}/extensions/security/. $out/
+            chmod +x $out/bin/*
+          '';
 
           # The bootable image, as `nix build .#iso`. Not in `checks`: it is
           # a large build and its correctness is the module's, which

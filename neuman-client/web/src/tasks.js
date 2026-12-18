@@ -448,6 +448,7 @@ function tasksIsOpen() {
 
 function tasksShow() {
   if (tasksState.open) return;
+  if (typeof panelClose === "function") panelClose();
   tasksState.open = true;
   tasksState.sessionsFilter = $("sessions-filter").value;
   $("sessions-filter").value = tasksState.filter;

@@ -48,13 +48,13 @@ rm -rf "$STAGE/opt/neuman-client/lib/bin"
 
 # The registry: the client's own copy of the manifests, which is what keeps the
 # server from ever naming a binary or a manifest at dispatch time (D3).
-mkdir -p "$STAGE/usr/share/neuman-client/registry/packages"
+mkdir -p "$STAGE/usr/share/neuman-client/registry/toolkits"
 for manifest in "$ROOT"/tools/*/manifest.toml; do
     name=$(basename "$(dirname "$manifest")")
     install -d "$STAGE/usr/share/neuman-client/registry/$name"
     install -m 0644 "$manifest" "$STAGE/usr/share/neuman-client/registry/$name/manifest.toml"
 done
-install -m 0644 "$ROOT"/tools/packages/*.toml "$STAGE/usr/share/neuman-client/registry/packages/"
+install -m 0644 "$ROOT"/tools/toolkits/*.toml "$STAGE/usr/share/neuman-client/registry/toolkits/"
 
 # The web assets: four files, no build step.
 install -d "$STAGE/usr/share/neuman-client/web"
