@@ -150,7 +150,7 @@ def test_remove_removes_the_bundle_and_its_data(tmp_path):
     assert not data.exists()
 
 
-def test_the_tool_host_loads_extension_tools_and_their_data_directory(tmp_path):
+def test_the_tool_host_loads_extension_tools_and_their_data_directory(tmp_path, monkeypatch):
     root, key_fp = _signed_bundle(tmp_path)
     state = tmp_path / "state"
     install_from_dir(state, root, trust=key_fp)
@@ -184,6 +184,9 @@ def test_the_tool_host_loads_extension_tools_and_their_data_directory(tmp_path):
         state / "extensions-data" / "security"
     )
 
+    empty_bin = tmp_path / "empty-bin"
+    empty_bin.mkdir()
+    monkeypatch.setenv("PATH", str(empty_bin))
     with pytest.raises(MissingProgram, match="Nmap"):
         host.host_for("net_scan")
 
@@ -264,6 +267,91 @@ async def test_the_local_api_lists_installed_extensions_and_their_reports(tmp_pa
         await server.stop()
 
 
+def _post(ui: UiServer, path: str, body: dict, *, cookie: str) -> tuple[int, bytes]:
+    request = Request(
+        f"http://127.0.0.1:{ui.port}{path}",
+        data=json.dumps(body).encode("utf-8"),
+        method="POST",
+    )
+    request.add_header("Cookie", cookie)
+    request.add_header("Content-Type", "application/json")
+    try:
+        with urlopen(request, timeout=10) as response:
+            return response.status, response.read()
+    except HTTPError as error:
+        return error.code, error.read()
+
+
+async def test_the_client_catalog_installs_from_one_button_without_a_url(tmp_path):
+    """The release's bundle is offered by the client itself (D153).
+
+    An extension installed on the server still has to exist on the computer
+    that runs its tools. The client ships the same read-only catalog, reports
+    it as `available`, and installs a copy when the person presses Install; no
+    terminal command or source URL is involved.
+    """
+
+    root, key_fp = _signed_bundle(tmp_path)
+    catalog = tmp_path / "catalog"
+    catalog.mkdir()
+    shutil.copytree(root, catalog / "security")
+    state = tmp_path / "state"
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "index.html").write_text("<h1>neuman</h1>", encoding="utf-8")
+    changed = []
+    server = UiServer(
+        web_root=web,
+        server_url="",
+        session=Session(tmp_path / "session.json"),
+        token=TOKEN,
+        port=0,
+        extensions_dir=store.extensions_dir(state),
+        extension_catalog_dir=catalog,
+        extensions_changed=lambda: changed.append(True),
+    )
+    await server.start()
+    try:
+        cookie = f"neuman_client={TOKEN}"
+        status, body = await asyncio.to_thread(
+            _get, server, "/api/local/extensions", cookie=cookie
+        )
+        assert status == 200
+        listed = json.loads(body)
+        assert listed["installed"] == []
+        assert [item["id"] for item in listed["available"]] == ["security"]
+
+        status, body = await asyncio.to_thread(
+            _post,
+            server,
+            "/api/local/extensions/install",
+            {"catalog": "security"},
+            cookie=cookie,
+        )
+        assert status == 200, body.decode("utf-8")
+        assert json.loads(body)["extension"]["id"] == "security"
+        assert changed == [True]
+        assert key_fp in store.read_trusted_keys(state)
+
+        status, body = await asyncio.to_thread(
+            _get, server, "/api/local/extensions", cookie=cookie
+        )
+        listed = json.loads(body)
+        assert [item["id"] for item in listed["installed"]] == ["security"]
+        assert listed["available"] == []
+
+        status, _body = await asyncio.to_thread(
+            _post,
+            server,
+            "/api/local/extensions/install",
+            {"catalog": "nope"},
+            cookie=cookie,
+        )
+        assert status == 404
+    finally:
+        await server.stop()
+
+
 def test_the_page_has_the_extensions_entry_and_no_extension_code_slot():
     """D151: the client draws panels from data; extensions never ship JS."""
 
@@ -274,10 +362,21 @@ def test_the_page_has_the_extensions_entry_and_no_extension_code_slot():
     assert 'id="panel-view"' in index
     assert "extensions.js" in index
     assert "renderMarkdown(" in script
+    assert "extensionsInstallCatalog" in script
+    assert "{ catalog: extensionId }" in script
     # The panel is text only; there is no innerHTML assignment for extension
     # content and no dynamic script creation.
     assert "innerHTML" not in script
     assert 'createElement("script")' not in script
+
+    styles = (REPO / "neuman-client" / "web" / "src" / "neuman.css").read_text()
+    rail_rule = next(
+        (line for line in styles.splitlines() if "#extensions-link" in line and "{" in line),
+        None,
+    )
+    assert rail_rule and "#tasks-link" in rail_rule and "#admin-link" in rail_rule, (
+        "the Extensions rail entry does not share the Tasks and Manage Neuman row style"
+    )
 
 
 def test_net_scan_runs_nmap_and_writes_the_panel_report(tmp_path):

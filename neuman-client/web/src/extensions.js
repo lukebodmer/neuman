@@ -13,6 +13,7 @@ const extState = {
   view: "catalog",
   offered: [],
   installed: [],
+  available: [],
   panel: null, // {extension, title}
   files: [],
   pending: null, // {source, fingerprint, publisher, detail}
@@ -23,6 +24,7 @@ const extState = {
 function extensionsSignedOut() {
   extState.offered = [];
   extState.installed = [];
+  extState.available = [];
   const link = $("extensions-link");
   if (link) link.classList.add("hidden");
   const host = $("extension-panel-links");
@@ -44,11 +46,13 @@ async function extensionsRefresh() {
     ]);
     extState.offered = (offered && offered.extensions) || [];
     extState.installed = (local && local.installed) || [];
+    extState.available = (local && local.available) || [];
   } catch {
     // An appliance without the route offers nothing; a UI with no extension
     // store has none installed. Neither is an error worth a banner.
     extState.offered = [];
     extState.installed = [];
+    extState.available = [];
   }
   extensionsPaintLinks();
   if (extState.open) extPaint();
@@ -157,6 +161,20 @@ async function extensionsInstall(source, trust) {
   }
 }
 
+async function extensionsInstallCatalog(extensionId) {
+  extState.message = "";
+  extState.error = "";
+  try {
+    await api("POST", "/api/local/extensions/install", { catalog: extensionId });
+    extState.pending = null;
+    extState.message = "Installed on this machine. The client is reconnecting to advertise its tools.";
+    await extensionsRefresh();
+  } catch (error) {
+    extState.error = error.message;
+    extPaint();
+  }
+}
+
 async function extensionsRemove(extensionId) {
   if (!window.confirm(`Remove the ${extensionId} extension from this machine?`)) return;
   extState.message = "";
@@ -192,8 +210,10 @@ function extCatalog() {
   const content = $("panel-content");
   content.replaceChildren();
 
-  const head = el("div", "panel-head");
-  head.appendChild(el("h1", null, "Extensions"));
+  const head = el("div", "tasks-head");
+  const titleRow = el("div", "tasks-title-row");
+  titleRow.appendChild(el("h1", "tasks-title", "Extensions"));
+  head.appendChild(titleRow);
   content.appendChild(head);
   content.appendChild(
     el(
@@ -228,6 +248,7 @@ function extCatalog() {
   }
 
   const offeredById = new Map(extState.offered.map((item) => [item.id, item]));
+  const availableById = new Map(extState.available.map((item) => [item.id, item]));
   const installedIds = new Set();
 
   for (const installed of extState.installed) {
@@ -260,7 +281,14 @@ function extCatalog() {
       el("p", "ext-note", offer.description || offer.summary || ""),
       el("div", "ext-fingerprint", `key fingerprint: ${offer.fingerprint}`),
     ];
-    if (offer.source) {
+    const bundled = availableById.get(offer.id);
+    if (bundled && bundled.digest === offer.digest) {
+      const actions = el("div", "panel-actions");
+      actions.appendChild(
+        extButton("Install", () => extensionsInstallCatalog(offer.id))
+      );
+      body.push(actions);
+    } else if (offer.source) {
       const actions = el("div", "panel-actions");
       actions.appendChild(extButton("Install", () => extensionsInstall(offer.source, null)));
       body.push(actions);
@@ -269,8 +297,12 @@ function extCatalog() {
         el(
           "p",
           "ext-note",
-          "This extension has no download address. Install it from a file on this machine: " +
-            "neuman-client extension install <bundle>"
+          bundled
+            ? "This client's bundled copy differs from the version the appliance offers. " +
+              "Install the matching bundle from a file on this machine: " +
+              "neuman-client extension install <bundle>"
+            : "This extension has no download address and is not bundled with this client. " +
+              "Install it from a file on this machine: neuman-client extension install <bundle>"
         )
       );
     }
@@ -290,14 +322,17 @@ function extPanel() {
   const panel = extState.panel;
   if (!panel) return;
 
-  const head = el("div", "panel-head");
-  head.appendChild(el("h1", null, panel.title));
+  const head = el("div", "tasks-head");
+  const titleRow = el("div", "tasks-title-row");
+  titleRow.appendChild(el("h1", "tasks-title", panel.title));
+  titleRow.appendChild(el("span", "tasks-spacer"));
   const actions = el("div", "panel-actions");
   actions.appendChild(extButton("Extensions", () => extensionsShowCatalog()));
   actions.appendChild(
     extButton("Refresh", () => extensionsShowPanel(panel.extension, panel.title))
   );
-  head.appendChild(actions);
+  titleRow.appendChild(actions);
+  head.appendChild(titleRow);
   content.appendChild(head);
   if (extState.error) {
     content.appendChild(el("p", "ext-error", extState.error));

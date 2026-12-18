@@ -134,6 +134,7 @@ def _client_wrapper(path: Path, python_rel: str, module: str) -> None:
                 'export NEUMAN_CLIENT_MANIFESTS="$root/registry"',
                 'export NEUMAN_CLIENT_BIN="$root/tools"',
                 'export NEUMAN_CLIENT_WEB="$root/web"',
+                'export NEUMAN_CLIENT_EXTENSION_CATALOG_DIR="$root/extensions"',
                 # The package's build id, when it installed one. The pkg build
                 # writes it; a checkout has none, and `doctor` says so rather
                 # than inventing one (D111).
@@ -217,6 +218,15 @@ def _install_packages(repo: Path, out: Path, pip_python: Path) -> None:
     )
 
 
+def _install_extensions(repo: Path, catalog: Path) -> None:
+    """The signed bundles shipped with this release (D153)."""
+
+    catalog.mkdir(parents=True, exist_ok=True)
+    for child in sorted((repo / "extensions").iterdir()):
+        if child.is_dir():
+            shutil.copytree(child, catalog / child.name, dirs_exist_ok=True)
+
+
 def _install_registry(repo: Path, registry: Path) -> None:
     registry.mkdir(parents=True, exist_ok=True)
     for manifest in sorted((repo / "tools").glob("*/manifest.toml")):
@@ -295,7 +305,7 @@ def build(
         # what this script generates, so a rebuild over an existing payload is
         # safe.
         out.mkdir(parents=True, exist_ok=True)
-        for name in ("bin", "lib", "registry", "tools", "web"):
+        for name in ("bin", "extensions", "lib", "registry", "tools", "web"):
             generated = out / name
             if generated.exists():
                 shutil.rmtree(generated)
@@ -306,6 +316,7 @@ def build(
     # build can run on a machine whose bundled interpreter has none.
     _install_packages(repo, out, python_path if layout == "venv" else pip_python)
     _install_registry(repo, out / "registry")
+    _install_extensions(repo, out / "extensions")
     _install_tools(repo, out, python_rel, git)
 
     print(f"payload: {out}")

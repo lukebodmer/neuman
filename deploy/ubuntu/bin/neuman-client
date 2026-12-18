@@ -7,7 +7,8 @@ set -e
 NEUMAN_CLIENT_MANIFESTS=${NEUMAN_CLIENT_MANIFESTS:-/usr/share/neuman-client/registry}
 NEUMAN_CLIENT_BIN=${NEUMAN_CLIENT_BIN:-/usr/lib/neuman-client/bin}
 NEUMAN_CLIENT_WEB=${NEUMAN_CLIENT_WEB:-/usr/share/neuman-client/web}
-export NEUMAN_CLIENT_MANIFESTS NEUMAN_CLIENT_BIN NEUMAN_CLIENT_WEB
+NEUMAN_CLIENT_EXTENSION_CATALOG_DIR=${NEUMAN_CLIENT_EXTENSION_CATALOG_DIR:-/usr/share/neuman-client/extensions}
+export NEUMAN_CLIENT_MANIFESTS NEUMAN_CLIENT_BIN NEUMAN_CLIENT_WEB NEUMAN_CLIENT_EXTENSION_CATALOG_DIR
 # Which build this process started from, so `doctor` can tell it from the one
 # `apt` has since put on disk. The file is the installed id and the environment
 # is the running one: after an upgrade they disagree until the client restarts

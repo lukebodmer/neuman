@@ -159,6 +159,24 @@ async def test_the_handshake_carries_the_home_and_the_tool_names(tmp_path):
     }
 
 
+async def test_the_handshake_carries_extension_tool_digests(tmp_path, monkeypatch):
+    """D150: the core needs each extension tool's manifest digest to offer it."""
+
+    transport = FakeTransport()
+    host = _host(tmp_path)
+    monkeypatch.setattr(host, "tool_digests", lambda: {"echoer": "deadbeef"})
+    daemon = _daemon(tmp_path, host, transport)
+    task = asyncio.create_task(daemon.run())
+    try:
+        await _until(lambda: transport.connection.sent)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    hello = transport.connection.sent[0]
+    assert hello["tool_digests"] == {"echoer": "deadbeef"}
+
+
 async def test_a_dispatch_runs_and_reports_started_output_and_result(tmp_path):
     transport = FakeTransport()
     daemon = _daemon(tmp_path, _host(tmp_path), transport)

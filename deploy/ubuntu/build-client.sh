@@ -61,6 +61,17 @@ install -m 0644 "$ROOT"/tools/toolkits/*.toml "$STAGE/usr/share/neuman-client/re
 install -d "$STAGE/usr/share/neuman-client/web"
 cp -r "$ROOT/neuman-client/web/src/." "$STAGE/usr/share/neuman-client/web/"
 
+# The signed extension bundles that ship with the release (D153): the client's
+# Extensions tab installs its copy from here, so it never asks the server for a
+# bundle (D150).
+mkdir -p "$STAGE/usr/share/neuman-client/extensions"
+for dir in "$ROOT"/extensions/*/; do
+    [ -d "$dir" ] || continue
+    name=$(basename "$dir")
+    cp -r "$dir" "$STAGE/usr/share/neuman-client/extensions/$name"
+    chmod +x "$STAGE/usr/share/neuman-client/extensions/$name"/bin/* 2>/dev/null || true
+done
+
 # The tools. The Nix derivation builds one wrapper per manifest `exec` around a
 # bare interpreter; this is the same arrangement with the path the package
 # installs to. The Python modules are shared in lib and the wrappers name them

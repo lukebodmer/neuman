@@ -20,6 +20,14 @@
   rsync,
   neuman-registry,
   neuman-tools,
+  # The signed extension bundles the client ships as installable options
+  # (D153). The same catalog the server offers; a client installs its copy
+  # locally because the programs run here, never by asking the server for bytes.
+  extensionCatalog ? pkgs.runCommand "neuman-extension-catalog" { } ''
+    mkdir -p $out
+    cp -r ${../extensions}/security $out/security
+    chmod +x $out/security/bin/*
+  '',
   # The chat window, in `web/` beside this file. A build input rather than
   # something fetched, so the UI and the executor it talks to cannot be versions
   # apart; the default is the source tree, and there is rarely a reason to
@@ -57,6 +65,7 @@ python3.pkgs.buildPythonApplication {
       --set NEUMAN_CLIENT_MANIFESTS ${neuman-registry} \
       --set NEUMAN_CLIENT_BIN ${neuman-tools}/bin \
       --set NEUMAN_CLIENT_WEB ${neuman-web-client} \
+      --set NEUMAN_CLIENT_EXTENSION_CATALOG_DIR ${extensionCatalog} \
       --set NEUMAN_CLIENT_BUILD_ID ${placeholder "out"}
     wrapProgram $out/bin/neuman-browser \
       --set NEUMAN_BROWSER_CHROMIUM ${lib.getExe chromium} \

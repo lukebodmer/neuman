@@ -40,11 +40,13 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 __all__ = [
+    "CATALOG_DIR_ENV",
     "Extension",
     "ExtensionError",
     "ExtensionPanel",
     "UntrustedKey",
     "add_trusted_key",
+    "catalog_extensions",
     "data_dir",
     "extensions_dir",
     "install_archive",
@@ -69,6 +71,7 @@ _MAX_DATA_FILE = 256 * 1024
 _MAX_DATA_FILES = 50
 
 PINNED_KEY_ENV = "NEUMAN_CLIENT_EXTENSION_KEY"
+CATALOG_DIR_ENV = "NEUMAN_CLIENT_EXTENSION_CATALOG_DIR"
 
 
 class ExtensionError(RuntimeError):
@@ -365,6 +368,25 @@ def list_installed(state: Path) -> list[Extension]:
         except ExtensionError as exc:
             _log.warning("extension %s skipped: %s", child.name, exc)
     return installed
+
+
+def catalog_extensions(directory: str | Path | None) -> list[Extension]:
+    """Signed bundles shipped with this client's release, by id (D153)."""
+
+    if not directory:
+        return []
+    base = Path(directory)
+    if not base.is_dir():
+        return []
+    found: list[Extension] = []
+    for child in sorted(base.iterdir()):
+        if not child.is_dir() or child.name.startswith("."):
+            continue
+        try:
+            found.append(load_extension(child, expected_id=child.name))
+        except ExtensionError as exc:
+            _log.warning("catalog extension %s skipped: %s", child.name, exc)
+    return found
 
 
 def _copy_bundle(source: Path, destination: Path) -> None:

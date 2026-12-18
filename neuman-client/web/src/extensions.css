@@ -24,13 +24,11 @@ body.panel-mode #sessions-sort { display: none; }
   display: flex;
   flex-direction: column;
   gap: 18px;
-  padding-block: 48px 32px;
+  padding-block: 56px 32px;
   font-size: 14px;
 }
 
-.panel-head { display: flex; align-items: baseline; gap: 12px; justify-content: space-between; }
-.panel-head h1 { margin: 0; font-size: 18px; }
-.panel-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.panel-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .panel-actions button,
 .ext-card button {
   font: inherit;

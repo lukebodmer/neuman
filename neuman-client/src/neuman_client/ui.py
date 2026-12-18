@@ -318,6 +318,7 @@ class UiServer:
         retry: Callable[[], None] | None = None,
         machine: str = "",
         extensions_dir: str | Path | None = None,
+        extension_catalog_dir: str | Path | None = None,
         extensions_changed: Callable[[], None] | None = None,
     ) -> None:
         self._web_root = Path(web_root)
@@ -358,6 +359,9 @@ class UiServer:
         # reconnects after an install or removal (D150). None for a UI with no
         # executor beside it: nothing to reload then.
         self._extensions_dir = Path(extensions_dir) if extensions_dir is not None else None
+        self._extension_catalog_dir = (
+            Path(extension_catalog_dir) if extension_catalog_dir is not None else None
+        )
         self._extensions_changed = extensions_changed
         self._sweeping: asyncio.Task[None] | None = None
         self._server_socket: asyncio.AbstractServer | None = None
@@ -1360,8 +1364,18 @@ async def _api_extensions_impl(
         if request.method != "GET":
             writer.write(_response(405, "Method Not Allowed"))
             return
-        installed = extension_store.list_installed(state)
-        body = json.dumps({"installed": [item.to_json() for item in installed]}).encode("utf-8")
+        installed = await asyncio.to_thread(extension_store.list_installed, state)
+        installed_ids = {item.id for item in installed}
+        available = [
+            item.to_json()
+            for item in await asyncio.to_thread(
+                extension_store.catalog_extensions, server._extension_catalog_dir
+            )
+            if item.id not in installed_ids
+        ]
+        body = json.dumps(
+            {"installed": [item.to_json() for item in installed], "available": available}
+        ).encode("utf-8")
         writer.write(
             _response(
                 200,
@@ -1438,39 +1452,80 @@ async def _api_extensions_impl(
         return
 
     source = body.get("source")
+    catalog = body.get("catalog")
     trust = body.get("trust")
-    if not isinstance(source, str) or not source:
-        writer.write(_api_error(400, "invalid_request", "A source URL is required."))
+    if (source is None) == (catalog is None):
+        writer.write(
+            _api_error(400, "invalid_request", "Provide either a source URL or a catalog id.")
+        )
         return
     if trust is not None and not isinstance(trust, str):
         writer.write(_api_error(400, "invalid_request", "trust must be a fingerprint or null."))
         return
-    try:
-        installed = await asyncio.to_thread(
-            extension_store.install_from_url, state, source, trust=trust
+    if catalog is not None:
+        if not isinstance(catalog, str) or not catalog:
+            writer.write(_api_error(400, "invalid_request", "A catalog id is required."))
+            return
+        if server._extension_catalog_dir is None:
+            writer.write(_api_error(404, "no_catalog", "This client has no extension catalog."))
+            return
+        bundled = await asyncio.to_thread(
+            extension_store.catalog_extensions, server._extension_catalog_dir
         )
-    except extension_store.UntrustedKey as untrusted:
-        writer.write(
-            _response(
-                409,
-                "Conflict",
-                content_type="application/json",
-                body=json.dumps(
-                    {
-                        "error": "untrusted_key",
-                        "detail": str(untrusted),
-                        "fingerprint": untrusted.fingerprint,
-                        "public_key": untrusted.public_key,
-                        "publisher": untrusted.publisher,
-                    }
-                ).encode("utf-8"),
-                headers={"Cache-Control": "no-store"},
+        match = next((item for item in bundled if item.id == catalog), None)
+        if match is None:
+            writer.write(
+                _api_error(
+                    404, "unknown_extension", "That extension is not in this client's catalog."
+                )
             )
-        )
-        return
-    except extension_store.ExtensionError as error:
-        writer.write(_api_error(400, "extension_error", str(error)))
-        return
+            return
+        if trust is not None and trust != match.fingerprint:
+            writer.write(
+                _api_error(
+                    400,
+                    "trust_mismatch",
+                    "The named fingerprint is not the key that signed this bundle.",
+                )
+            )
+            return
+        try:
+            installed = await asyncio.to_thread(
+                extension_store.install_from_dir, state, match.path, trust=match.fingerprint
+            )
+        except extension_store.ExtensionError as error:
+            writer.write(_api_error(400, "extension_error", str(error)))
+            return
+    else:
+        if not isinstance(source, str) or not source:
+            writer.write(_api_error(400, "invalid_request", "A source URL is required."))
+            return
+        try:
+            installed = await asyncio.to_thread(
+                extension_store.install_from_url, state, source, trust=trust
+            )
+        except extension_store.UntrustedKey as untrusted:
+            writer.write(
+                _response(
+                    409,
+                    "Conflict",
+                    content_type="application/json",
+                    body=json.dumps(
+                        {
+                            "error": "untrusted_key",
+                            "detail": str(untrusted),
+                            "fingerprint": untrusted.fingerprint,
+                            "public_key": untrusted.public_key,
+                            "publisher": untrusted.publisher,
+                        }
+                    ).encode("utf-8"),
+                    headers={"Cache-Control": "no-store"},
+                )
+            )
+            return
+        except extension_store.ExtensionError as error:
+            writer.write(_api_error(400, "extension_error", str(error)))
+            return
     if server._extensions_changed is not None:
         server._extensions_changed()
     writer.write(

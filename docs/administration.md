@@ -155,8 +155,9 @@ toolkits (enabled or off), tools and client panel. Enabling a toolkit grants
 nothing; a role decides who may use its tools. Removing an extension is refused
 while one of its toolkits is enabled — turn the toolkit off on **Tools** first.
 The server installs the bundle only for manifests and gates; each computer that
-will run its tools installs the same signed bundle from its own Extensions view,
-and its digest must match before the server offers the tools.
+will run its tools installs the same signed bundle from its own Extensions view
+(which carries the same release catalog and an Install button), and its digest
+must match before the server offers the tools.
 [Tools](tools.md) has the extension format and trust model.
 
 ### Prompt

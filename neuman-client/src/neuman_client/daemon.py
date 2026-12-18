@@ -468,6 +468,7 @@ class ClientDaemon:
                 home=self._home,
                 drops=self._drops,
                 tools=self._host.names(),
+                tool_digests=self._host.tool_digests(),
             )
         )
         try:

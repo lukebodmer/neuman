@@ -1018,12 +1018,17 @@
      Back to chat is at the other end of the trip: it is a door, not an act on
      the list, and it should not compete with the rows above it. */
   #sessions-foot { padding: 6px 8px; border-top: 1px solid var(--line); }
-  #admin-link, #tasks-link { display: flex; align-items: center; gap: 8px; padding: 6px 8px;
-    border-radius: 6px; color: var(--dim); text-decoration: none; }
-  #admin-link:hover, #tasks-link:hover { background: var(--hover); color: var(--text); }
-  #admin-link:focus-visible, #tasks-link:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px;
+  #admin-link, #tasks-link, #extensions-link, #extension-panel-link {
+    display: flex; align-items: center; gap: 8px; width: 100%; box-sizing: border-box;
+    padding: 6px 8px; border: 0; border-radius: 6px; background: none;
+    color: var(--dim); font: inherit; text-align: left; text-decoration: none;
+    cursor: pointer; }
+  #admin-link:hover, #tasks-link:hover, #extensions-link:hover,
+  #extension-panel-link:hover { background: var(--hover); color: var(--text); }
+  #admin-link:focus-visible, #tasks-link:focus-visible, #extensions-link:focus-visible,
+  #extension-panel-link:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px;
     color: var(--text); }
-  #admin-link svg, #tasks-link svg { width: 14px; height: 14px; flex: none; }
+  #admin-link svg, #tasks-link svg, #extensions-link svg { width: 14px; height: 14px; flex: none; }
 
   /* The fold grip: a fixed circle on the rail's edge. Its `left` is the rail's
      width less half the button, so folding the rail carries the edge — and the

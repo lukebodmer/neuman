@@ -127,6 +127,11 @@ def _build_parser() -> argparse.ArgumentParser:
     run.add_argument("--manifests", default=os.environ.get("NEUMAN_CLIENT_MANIFESTS"))
     run.add_argument("--bin", default=os.environ.get("NEUMAN_CLIENT_BIN"))
     run.add_argument("--web-root", default=os.environ.get("NEUMAN_CLIENT_WEB"))
+    run.add_argument(
+        "--extension-catalog",
+        default=os.environ.get(extension_store.CATALOG_DIR_ENV),
+        help="signed extension bundles shipped with this client's release",
+    )
     run.add_argument("--ui-port", type=int, default=DEFAULT_UI_PORT)
     run.add_argument("--ui-host", default="127.0.0.1")
     run.add_argument(
@@ -346,6 +351,7 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
             retry=daemon.retry,
             machine=machine,
             extensions_dir=extension_store.extensions_dir(state),
+            extension_catalog_dir=args.extension_catalog,
             extensions_changed=daemon.reload_extensions,
         )
         # A leftover file from a previous run names a URL nothing is listening

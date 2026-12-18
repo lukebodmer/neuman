@@ -5247,24 +5247,28 @@ Final until explicitly reversed here, with a new entry.
   compare-and-set changes no overlay file.
 
 - **D153 — The release ships an extension catalog; a catalog Install is one
-  trusted step.** Every appliance carries a read-only directory of signed
-  extension bundles (`neuman-extension-catalog` in Nix, `/usr/share/neuman/extensions`
-  in the Ubuntu package, `NEUMAN_EXTENSION_CATALOG_DIR`), and
-  `GET /admin/extensions` answers both the installed list and the catalog
-  entries not installed yet. `POST /admin/extensions` accepts `catalog: <id>`
-  alongside the existing `archive` and `files` sources; the server copies the
-  read-only bundle into the state directory, verifies its signature as usual,
-  and treats the operator's Install as trust in the release's own catalog
-  rather than asking for a fingerprint. The signing key is recorded in
-  `extension-keys.json` so later uploads by the same publisher do not prompt.
-  **Why this does not break D150:** the catalog is part of the appliance's own
-  signed release (Nix store or apt package), read by the server from a path the
-  server cannot write; the bundle is still signed and its signature checked,
-  and the catalog path cannot be supplied by an operator upload. **Cost:** the
-  catalog is only what ships with the release — there is no remote index or
-  marketplace, and a new extension or version needs a release (or an explicit
-  **Install from file** with the trust prompt). Clients still install their
-  copy separately; the server never sends the bundle.
+  trusted step.** Every appliance and every client package carries the same
+  read-only directory of signed extension bundles (`neuman-extension-catalog`
+  in Nix, `/usr/share/neuman/extensions` on the server and
+  `/usr/share/neuman-client/extensions` on Ubuntu,
+  `NEUMAN_EXTENSION_CATALOG_DIR` / `NEUMAN_CLIENT_EXTENSION_CATALOG_DIR`).
+  `GET /admin/extensions` answers installed plus available for the server;
+  `GET /api/local/extensions` answers installed plus available for the client.
+  `POST /admin/extensions` and `POST /api/local/extensions/install` each accept
+  `catalog: <id>` alongside their existing upload/URL sources; the machine
+  copies the read-only bundle into its own state directory, verifies its
+  signature as usual, and treats the person's Install as trust in the release's
+  own catalog rather than asking for a fingerprint. The signing key is recorded
+  in that machine's `extension-keys.json` so later installs by the same
+  publisher do not prompt. **Why this does not break D150:** the catalog is
+  part of the signed release (Nix store or apt package), read from a path the
+  process cannot write; the bundle is still signed and its signature checked,
+  and the catalog path cannot be supplied by an operator upload. The server
+  still never sends a bundle to a client; each half installs its own copy, and
+  the Extensions views offer a button instead of requiring a terminal command.
+  **Cost:** the catalog is only what ships with the release — there is no
+  remote index or marketplace, and a new extension or version needs a release
+  (or an explicit **Install from file** / source URL with the trust prompt).
 
 ## Platform ground truth
 

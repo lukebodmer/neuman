@@ -183,9 +183,10 @@ verify the signature before anything is stored, and a bundle outside the
 catalog's signed release content prompts for its signing-key fingerprint when
 the key is new. `neuman-client extension install <dir>` (or the Extensions view
 in the window) puts the same bundle on the client, which is where its programs
-run. The server never sends a bundle to a client; the client downloads one from
-the publisher's `source` URL on the person's own network, or takes a local file,
-and verifies it itself.
+run. The client package carries the same release catalog, so the Extensions view
+offers a one-click **Install** for those bundles; it can also download one from
+the publisher's `source` URL on the person's own network or take a local file,
+and verifies it itself. The server never sends a bundle to a client.
 
 **Signature and trust.** Every file except `extension.sig` is hashed into one
 digest; the digest, id and version are signed with Ed25519. `extension.sig`
