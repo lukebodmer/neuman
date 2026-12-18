@@ -8435,3 +8435,31 @@ def test_the_overview_draws_the_readiness_checklist():
     assert "function paintDoctor(" in script, "the card has no renderer"
     assert ".admin-doctor" in styles, "the checklist has no styling"
     assert "check.fix" in script, "a todo would be drawn without its fix"
+
+
+def test_the_extensions_tab_installs_an_archive_and_asks_before_trusting_a_key():
+    """The admin page's own extension surface (D150, D151).
+
+    It reads the installed list from `/api/admin/extensions`, uploads the signed
+    archive as base64, turns the server's `untrusted_key` refusal into the
+    fingerprint prompt, and repeats the install with that trust. The source is
+    read here because there is no DOM harness for this page, and the route
+    shapes and the prompt are the parts that would fail silently.
+    """
+
+    page = (WEB / "admin.html").read_text()
+    script = (WEB / "admin.js").read_text()
+    styles = (WEB / "admin.css").read_text()
+
+    assert 'data-tab="extensions"' in page
+    assert 'id="tab-extensions"' in page
+    assert 'id="extension-list"' in page and 'id="install-extension"' in page
+    assert "extensions: loadExtensions" in script
+    assert 'api("GET", "/api/admin/extensions")' in script
+    assert 'api("POST", "/api/admin/extensions", { archive })' in script
+    assert 'error.data && error.data.error === "untrusted_key"' in script
+    assert "trust: reply.fingerprint" in script
+    assert (
+        'api("DELETE", `/api/admin/extensions/${encodeURIComponent(extension.id)}`)' in script
+    )
+    assert ".ext-trust" in styles and ".ext-card" in styles

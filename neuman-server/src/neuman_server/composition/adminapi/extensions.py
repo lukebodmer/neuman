@@ -24,9 +24,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ...adapters.extensions import (
+    MAX_ARCHIVE_BYTES,
     Extension,
     ExtensionError,
     add_trusted_key,
+    extract_bundle,
     fingerprint,
     load_extension,
     read_trusted_keys,
@@ -150,6 +152,18 @@ def _decode_files(body: Any) -> dict[str, bytes]:
     return decoded
 
 
+def _decode_archive(encoded: Any) -> bytes:
+    if not isinstance(encoded, str) or not encoded:
+        raise _Refused(400, "invalid_request", "`archive` must be a base64 string")
+    try:
+        archive = base64.b64decode(encoded, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise _Refused(400, "invalid_request", "`archive`: not base64") from exc
+    if len(archive) > MAX_ARCHIVE_BYTES:
+        raise _Refused(400, "invalid_extension", "the archive is larger than the size limit")
+    return archive
+
+
 def _staged_exists(
     registry_dir: Path,
     extensions_dir: Path,
@@ -183,23 +197,38 @@ async def _install(request: Request) -> Response:
             body = await request.json()
         except ValueError as exc:
             raise _Refused(400, "invalid_request", "the body is not JSON") from exc
-        files = _decode_files(body)
+        if not isinstance(body, dict):
+            raise _Refused(400, "invalid_request", "the body is an object")
+        files = body.get("files")
+        archive = body.get("archive")
+        # The admin CLI sends a file map; the admin page sends the signed
+        # archive as one base64 blob. Requiring exactly one keeps a body that
+        # names both from silently installing whichever the server picked first.
+        if (files is None) == (archive is None):
+            raise _Refused(400, "invalid_request", "send either `archive` or `files`")
         trust = body.get("trust")
         if trust is not None and not isinstance(trust, str):
             raise _Refused(400, "invalid_request", "`trust` must be a key fingerprint or null")
+        archive_bytes = _decode_archive(archive) if archive is not None else None
+        decoded_files = _decode_files(body) if archive is None else None
 
         extensions_dir = services.settings.extensions_dir
         extensions_dir.mkdir(mode=0o750, parents=True, exist_ok=True)
         temporary = Path(tempfile.mkdtemp(prefix=".install-", dir=extensions_dir))
         try:
             try:
-                write_bundle(temporary, files)
-                extension = load_extension(temporary)
+                if archive_bytes is not None:
+                    source_root = extract_bundle(temporary, archive_bytes)
+                else:
+                    write_bundle(temporary, decoded_files)
+                    source_root = temporary
+                extension = load_extension(source_root)
             except ExtensionError as exc:
                 raise _Refused(400, "invalid_extension", str(exc)) from exc
 
             trusted = _trusted_keys(services)
-            if extension.fingerprint not in trusted:
+            newly_trusted = extension.fingerprint not in trusted
+            if newly_trusted:
                 if trust != extension.fingerprint:
                     raise _Refused(
                         409,
@@ -209,8 +238,8 @@ async def _install(request: Request) -> Response:
                         fingerprint=extension.fingerprint,
                         public_key=extension.public_key,
                         publisher=extension.publisher,
+                        extension=extension.to_json(),
                     )
-                add_trusted_key(services.settings.extension_keys_path, extension.public_key)
             elif trust is not None and trust != extension.fingerprint:
                 raise _Refused(
                     400,
@@ -221,12 +250,14 @@ async def _install(request: Request) -> Response:
             target = extensions_dir / extension.id
             try:
                 _staged_exists(
-                    services.settings.registry_dir, extensions_dir, temporary, target.name
+                    services.settings.registry_dir, extensions_dir, source_root, target.name
                 )
             except RegistryError as exc:
                 raise _Refused(400, "invalid_extension", str(exc)) from exc
 
-            replace_install(temporary, target)
+            replace_install(source_root, target)
+            if newly_trusted:
+                add_trusted_key(services.settings.extension_keys_path, extension.public_key)
         finally:
             if temporary.exists():
                 shutil.rmtree(temporary, ignore_errors=True)

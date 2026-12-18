@@ -20,9 +20,11 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+import io
 import json
 import os
 import shutil
+import tarfile
 import tempfile
 import tomllib
 from dataclasses import dataclass
@@ -33,12 +35,14 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 __all__ = [
+    "MAX_ARCHIVE_BYTES",
     "Extension",
     "ExtensionError",
     "ExtensionPanel",
     "UntrustedKey",
     "add_trusted_key",
     "bundle_digest",
+    "extract_bundle",
     "fingerprint",
     "load_extension",
     "read_manifest",
@@ -57,6 +61,7 @@ _SIG_DOMAIN = "neuman-extension-v1"
 _MAX_FILES = 512
 _MAX_FILE_BYTES = 8 * 1024 * 1024
 _MAX_TOTAL_BYTES = 32 * 1024 * 1024
+MAX_ARCHIVE_BYTES = _MAX_TOTAL_BYTES
 
 
 class ExtensionError(RuntimeError):
@@ -377,6 +382,48 @@ def write_bundle(root: str | Path, files: dict[str, bytes]) -> None:
         destination = base / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(content)
+
+
+def extract_bundle(destination: str | Path, archive: bytes) -> Path:
+    """Extract a `.tar.gz` extension bundle into `destination`, returning its root.
+
+    The admin page uploads the archive directly. The same limits and refusals
+    as `write_bundle` apply before extraction: no escape, links, devices or
+    oversized member, and a tarball with one wrapping directory is unwrapped like
+    the client's installer so a publisher's archive layout does not matter.
+    """
+
+    if len(archive) > MAX_ARCHIVE_BYTES:
+        raise ExtensionError("the archive is larger than the size limit")
+    base = Path(destination)
+    try:
+        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
+            members = tar.getmembers()
+            if len(members) > _MAX_FILES:
+                raise ExtensionError(f"a bundle has at most {_MAX_FILES} files")
+            total = 0
+            for member in members:
+                name = member.name
+                if not name or name.startswith("/") or "\\" in name:
+                    raise ExtensionError(f"unsafe path in bundle: {name!r}")
+                parts = Path(name).parts
+                if any(part in ("", ".", "..") for part in parts):
+                    raise ExtensionError(f"unsafe path in bundle: {name!r}")
+                if member.issym() or member.islnk() or not (member.isfile() or member.isdir()):
+                    raise ExtensionError(f"unsupported entry in bundle: {name!r}")
+                if member.isfile() and member.size > _MAX_FILE_BYTES:
+                    raise ExtensionError(f"{name}: file is larger than {_MAX_FILE_BYTES} bytes")
+                total += member.size
+                if total > _MAX_TOTAL_BYTES:
+                    raise ExtensionError("the bundle is larger than the size limit")
+            base.mkdir(parents=True, exist_ok=True)
+            tar.extractall(base, filter="data")
+    except (tarfile.TarError, OSError) as exc:
+        raise ExtensionError(f"cannot read the extension archive: {exc}") from exc
+    entries = [path for path in base.iterdir() if not path.name.startswith(".")]
+    if len(entries) == 1 and entries[0].is_dir() and not entries[0].is_symlink():
+        return entries[0]
+    return base
 
 
 def replace_install(new_root: Path, target: Path) -> None:

@@ -173,12 +173,14 @@ core imports it, no code of it runs in the server or the browser page, and
 there is no in-process hook.
 
 **Installed in two places, by the people who own them.** `neuman-admin
-extension install <dir>` puts the bundle on the server, which reads its
-manifests so the gate and the catalog know it; `neuman-client extension install
-<dir>` (or the Extensions view in the window) puts the same bundle on the
-client, which is where its programs run. The server never sends a bundle to a
-client; the client downloads one from the publisher's `source` URL on the
-person's own network, or takes a local file, and verifies it itself.
+extension install <dir>` (or **Install extension** on the administration
+page's Extensions tab, which uploads a `.tar.gz`) puts the bundle on the server,
+which reads its manifests so the gate and the catalog know it;
+`neuman-client extension install <dir>` (or the Extensions view in the window)
+puts the same bundle on the client, which is where its programs run. The server
+never sends a bundle to a client; the client downloads one from the publisher's
+`source` URL on the person's own network, or takes a local file, and verifies it
+itself.
 
 **Signature and trust.** Every file except `extension.sig` is hashed into one
 digest; the digest, id and version are signed with Ed25519. `extension.sig`

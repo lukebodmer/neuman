@@ -76,6 +76,11 @@
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z" /></svg>
             <span class="admin-nav-label">Tools</span>
           </button>
+
+          <button type="button" data-tab="extensions" aria-current="false" title="Extensions">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4a2 2 0 0 1 4 0v1h3a1 1 0 0 1 1 1v3h1a2 2 0 0 1 0 4h-1v3a1 1 0 0 1-1 1h-3v1a2 2 0 0 1-4 0v-1H7a1 1 0 0 1-1-1v-3H5a2 2 0 0 1 0-4h1V6a1 1 0 0 1 1-1h3z" /></svg>
+            <span class="admin-nav-label">Extensions</span>
+          </button>
           <button type="button" data-tab="prompt" aria-current="false" title="Prompt">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16" /><path d="M4 12h13" /><path d="M4 17h8" /></svg>
             <span class="admin-nav-label">Prompt</span>
@@ -600,6 +605,52 @@
               <div class="admin-card">
                 <h2>Built in</h2>
                 <div id="builtin-tools" class="admin-tool-list"></div>
+              </div>
+            </div>
+          </section>
+
+          <section id="tab-extensions" class="admin-section hidden">
+            <header class="admin-page-head">
+              <div class="admin-page-head-text">
+                <h1>Extensions</h1>
+                <p>Signed add-ons installed on this appliance. The server reads their manifests
+                  and gates their tools; each computer installs the same bundle separately.</p>
+              </div>
+              <div class="admin-page-actions">
+                <button id="install-extension" type="button" class="primary">Install extension</button>
+              </div>
+            </header>
+            <div class="admin-page-body">
+              <div class="admin-card">
+                <div class="admin-card-head">
+                  <h2>Installed <span id="extension-count" class="dim ext-count"></span></h2>
+                </div>
+                <div id="extension-list" class="ext-card-list"></div>
+                <p class="dim admin-hint ext-hint">Toolkits are enabled on the <strong>Tools</strong>
+                  page, and a role decides who may use their tools.</p>
+              </div>
+              <div class="ext-two">
+                <div class="admin-card">
+                  <h2>How an extension reaches a computer</h2>
+                  <ol class="ext-steps">
+                    <li><span class="ext-step-n">1</span><div><strong>Install on the server.</strong>
+                      The server verifies the signature and reads the manifests and digests. The bundle
+                      itself is never sent to a client.</div></li>
+                    <li><span class="ext-step-n">2</span><div><strong>Enable its toolkits</strong> on
+                      Tools and grant the tools to a role.</div></li>
+                    <li><span class="ext-step-n">3</span><div><strong>Install the same bundle</strong>
+                      on each computer that will run its tools, from that computer's Extensions view.
+                      Its digest must match before the server offers the tools.</div></li>
+                  </ol>
+                </div>
+                <div class="admin-card">
+                  <h2>Trust &amp; verification</h2>
+                  <p class="ext-prose">Every bundle is signed with Ed25519 and checked against this
+                    server's trusted keys before it is listed here.</p>
+                  <p class="dim ext-prose">Installing a bundle from a key this server has not seen
+                    shows its fingerprint first. A deployment that pins its publisher's key with
+                    <code>NEUMAN_EXTENSION_PUBLIC_KEY</code> trusts it without that prompt.</p>
+                </div>
               </div>
             </div>
           </section>

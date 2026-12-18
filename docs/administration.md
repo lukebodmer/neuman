@@ -135,8 +135,25 @@ one without switching. [Setup](setup.md#6-local-models) has the details.
 Built-in tools, and **toolkits**: optional sets of tools, such as Blender or 3D Slicer,
 that you turn on for the whole appliance. Each toolkit says what it does and what a
 person needs installed to use it. Enabling a toolkit grants its tools to nobody;
-add them to a role. Extensions add toolkits too; install one with
-`neuman-admin extension install <bundle>` and its toolkits appear here (D150). [Tools](tools.md) describes every tool.
+add them to a role. Extensions add toolkits too; install one from the
+**Extensions** page or with `neuman-admin extension install <bundle>` and its
+toolkits appear here (D150). [Tools](tools.md) describes every tool.
+
+### Extensions
+
+Signed add-ons installed on this appliance. **Install extension** uploads a
+`.tar.gz` bundle from the publisher; the server verifies the signature before it
+is listed, and a key this server has not trusted yet shows its fingerprint for
+consent before anything is installed. Removing an extension is refused while
+one of its toolkits is enabled — turn the toolkit off on **Tools** first.
+
+The page lists each extension's publisher, licence, signing-key fingerprint,
+toolkits (enabled or off), tools and client panel, plus the same rule the
+**Tools** page states: enabling a toolkit grants nothing, and a role decides who
+may use its tools. The server installs the bundle only for manifests and gates;
+each computer that will run its tools installs the same signed bundle from its
+own Extensions view, and its digest must match before the server offers the
+tools. [Tools](tools.md) has the extension format and trust model.
 
 ### Prompt
 

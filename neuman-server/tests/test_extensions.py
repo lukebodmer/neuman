@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
 import json
 import shutil
+import tarfile
 from dataclasses import replace
 from pathlib import Path
 
@@ -19,6 +21,7 @@ from neuman_server.adapters.extensions import (
     ExtensionError,
     add_trusted_key,
     bundle_digest,
+    extract_bundle,
     fingerprint,
     load_extension,
     read_manifest,
@@ -87,6 +90,15 @@ def _files(root: Path) -> dict[str, str]:
         for path in sorted(root.rglob("*"))
         if path.is_file()
     }
+
+
+def _archive(root: Path, *, wrap: str | None = None) -> str:
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+        for path in sorted(root.rglob("*")):
+            name = path.relative_to(root).as_posix()
+            archive.add(path, arcname=f"{wrap}/{name}" if wrap else name, recursive=False)
+    return base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
 # -- the bundle ---------------------------------------------------------------
@@ -237,6 +249,46 @@ def test_installing_an_extension_needs_the_operator_to_trust_its_key(
     assert accepted.json()["extension"]["toolkits"] == ["security_net", "security_web"]
     assert surface.services.registry.catalog.extension("security") is not None
     assert surface.audit.rows[-1].action == "extension.installed"
+
+
+def test_the_admin_page_installs_an_uploaded_archive_and_trusts_its_key(
+    tmp_path, surface, operator
+):
+    root, _, key_fp = _bundle(tmp_path)
+    archive = _archive(root, wrap="security-0.1.0")
+
+    refused = operator.post("/admin/extensions", json={"archive": archive})
+    assert refused.status_code == 409
+    body = refused.json()
+    assert body["error"] == "untrusted_key"
+    assert body["fingerprint"] == key_fp
+    assert body["extension"]["title"] == "Security"
+    assert body["extension"]["version"] == "0.1.0"
+
+    accepted = operator.post("/admin/extensions", json={"archive": archive, "trust": key_fp})
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["extension"]["id"] == "security"
+    assert accepted.json()["extension"]["toolkits"] == ["security_net", "security_web"]
+    assert surface.services.registry.catalog.extension("security") is not None
+
+
+def test_an_archive_upload_is_not_combined_with_a_file_map(tmp_path, surface, operator):
+    root, _, key_fp = _bundle(tmp_path)
+    body = {"files": _files(root), "archive": _archive(root), "trust": key_fp}
+    response = operator.post("/admin/extensions", json=body)
+    assert response.status_code == 400
+    assert response.json()["error"] == "invalid_request"
+
+
+def test_extracting_an_archive_refuses_a_traversal(tmp_path):
+    bad = io.BytesIO()
+    with tarfile.open(fileobj=bad, mode="w:gz") as archive:
+        info = tarfile.TarInfo("../escape")
+        info.size = 1
+        archive.addfile(info, io.BytesIO(b"x"))
+    with pytest.raises(ExtensionError, match="unsafe path"):
+        extract_bundle(tmp_path / "out", bad.getvalue())
+    assert not (tmp_path / "escape").exists()
 
 
 def test_enabling_the_toolkit_makes_its_tool_available(tmp_path, surface, operator):

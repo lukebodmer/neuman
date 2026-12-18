@@ -181,6 +181,7 @@ async function api(method, path, body) {
       `${(data && data.error) || `HTTP ${response.status}`}${detail}`
     );
     failure.status = response.status;
+    failure.data = data;
     throw failure;
   }
   return data;
@@ -356,6 +357,7 @@ const loaders = {
   models: loadModels,
   providers: loadProviders,
   tools: loadTools,
+  extensions: loadExtensions,
   prompt: loadPrompt,
   sessions: loadSessions,
   reports: loadReports,
@@ -401,6 +403,9 @@ function showTab(name, remember = true) {
   // Membership also changes on an account's page and in its creation dialog, and
   // a roster of groups that lags them would offer a stale dialog to save over.
   if (name === "groups") loaded.delete("groups");
+  // Extensions can be installed or removed from the admin CLI while the page
+  // is open; a remembered list would not be the appliance's.
+  if (name === "extensions") loaded.delete("extensions");
   load(name);
 }
 
@@ -4277,6 +4282,323 @@ function toolkitDialog(toolkit) {
   });
 }
 
+// -- extensions -------------------------------------------------------------
+//
+// The server installs an extension here so the gate and the catalog know its
+// manifests; the bundle is never sent to a client, which installs the same
+// signed file from the publisher or a local file itself (D150). The page's
+// upload path sends the archive as one base64 field; the CLI still sends a
+// file map, and both end at the same verified installation.
+
+function extensionIcon(paths) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.7");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  for (const d of paths) {
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+function extensionMark() {
+  const mark = element("div", "ext-mark");
+  mark.append(
+    extensionIcon([
+      "M12 3l7 3v5.4c0 4.3-2.9 7.7-7 9.6-4.1-1.9-7-5.3-7-9.6V6z",
+      "M9 12l2 2 4-4",
+    ])
+  );
+  return mark;
+}
+
+function shortHex(value) {
+  const text = String(value || "");
+  return text.length > 14 ? `${text.slice(0, 8)}…${text.slice(-6)}` : text;
+}
+
+function extensionFact(label, ...children) {
+  const fact = element("div", "ext-fact");
+  fact.append(element("span", "ext-fact-label", label));
+  const value = element("div", "ext-fact-value");
+  for (const child of children) value.append(child);
+  fact.append(value);
+  return fact;
+}
+
+function extensionCard(extension) {
+  const card = element("div", "ext-card");
+  const top = element("div", "ext-card-top");
+  const heading = element("div", "ext-heading");
+  const title = element("div", "ext-title");
+  title.append(element("strong", null, extension.title));
+  if (extension.version) title.append(element("span", "ext-chip", extension.version));
+  const verified = element("span", "ext-chip check", "✓ verified");
+  verified.title = `Bundle SHA-256 ${extension.digest}`;
+  title.append(verified);
+
+  const sub = element("div", "ext-sub");
+  const meta = [`by ${extension.publisher}`, extension.license].filter(Boolean);
+  sub.append(meta.join(" · "));
+  if (extension.homepage) {
+    sub.append(" · ");
+    const link = document.createElement("a");
+    link.className = "ext-home";
+    link.href = extension.homepage;
+    link.target = "_blank";
+    link.rel = "noreferrer";
+    link.textContent = `${extension.homepage.replace(/^https:\/\//, "")} ↗`;
+    sub.append(link);
+  }
+  heading.append(title, sub);
+  const remove = element("button", "admin-edit", "Remove");
+  remove.type = "button";
+  remove.onclick = () => removeExtensionDialog(extension);
+  top.append(extensionMark(), heading, remove);
+  card.append(top);
+  if (extension.summary) card.append(element("p", "ext-summary", extension.summary));
+  if (extension.description) {
+    card.append(element("p", "ext-description", extension.description));
+  }
+
+  const enabled = new Set(extension.enabled_toolkits || []);
+  const toolkitNodes = [];
+  const toolkitIds = extension.toolkits || [];
+  if (!toolkitIds.length) toolkitNodes.push(element("span", "dim", "None"));
+  for (const id of toolkitIds) {
+    const on = enabled.has(id);
+    toolkitNodes.push(element("span", `ext-chip ${on ? "on" : "off"}`, `${id} · ${on ? "enabled" : "off"}`));
+  }
+
+  const toolNodes = [];
+  const tools = extension.tools || [];
+  if (!tools.length) toolNodes.push(element("span", "dim", "None"));
+  for (const name of tools) toolNodes.push(element("span", "ext-code", name));
+
+  const panelNodes = [];
+  if (extension.panel) {
+    panelNodes.push(extension.panel.title);
+    panelNodes.push(element("span", "dim", ` · needs ${extension.panel.toolkit}`));
+  } else {
+    panelNodes.push(element("span", "dim", "None"));
+  }
+
+  const keyCode = element("code", "ext-code", `SHA-256 ${shortHex(extension.fingerprint)}`);
+  keyCode.title = `${extension.fingerprint}\nBundle digest ${extension.digest}`;
+
+  const facts = element("div", "ext-facts");
+  facts.append(
+    extensionFact("Toolkits", ...toolkitNodes),
+    extensionFact("Tools", ...toolNodes),
+    extensionFact("Client panel", ...panelNodes),
+    extensionFact("Signing key", keyCode)
+  );
+  card.append(facts);
+  return card;
+}
+
+async function loadExtensions() {
+  const data = await api("GET", "/api/admin/extensions");
+  const extensions = data.extensions || [];
+  const list = $("extension-list");
+  if (!extensions.length) {
+    list.replaceChildren(
+      element(
+        "div",
+        "admin-empty",
+        "No extensions are installed. Install a signed bundle to add toolkits, tools and a client panel."
+      )
+    );
+  } else {
+    list.replaceChildren(...extensions.map(extensionCard));
+  }
+  const toolkits = extensions.reduce((sum, item) => sum + (item.toolkits || []).length, 0);
+  const tools = extensions.reduce((sum, item) => sum + (item.tools || []).length, 0);
+  $("extension-count").textContent = extensions.length
+    ? `${counted(extensions.length, "extension")} · ${counted(toolkits, "toolkit")} · ${counted(tools, "tool")}`
+    : "";
+  const hint = list.parentElement.querySelector(".ext-hint");
+  if (hint) hint.classList.toggle("hidden", !extensions.length);
+}
+
+function extensionFileSize(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1).replace(/\.0$/, "")} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, "")} MB`;
+}
+
+function bytesToBase64(bytes) {
+  let binary = "";
+  const chunk = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunk));
+  }
+  return btoa(binary);
+}
+
+function extensionTrustDialog(reply, archive) {
+  const extension = reply.extension || {};
+  const body = [];
+  if (extension.title) {
+    const summary = element("div", "ext-dialog-summary");
+    const text = element("div");
+    const title = element("div", "ext-title");
+    title.append(element("strong", null, extension.title));
+    if (extension.version) title.append(element("span", "ext-chip", extension.version));
+    text.append(title);
+    if (extension.summary) text.append(element("div", "ext-sub", extension.summary));
+    summary.append(extensionMark(), text);
+    body.push(summary);
+  }
+  const trust = element("div", "ext-trust");
+  const head = element("div", "ext-trust-head");
+  head.append(
+    element("span", "ext-chip warn", "New signing key"),
+    element("strong", null, "This server has not trusted this key yet")
+  );
+  trust.append(
+    head,
+    element(
+      "p",
+      null,
+      "Installing will add this public key to the server's trusted keys. Only trust a fingerprint you have verified with the publisher."
+    ),
+    element("p", "ext-trust-fp", `SHA-256 ${reply.fingerprint}`),
+    element(
+      "p",
+      "dim ext-trust-note",
+      `Publisher: ${extension.publisher || reply.publisher || "unknown"} · key fingerprint shown, not the bundle digest`
+    )
+  );
+  body.push(trust);
+  openDialog("Install extension", body, "Trust key & install", async () => {
+    const data = await api("POST", "/api/admin/extensions", {
+      archive,
+      trust: reply.fingerprint,
+    });
+    await finishExtensionInstall(data.extension);
+  });
+}
+
+async function finishExtensionInstall(extension) {
+  closeDialog();
+  catalogUI.tools = null;
+  loaded.delete("roles");
+  loaded.delete("accounts");
+  loaded.delete("tools");
+  loaded.delete("extensions");
+  await loadExtensions();
+  const title = (extension && extension.title) || "Extension";
+  const toolkits = (extension && extension.toolkits) || [];
+  note(
+    toolkits.length
+      ? `${title} installed. Enable its toolkits on the Tools page.`
+      : `${title} installed.`
+  );
+}
+
+function installExtensionDialog() {
+  let selected = null;
+  const drop = element("label", "ext-drop");
+  drop.htmlFor = "extension-file";
+  drop.append(
+    extensionIcon(["M12 16V4", "M7 9l5-5 5 5", "M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"])
+  );
+  const heading = element("p");
+  heading.append(element("strong", null, "Choose a signed bundle"));
+  drop.append(heading);
+  const name = element("p", "ext-file", "Drop a .tar.gz here or click to choose");
+  const input = document.createElement("input");
+  input.type = "file";
+  input.id = "extension-file";
+  input.accept = ".tar.gz,.tgz,application/gzip";
+  const pick = (file) => {
+    selected = file;
+    name.textContent = `${file.name} · ${extensionFileSize(file.size)} · click to choose another`;
+  };
+  input.onchange = () => {
+    const file = input.files && input.files[0];
+    if (file) pick(file);
+  };
+  for (const eventName of ["dragenter", "dragover"]) {
+    drop.addEventListener(eventName, (event) => {
+      event.preventDefault();
+      drop.classList.add("over");
+    });
+  }
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", (event) => {
+    event.preventDefault();
+    drop.classList.remove("over");
+    const file = event.dataTransfer && event.dataTransfer.files[0];
+    if (file) pick(file);
+  });
+  drop.append(name, input);
+
+  const body = [
+    element(
+      "p",
+      "dim",
+      "Choose a signed bundle. The server verifies its signature and makes its toolkits and tools available; it does not run the extension here."
+    ),
+    drop,
+  ];
+  openDialog("Install extension", body, "Install", async () => {
+    if (!selected) throw new Error("Choose a signed extension bundle first.");
+    if (selected.size > 32 * 1024 * 1024) {
+      throw new Error("The bundle is larger than 32 MB.");
+    }
+    const archive = bytesToBase64(new Uint8Array(await selected.arrayBuffer()));
+    try {
+      const data = await api("POST", "/api/admin/extensions", { archive });
+      await finishExtensionInstall(data.extension);
+    } catch (error) {
+      if (error.data && error.data.error === "untrusted_key") {
+        extensionTrustDialog(error.data, archive);
+        return;
+      }
+      throw error;
+    }
+  });
+}
+
+function removeExtensionDialog(extension) {
+  const body = [
+    element("p", null, `Remove ${extension.title} ${extension.version} from this appliance?`),
+  ];
+  if ((extension.enabled_toolkits || []).length) {
+    body.push(
+      element(
+        "p",
+        "admin-hint",
+        `Disable ${extension.enabled_toolkits.join(", ")} on the Tools page first.`
+      )
+    );
+  }
+  body.push(
+    dialogHint(
+      "Its toolkits and tools disappear from this server. Computers that installed the same bundle keep it until they remove it there."
+    )
+  );
+  openDialog(`Remove ${extension.title}?`, body, "Remove", async () => {
+    await api("DELETE", `/api/admin/extensions/${encodeURIComponent(extension.id)}`);
+    closeDialog();
+    catalogUI.tools = null;
+    loaded.delete("roles");
+    loaded.delete("accounts");
+    loaded.delete("tools");
+    loaded.delete("extensions");
+    await loadExtensions();
+    note("");
+  });
+}
+
 async function providerPresetDialog(preset) {
   const another = preset.added.length > 0;
   const name = document.createElement("input");
@@ -5956,6 +6278,7 @@ $("group-search").addEventListener("input", (event) => {
 });
 $("new-group").onclick = () => groupDialog().catch((error) => note(error.message, true));
 
+$("install-extension").onclick = () => installExtensionDialog();
 $("new-role").onclick = () => roleDialog().catch((error) => note(error.message, true));
 $("role-search").addEventListener("input", (event) => {
   rolesUI.query = event.target.value;
