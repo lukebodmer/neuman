@@ -4400,10 +4400,10 @@ Final until explicitly reversed here, with a new entry.
 - **D133 — Whether a local model fits is a measurement *and* a floor, and the
   panel says which.** A local tile used to carry `fits`, a boolean comparing the
   preset's measured VRAM with the card's total. Three of the four shipped local
-  presets have no measurement — nobody has run 200 GB or 502 GB here — so the
+  presets have no measurement — nobody has run 200 GB or 508 GB here — so the
   boolean was null, and null was drawn as nothing at all: the largest models,
   where the question matters most, were the tiles that said least. A machine
-  with a 1080 could be taken from "501.7 GB", through a 500 GB download, to a
+  with a 1080 could be taken from "507.8 GB", through a 508 GB download, to a
   load that died in llama.cpp's "failed to init model/context" — the same error
   the load-refusal code already calls the one an operator cannot act on.
 
@@ -4420,7 +4420,7 @@ Final until explicitly reversed here, with a new entry.
   **`unknown` is a verdict.** No GPU sample, no measurement, and an unreadable
   `/proc/meminfo` are three different sentences, and all three are sentences.
   Silence reads as *nothing wrong*, which is the one thing the panel must not
-  say above a 502 GB download.
+  say above a 508 GB download.
 
   **The page draws the verdict; it does not compute one.** The server composes
   `verdict` and the reason that carries the numbers, so the arithmetic and the

@@ -298,7 +298,7 @@ list beside the tiles: a model appears where it is chosen (D90).
 
 | Model | Served on | Name | Notes |
 |---|---|---|---|
-| DeepSeek V4.1 Flash 1017 | DeepSeek, OpenRouter | `DeepSeek-V4.1-Flash-1017` | 1M window, vision, reasoning off/low/high/max |
+| DeepSeek V4.1 Flash 1214 | DeepSeek, OpenRouter | `DeepSeek-V4.1-Flash-1214` | 1M window, vision, reasoning off/low/high/max |
 | GLM 5.3 | OpenRouter | `GLM-5.3` | 1M window, text only, reasoning low/high/max |
 | GLM 5.3 Flash | OpenRouter | `GLM-5.3-Flash` | 1M window, vision |
 | GLM 5.4 | OpenRouter | `GLM-5.4` | 1M window, vision, reasoning low/high/max |
@@ -307,15 +307,15 @@ list beside the tiles: a model appears where it is chosen (D90).
 | Qwen4 35B A3B | OpenRouter | `Qwen4-35B-A3B` | 1M window, vision, reasoning none/low/high/xhigh |
 
 **The provider is chosen, never defaulted, because it changes what you get.** The
-same model through two providers is not the same deal — read 2026-11-13:
+same model through two providers is not the same deal — read 2026-12-16:
 
-| DeepSeek V4.1 Flash 1017 | on DeepSeek | on OpenRouter |
+| DeepSeek V4.1 Flash 1214 | on DeepSeek | on OpenRouter |
 |---|---|---|
-| provider's model id | `deepseek-flash` | `deepseek/deepseek-v4.1-flash-1017` |
-| max output | 384,000 | 131,072 on its lowest hosts |
-| input $/M | 0.15 | 0.038 |
+| provider's model id | `deepseek-flash` | `deepseek/deepseek-v4.1-flash-1214` |
+| max output | 384,000 | 131,072 on its cheapest host |
+| input $/M | 0.15 | 0.035 |
 
-Four times the input price for triple the output ceiling. Which matters is
+More than four times the input price for triple the output ceiling. Which matters is
 yours to decide. Adding the same model on both means giving the second a name of
 its own, because the name is what a user picks.
 
@@ -413,7 +413,7 @@ needs a rebuild (D78, D133, D138).
 | Qwen4 35B A3B (BF16) | 113.7 GB | not yet measured |
 | GLM 5.3 Flash (Q4) | 200.8 GB | not yet measured |
 | GLM 5.3 (Q4) | 467.3 GB | not yet measured |
-| DeepSeek V4.1 Flash 1017 (Q4) | 501.7 GB | not yet measured |
+| DeepSeek V4.1 Flash 1214 (Q4) | 507.8 GB | not yet measured |
 
 Qwen3.8-27B's native window is 262,144 tokens; the Q4 row's 22.2 GiB is measured
 at 64k on a 24 GB card, not the model's maximum. Only the 27B at Q4 fits one
@@ -424,7 +424,7 @@ four 32 GiB cards at f16, or q8_0 on one 64 GB card. The add dialog suggests a
 window and a cache from the machine's cards; the entry starts there, and every
 value remains editable in the settings panel. A suggestion is an estimate, not
 a measurement: the tile stays `fit not measured` until a run at that window.
-The three largest are 200 to 502 GB, for a machine with hundreds of gigabytes
+The three largest are 200 to 508 GB, for a machine with hundreds of gigabytes
 of GPU or unified memory: no one card holds them, and their tiles say so from
 the file sizes alone, without waiting for anyone to run them. Every route that
 is more than one file is a split GGUF, several shards the runtime starts from

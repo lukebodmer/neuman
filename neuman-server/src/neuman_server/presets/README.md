@@ -35,8 +35,8 @@ Policy is the operator's: `max_tokens`, the three prices and
 **Three kinds of fact, not two.** The model's own (`facts` at the top of a
 file) and the route's (`routes.<provider>.facts`), merged with the route
 winning. The same DeepSeek model is `deepseek-flash` with 384,000 output tokens
-at $0.15/M input on DeepSeek, and `deepseek/deepseek-v4.1-flash-1017` with
-131,072 on its lowest hosts at $0.038/M through OpenRouter. No route is a
+at $0.15/M input on DeepSeek, and `deepseek/deepseek-v4.1-flash-1214` with
+131,072 on its lowest hosts at $0.035/M through OpenRouter. No route is a
 default: which of those matters is the operator's question.
 
 ## Choices worth not undoing
@@ -48,10 +48,10 @@ default: which of those matters is the operator's question.
   default, which is thinking on.
 - **DeepSeek defaults to `high`**, the provider's own default, stated rather
   than left empty — for this dialect sending nothing is not off.
-- **DeepSeek is the 1017 snapshot on every route.** DeepSeek serves it as
-  `deepseek-flash`; OpenRouter lists it beside the earlier V4.1 Flash under an
-  id of its own, and a preset whose routes reached two checkpoints would be two
-  models under one name.
+- **DeepSeek is the 1214 snapshot on every route.** DeepSeek serves it as
+  `deepseek-flash`; OpenRouter lists it beside the earlier V4.1 Flash snapshots
+  under an id of its own, and a preset whose routes reached two checkpoints
+  would be two models under one name.
 - **DeepSeek on this machine speaks `effort`, not `budget`.** The `thinking`
   envelope is the API's switch; under llama.cpp the chat template reads
   `reasoning_effort` alone, takes `none` as off, and serves `medium` and `xhigh`
@@ -153,10 +153,10 @@ one preset: `modelsDir` is flat, and two presets sharing `mmproj-F16.gguf` would
 each refuse the other's download as a wrong file and delete it with their own
 weights. A second projector of that name is saved under the model's name.
 
-- **GLM 5.3 Flash, GLM 5.3 and DeepSeek V4.1 Flash 1017 at Q4 are 200, 467 and
-  502 GB.** None fits a card; they are for a machine with that much GPU or
+- **GLM 5.3 Flash, GLM 5.3 and DeepSeek V4.1 Flash 1214 at Q4 are 200, 467 and
+  508 GB.** None fits a card; they are for a machine with that much GPU or
   unified memory. They state no `vram` because nobody has run them here, and
-  their tiles say `won't run here` rather than nothing: 502 GB is more than an
+  their tiles say `won't run here` rather than nothing: 508 GB is more than an
   ordinary machine has in total, and that is provable from the file sizes
   (D133). `speculation` is left off because whether llama.cpp drives their
   multi-token-prediction heads from these files is not yet measured. Kimi K3.1

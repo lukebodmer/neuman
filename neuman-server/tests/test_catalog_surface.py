@@ -47,7 +47,7 @@ def test_the_catalog_offers_the_shipped_presets(operator):
     assert providers["deepseek"]["url"] == "https://api.deepseek.com/v1"
     assert providers["deepseek"]["added"] == []
     models = {tile["id"]: tile for tile in body["models"]}
-    routes = {route["provider"] for route in models["deepseek-v4_1-flash-1017"]["routes"]}
+    routes = {route["provider"] for route in models["deepseek-v4_1-flash-1214"]["routes"]}
     assert routes == {"deepseek", "openrouter"}
 
 
@@ -114,15 +114,15 @@ def test_a_local_tile_says_what_running_it_here_would_cost(surface, operator, mo
 def test_a_preset_larger_than_the_machine_is_refused_by_its_size_alone(
     surface, operator, monkeypatch
 ):
-    """502 GB of weights on a 24 GiB card is not a tight fit; it is not a fit."""
+    """508 GB of weights on a 24 GiB card is not a tight fit; it is not a fit."""
 
     monkeypatch.setattr("neuman_server.adapters.memory.ram_mib", lambda: 65536)
     _sample(surface, [{"index": 0, "memory_total_mb": 24576, "memory_used_mb": 0}])
 
-    local = _local(operator, "deepseek-v4_1-flash-1017")
+    local = _local(operator, "deepseek-v4_1-flash-1214")
     assert local["need_mib"] is None
     assert local["verdict"] == "cannot"
-    assert "501.7 GB" in local["because"]
+    assert "507.8 GB" in local["because"]
     assert "No window or cache setting" in local["because"]
 
     # The one the page offers instead, from the catalog rather than from the page.
@@ -353,18 +353,18 @@ def test_a_key_entered_for_a_hand_declared_provider_moves_it_to_the_managed_file
 def test_a_model_is_added_from_a_preset_on_a_provider_with_its_route(surface, operator):
     operator.post("/admin/providers", json={"preset": "openrouter", "api_key": KEY})
     response = operator.post(
-        "/admin/models", json={"preset": "deepseek-v4_1-flash-1017", "provider": "openrouter"}
+        "/admin/models", json={"preset": "deepseek-v4_1-flash-1214", "provider": "openrouter"}
     )
 
     assert response.status_code == 201, response.text
-    entry = surface.services.baseline["models"]["DeepSeek-V4.1-Flash-1017"]
+    entry = surface.services.baseline["models"]["DeepSeek-V4.1-Flash-1214"]
     assert entry["provider"] == "openrouter"
-    assert entry["provider_model"] == "deepseek/deepseek-v4.1-flash-1017"
-    assert entry["preset"] == "deepseek-v4_1-flash-1017"
+    assert entry["provider_model"] == "deepseek/deepseek-v4.1-flash-1214"
+    assert entry["preset"] == "deepseek-v4_1-flash-1214"
     assert surface.audit.rows[-1].action == "settings.model_added"
 
     # Adding a model grants it to nobody.
-    assert "DeepSeek-V4.1-Flash-1017" not in json.dumps(surface.services.baseline["defaults"])
+    assert "DeepSeek-V4.1-Flash-1214" not in json.dumps(surface.services.baseline["defaults"])
 
 
 def test_a_model_on_a_provider_without_its_route_is_refused(surface, operator):
@@ -382,15 +382,15 @@ def test_one_model_on_two_providers_needs_a_second_name(surface, operator):
     operator.post("/admin/providers", json={"preset": "deepseek", "api_key": KEY})
     operator.post("/admin/providers", json={"preset": "openrouter", "api_key": KEY})
     first = operator.post(
-        "/admin/models", json={"preset": "deepseek-v4_1-flash-1017", "provider": "deepseek"}
+        "/admin/models", json={"preset": "deepseek-v4_1-flash-1214", "provider": "deepseek"}
     )
     clash = operator.post(
-        "/admin/models", json={"preset": "deepseek-v4_1-flash-1017", "provider": "openrouter"}
+        "/admin/models", json={"preset": "deepseek-v4_1-flash-1214", "provider": "openrouter"}
     )
     named = operator.post(
         "/admin/models",
         json={
-            "preset": "deepseek-v4_1-flash-1017",
+            "preset": "deepseek-v4_1-flash-1214",
             "provider": "openrouter",
             "name": "Flash-cheap",
         },
@@ -405,12 +405,12 @@ def test_one_model_on_two_providers_needs_a_second_name(surface, operator):
 def test_a_baseline_write_contradicting_a_preset_fact_is_refused(surface, operator):
     operator.post("/admin/providers", json={"preset": "deepseek", "api_key": KEY})
     operator.post(
-        "/admin/models", json={"preset": "deepseek-v4_1-flash-1017", "provider": "deepseek"}
+        "/admin/models", json={"preset": "deepseek-v4_1-flash-1214", "provider": "deepseek"}
     )
 
     current = operator.get("/admin/baseline").json()["baseline"]
     document = json.loads(json.dumps(current))
-    document["models"]["DeepSeek-V4.1-Flash-1017"]["context_tokens"] = 262144
+    document["models"]["DeepSeek-V4.1-Flash-1214"]["context_tokens"] = 262144
     response = operator.put("/admin/baseline", json={"baseline": document, "base": current})
 
     assert response.status_code == 400
@@ -434,7 +434,7 @@ def test_removing_a_provider_through_the_baseline_takes_its_key(surface, operato
 def test_a_provider_a_model_still_uses_cannot_be_removed(surface, operator):
     operator.post("/admin/providers", json={"preset": "deepseek", "api_key": KEY})
     operator.post(
-        "/admin/models", json={"preset": "deepseek-v4_1-flash-1017", "provider": "deepseek"}
+        "/admin/models", json={"preset": "deepseek-v4_1-flash-1214", "provider": "deepseek"}
     )
 
     current = operator.get("/admin/baseline").json()["baseline"]
@@ -468,7 +468,7 @@ def test_a_refused_commit_leaves_no_key_behind(monkeypatch, surface, operator):
         (
             "post",
             "/admin/models",
-            {"preset": "deepseek-v4_1-flash-1017", "provider": "deepseek"},
+            {"preset": "deepseek-v4_1-flash-1214", "provider": "deepseek"},
         ),
         ("post", "/admin/models/local/qwen", {}),
     ],
@@ -511,7 +511,7 @@ def test_startup_reapplies_a_presets_facts_and_stores_them(monkeypatch, tmp_path
     from neuman_server.foundation.state import load_presets
 
     presets = load_presets()
-    stale = build_entry(presets, "deepseek-v4_1-flash-1017", "deepseek", "deepseek")
+    stale = build_entry(presets, "deepseek-v4_1-flash-1214", "deepseek", "deepseek")
     stale["context_tokens"] = 131072
     stale["max_tokens"] = 4096
     baseline = {
@@ -526,17 +526,17 @@ def test_startup_reapplies_a_presets_facts_and_stores_them(monkeypatch, tmp_path
                 "preset": "deepseek",
             }
         },
-        "models": {"DeepSeek-V4.1-Flash-1017": stale},
+        "models": {"DeepSeek-V4.1-Flash-1214": stale},
     }
 
     surface = build_surface(monkeypatch, tmp_path, baseline=baseline)
     with surface.client():
-        entry = surface.services.baseline["models"]["DeepSeek-V4.1-Flash-1017"]
+        entry = surface.services.baseline["models"]["DeepSeek-V4.1-Flash-1214"]
 
     assert entry["context_tokens"] == 1048576
     assert entry["max_tokens"] == 4096
     # Stored, not only held in memory: the next restart reads the database.
-    stored = surface.settings.values["baseline"]["models"]["DeepSeek-V4.1-Flash-1017"]
+    stored = surface.settings.values["baseline"]["models"]["DeepSeek-V4.1-Flash-1214"]
     assert stored["context_tokens"] == 1048576
 
 
@@ -862,13 +862,13 @@ def test_a_model_names_its_maker(operator):
 
     operator.post("/admin/providers", json={"preset": "deepseek", "api_key": KEY})
     added = operator.post(
-        "/admin/models", json={"preset": "deepseek-v4_1-flash-1017", "provider": "deepseek"}
+        "/admin/models", json={"preset": "deepseek-v4_1-flash-1214", "provider": "deepseek"}
     )
     assert added.status_code == 201, added.text
 
     models = {row["name"]: row for row in operator.get("/admin/models").json()["models"]}
 
-    assert models["DeepSeek-V4.1-Flash-1017"]["logo"] == "deepseek"
+    assert models["DeepSeek-V4.1-Flash-1214"]["logo"] == "deepseek"
 
 
 # -- tool packages (D101) ------------------------------------------------------

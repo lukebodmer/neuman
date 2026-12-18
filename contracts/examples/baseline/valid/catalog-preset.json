@@ -7,9 +7,9 @@
     "deepseek": {"url": "https://api.deepseek.com/v1", "api_key_file": "/var/lib/neuman/state/secrets/deepseek.key", "preset": "deepseek"}
   },
   "models": {
-    "DeepSeek-V4.1-Flash-1017": {
+    "DeepSeek-V4.1-Flash-1214": {
       "provider": "deepseek",
-      "preset": "deepseek-v4_1-flash-1017",
+      "preset": "deepseek-v4_1-flash-1214",
       "provider_model": "deepseek-flash",
       "context_tokens": 1048576,
       "vision": true,

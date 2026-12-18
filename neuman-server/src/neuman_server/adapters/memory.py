@@ -11,7 +11,7 @@ necessarily too large for the machine: llama.cpp offloads layers to the CPU, so
 the honest comparison is against the cards' memory *and* this one (D133). With
 the cards alone the panel could only ever say "larger than the cards", which is
 true both of a 27B on an 8 GiB card that runs at a few tokens a second and of a
-502 GB model that cannot run at all — the difference that decides whether
+508 GB model that cannot run at all — the difference that decides whether
 anything should be downloaded.
 """
 

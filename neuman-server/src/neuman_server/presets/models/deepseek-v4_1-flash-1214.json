@@ -1,0 +1,161 @@
+{
+  "name": "DeepSeek-V4.1-Flash-1214",
+  "label": "DeepSeek V4.1 Flash 1214",
+  "logo": "deepseek",
+  "notes": "The December 14 update of V4.1 Flash: a 1M-token window, image input and parallel tool calls. Direct is for long replies, OpenRouter for cheap prompts.",
+  "facts": {
+    "context_tokens": 1048576,
+    "vision": true
+  },
+  "policy": {
+    "reasoning_default": "high"
+  },
+  "routes": {
+    "deepseek": {
+      "verified": "2026-12-16, DeepSeek's pricing page and thinking-mode guide: `deepseek-flash` is served by DeepSeek-V4.1-Flash-1214",
+      "notes": "Up to 384,000 output tokens. Off-peak prices; peak is double.",
+      "facts": {
+        "provider_model": "deepseek-flash",
+        "reasoning": {
+          "control": "budget",
+          "levels": [
+            "off",
+            "low",
+            "high",
+            "max"
+          ]
+        }
+      },
+      "policy": {
+        "max_tokens": 131072,
+        "input_cost_per_m": 0.15,
+        "cached_input_cost_per_m": 0.003,
+        "output_cost_per_m": 0.6
+      }
+    },
+    "openrouter": {
+      "verified": "2026-12-16, GET https://openrouter.ai/api/v1/models and its endpoints for deepseek/deepseek-v4.1-flash-1214",
+      "notes": "About a quarter of the direct input price. Its hosts cap output between 32,768 and 943,718 tokens; the cheapest caps at 131,072.",
+      "facts": {
+        "provider_model": "deepseek/deepseek-v4.1-flash-1214",
+        "reasoning": {
+          "control": "budget",
+          "levels": [
+            "off",
+            "low",
+            "high",
+            "max"
+          ]
+        }
+      },
+      "policy": {
+        "max_tokens": 131072,
+        "input_cost_per_m": 0.035,
+        "cached_input_cost_per_m": 0.001,
+        "output_cost_per_m": 0.22
+      }
+    }
+  },
+  "local": {
+    "name": "DeepSeek-V4.1-Flash-1214-Q4",
+    "verified": "2026-12-16, GET https://huggingface.co/api/models/unsloth/DeepSeek-V4.1-Flash-1214-GGUF/revision/main?blobs=true (commit d84dcdef7b153330554f89c54070152486b12b8f), and the chat template at deepseek-ai/DeepSeek-V4.1-Flash-1214; no turn spent and no vram measured",
+    "notes": "508 GB of weights in nine shards and a 1 GB vision projector: a machine with that much GPU or unified memory, not a single card.",
+    "facts": {
+      "weights": {
+        "repo": "unsloth/DeepSeek-V4.1-Flash-1214-GGUF",
+        "revision": "d84dcdef7b153330554f89c54070152486b12b8f",
+        "files": [
+          {
+            "name": "DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL-00001-of-00009.gguf",
+            "path": "UD-Q4_K_XL/DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL-00001-of-00009.gguf",
+            "size": 5782086,
+            "sha256": "e2fde950acb6b31e84794cb4430c167704cd87d0205842b1820b52ac3e6026db",
+            "role": "model"
+          },
+          {
+            "name": "DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL-00002-of-00009.gguf",
+            "path": "UD-Q4_K_XL/DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL-00002-of-00009.gguf",
+            "size": 48129640000,
+            "sha256": "f95d71216fe4f7be7cd1136da2ed6b191f630a85c8a304996a57fee0a7798a3b",
+            "role": "model"
+          },
+          {
+            "name": "DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL-00003-of-00009.gguf",
+            "path": "UD-Q4_K_XL/DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL-00003-of-00009.gguf",
+            "size": 48129640000,
+            "sha256": "cfde8f1257371746882aa6c5607e7c43fa5533092ea997717c78942c9718c4f4",
+            "role": "model"
+          },
+          {
+            "name": "DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL-00004-of-00009.gguf",
+            "path": "UD-Q4_K_XL/DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL-00004-of-00009.gguf",
+            "size": 48129640000,
+            "sha256": "b38e21a8410c3469bd4d6aa3945b053e9ff7b90def7585623974041b20609dfd",
+            "role": "model"
+          },
+          {
+            "name": "DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL-00005-of-00009.gguf",
+            "path": "UD-Q4_K_XL/DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL-00005-of-00009.gguf",
+            "size": 48129640000,
+            "sha256": "f11db50070237bd026832b1fd09198599c48db827477623c2ddf7ce8b595eae3",
+            "role": "model"
+          },
+          {
+            "name": "DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL-00006-of-00009.gguf",
+            "path": "UD-Q4_K_XL/DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL-00006-of-00009.gguf",
+            "size": 48129640000,
+            "sha256": "4bf43867d04eafd64811334ff93700c14735c817b872211c4e28d9507fb72163",
+            "role": "model"
+          },
+          {
+            "name": "DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL-00007-of-00009.gguf",
+            "path": "UD-Q4_K_XL/DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL-00007-of-00009.gguf",
+            "size": 48129640000,
+            "sha256": "7ddf3f304582eded15d3e0a29fca9f0178f9ce05480278defd638c7ac86f2e19",
+            "role": "model"
+          },
+          {
+            "name": "DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL-00008-of-00009.gguf",
+            "path": "UD-Q4_K_XL/DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL-00008-of-00009.gguf",
+            "size": 208902215392,
+            "sha256": "0028dae06aef88321440d5177aee668f07075ab3b271984696aada010c3e0f02",
+            "role": "model"
+          },
+          {
+            "name": "DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL-00009-of-00009.gguf",
+            "path": "UD-Q4_K_XL/DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL-00009-of-00009.gguf",
+            "size": 9165923392,
+            "sha256": "236422663bfd974e31a8819ff16aa132ab80a94ad3dba19aa9989380501222ce",
+            "role": "model"
+          },
+          {
+            "name": "DeepSeek-V4.1-Flash-1214-mmproj-F16.gguf",
+            "path": "mmproj-F16.gguf",
+            "size": 971004064,
+            "sha256": "d3db8c80ef06a912622e9560d4a72e68f226a4c08e0c4779d475fbb001d7b24e",
+            "role": "mmproj"
+          }
+        ]
+      },
+      "model_flags": [
+        "--jinja"
+      ],
+      "reasoning": {
+        "control": "effort",
+        "levels": [
+          "none",
+          "low",
+          "high",
+          "max"
+        ]
+      }
+    },
+    "policy": {
+      "context_size": 65536,
+      "max_tokens": 16384,
+      "gpu_layers": 99,
+      "residency": "on-demand",
+      "idle_minutes": 15
+    }
+  }
+}

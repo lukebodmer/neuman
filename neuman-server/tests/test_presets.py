@@ -39,7 +39,7 @@ PRESETS = load_presets()
 
 
 def _document(
-    *, provider_preset: str = "deepseek", model_preset: str = "deepseek-v4_1-flash-1017"
+    *, provider_preset: str = "deepseek", model_preset: str = "deepseek-v4_1-flash-1214"
 ):
     """A baseline holding one provider and one model, both added from presets."""
 
@@ -93,11 +93,11 @@ def test_every_route_of_every_preset_builds_an_entry_the_server_accepts():
 def test_a_route_sends_its_own_id_not_the_origins():
     """The bug the hosting split exists for: DeepSeek's id sent to OpenRouter is a 400."""
 
-    direct = build_entry(PRESETS, "deepseek-v4_1-flash-1017", "deepseek", "d")
-    routed = build_entry(PRESETS, "deepseek-v4_1-flash-1017", "openrouter", "o")
+    direct = build_entry(PRESETS, "deepseek-v4_1-flash-1214", "deepseek", "d")
+    routed = build_entry(PRESETS, "deepseek-v4_1-flash-1214", "openrouter", "o")
 
     assert direct["provider_model"] == "deepseek-flash"
-    assert routed["provider_model"] == "deepseek/deepseek-v4.1-flash-1017"
+    assert routed["provider_model"] == "deepseek/deepseek-v4.1-flash-1214"
     # The window is the model's, so it is the same either way.
     assert direct["context_tokens"] == routed["context_tokens"] == 1048576
     # The prices are the route's.
@@ -105,9 +105,9 @@ def test_a_route_sends_its_own_id_not_the_origins():
 
 
 def test_an_entry_records_its_preset_and_the_route_default():
-    entry = build_entry(PRESETS, "deepseek-v4_1-flash-1017", "deepseek", "deepseek")
+    entry = build_entry(PRESETS, "deepseek-v4_1-flash-1214", "deepseek", "deepseek")
 
-    assert entry["preset"] == "deepseek-v4_1-flash-1017"
+    assert entry["preset"] == "deepseek-v4_1-flash-1214"
     assert entry["provider"] == "deepseek"
     assert entry["reasoning"] == {
         "control": "budget",
@@ -144,7 +144,7 @@ def test_a_preset_violating_its_schema_is_refused_with_where(tmp_path):
 
 def test_a_default_outside_the_routes_levels_is_a_preset_problem():
     presets = copy.deepcopy(PRESETS)
-    presets["models"]["deepseek-v4_1-flash-1017"]["policy"]["reasoning_default"] = "medium"
+    presets["models"]["deepseek-v4_1-flash-1214"]["policy"]["reasoning_default"] = "medium"
 
     problems = preset_problems(presets)
     assert any("medium" in problem for problem in problems), problems
@@ -187,12 +187,12 @@ def test_a_local_route_speaks_its_templates_dialect_not_the_hosted_one():
     """DeepSeek's API gates reasoning on a `thinking` envelope; its chat template
     under llama.cpp reads `reasoning_effort` alone, and `none` is its off."""
 
-    hosted = route_facts(PRESETS, "deepseek-v4_1-flash-1017", "deepseek")
-    local = local_facts(PRESETS, "deepseek-v4_1-flash-1017")
+    hosted = route_facts(PRESETS, "deepseek-v4_1-flash-1214", "deepseek")
+    local = local_facts(PRESETS, "deepseek-v4_1-flash-1214")
 
     assert hosted["reasoning"]["control"] == "budget"
     assert local["reasoning"] == {"control": "effort", "levels": ["none", "low", "high", "max"]}
-    assert local_policy(PRESETS, "deepseek-v4_1-flash-1017")["reasoning_default"] == "high"
+    assert local_policy(PRESETS, "deepseek-v4_1-flash-1214")["reasoning_default"] == "high"
 
 
 def test_a_model_may_spell_off_differently_on_each_route():
@@ -557,7 +557,7 @@ def test_a_corrected_fact_reaches_an_existing_entry_and_policy_survives():
 
     assert refreshed["models"]["m"]["context_tokens"] == 1048576
     assert refreshed["models"]["m"]["max_tokens"] == 4096
-    assert changes == ["model `m`: facts updated from preset `deepseek-v4_1-flash-1017`"]
+    assert changes == ["model `m`: facts updated from preset `deepseek-v4_1-flash-1214`"]
     # The input is not modified: the caller decides whether to store the result.
     assert document["models"]["m"]["context_tokens"] == 131072
 
