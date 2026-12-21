@@ -5700,3 +5700,29 @@ alternative on a machine with no third-party apt source is no browser at all.
 - **The cost:** the client package carries the extension bundles (a few KB),
   and installing from the Extensions view briefly reconnects the client to
   advertise the new tool.
+
+### N233 — The Ubuntu build copied toolkit files that had moved into extensions
+- **What:** `ubuntu-package` failed in `deploy/ubuntu/build.sh` at
+  `install -m 0644 "$ROOT"/tools/toolkits/*.toml`: the directory no longer
+  existed because Blender and 3D Slicer had moved into extension bundles (D158).
+  `deploy/ubuntu/build-client.sh` had the same registry line and also still
+  copied `tools/bin/blender*.py` and `tools/bin/slicer*.py`, so it would have
+  failed next. Every Nix check and the local test suites had passed.
+- **Cause:** both Ubuntu scripts stage from the checkout with hardcoded paths,
+  while `nix flake check` does not run the separate `ubuntu-package` CI job. The
+  move edited `tools/default.nix` and `flake.nix` but left the distro packaging
+  copies behind. The client's tool list was hardcoded too, so one move could
+  strand two different lists.
+- **Fix:** remove the core toolkit copy (core has none; extensions carry their
+  own), derive the client's tool wrappers from `tools/*/manifest.toml` as the
+  Nix derivation and macOS payload do, and filter extension bundles by
+  `extension.toml`/ignore `__pycache__`. `deploy/ubuntu/check-inputs.py` now
+  validates manifest executables, extension programs, and literal `$ROOT/...`
+  paths; both build scripts call it before the expensive wheel work and
+  `server-test` runs it. `AGENTS.md` tells maintainers to run it — and the
+  Ubuntu builds where possible — before pushing changes that move paths.
+- **The lesson:** a green Nix check does not cover a packaging path that reads
+  the checkout directly; a list of source files in a build script is a second
+  description of the tree and will drift unless derived or checked.
+- **The cost:** one small standard-library preflight script and a server test;
+  Ubuntu builds still need a machine with `nfpm`/network for the full proof.

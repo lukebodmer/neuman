@@ -100,10 +100,29 @@ nix build .#checks.x86_64-linux.python-lint \
 
 # the parts
 nix build .#neuman-server .#neuman-admin .#neuman-client .#neuman-tools .#neuman-registry
+
+# packaging input paths (fast; also part of server-test)
+python3 deploy/ubuntu/check-inputs.py
 ```
 
 `nix flake check` runs the whole matrix including the VM tests; it is slow and
 worth it before a commit that touches policy, the harness, or the module.
+
+**The Ubuntu and macOS packages are outside `nix flake check`.** A green flake
+check can still push a tree whose `.deb` build copies a path that was moved,
+renamed, or deleted; the separate CI `ubuntu-package` job is where that used to
+surface (N233). Before pushing a commit that touches `tools/`, `extensions/`,
+`neuman-client/web/`, `neuman-client/packaging/`, or `deploy/`, run
+`python3 deploy/ubuntu/check-inputs.py` (the server suite runs it too), and on a
+machine with `nfpm` and PyPI access run both Ubuntu builds:
+
+```bash
+OUT=/tmp/neuman-deb DEB_REVISION=1 deploy/ubuntu/build.sh
+OUT=/tmp/neuman-client-deb deploy/ubuntu/build-client.sh
+```
+
+New or moved tracked files also need `git add` before `nix build` sees them
+(N165).
 
 The environment is `nix develop`; this repository has no direnv. The CLI tools
 above come from it, so run them there rather than against whatever `python3` the

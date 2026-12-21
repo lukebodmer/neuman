@@ -50,6 +50,10 @@ fi
 # pinned to `$VERSION`; only the package and its build id carry the revision.
 PACKAGE_VERSION="$VERSION+deb${DEB_REVISION:-1}"
 
+# Fail before the expensive wheel work if a source path the package copies no
+# longer exists (for example after moving a tool into an extension, D158).
+python3 "$HERE/check-inputs.py" "$ROOT"
+
 # 1. The packages this repository builds, as wheels. `pip wheel` rather than
 #    `python -m build`: one tool builds them and installs them below. The
 #    contracts wheel is the server's dependency and is not on PyPI, so it
@@ -83,24 +87,26 @@ python3 -m pip install --no-index --find-links "$WHEELS" \
 # inside the library tree is cruft.
 rm -rf "$STAGE/opt/neuman/lib/bin"
 
-# 4. The registry: the manifests the server gates on, as the flake's
-#    neuman-registry package carries them (D3).
-mkdir -p "$STAGE/usr/share/neuman/registry/toolkits"
+# 4. The registry: the core manifests the server gates on, as the flake's
+#    neuman-registry package carries them (D3). Core has no toolkits since D158;
+#    every toolkit arrives in an extension bundle below.
+mkdir -p "$STAGE/usr/share/neuman/registry"
+shopt -s nullglob
 for manifest in "$ROOT"/tools/*/manifest.toml; do
     name=$(basename "$(dirname "$manifest")")
     install -d "$STAGE/usr/share/neuman/registry/$name"
     install -m 0644 "$manifest" "$STAGE/usr/share/neuman/registry/$name/manifest.toml"
 done
-install -m 0644 "$ROOT"/tools/toolkits/*.toml "$STAGE/usr/share/neuman/registry/toolkits/"
 
-# The extensions that ship with the release as installable options (D153).
-# They are copied signed, with the programs executable; the administration page
-# offers them from here and installs a copy into the server's state directory.
+# The extensions that ship with the release as installable options (D153,
+# D158). They are copied signed, with the programs executable; the administration
+# workspace offers them from here and installs a copy into the server's state.
 mkdir -p "$STAGE/usr/share/neuman/extensions"
 for dir in "$ROOT"/extensions/*/; do
-    [ -d "$dir" ] || continue
+    [ -f "$dir/extension.toml" ] || continue
     name=$(basename "$dir")
     cp -r "$dir" "$STAGE/usr/share/neuman/extensions/$name"
+    find "$STAGE/usr/share/neuman/extensions/$name" -type d -name __pycache__ -prune -exec rm -rf {} +
     chmod +x "$STAGE/usr/share/neuman/extensions/$name"/bin/* 2>/dev/null || true
 done
 

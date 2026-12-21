@@ -30,6 +30,10 @@ if [ -n "$REPO_PUBKEY" ]; then
     REPO_KEY_B64=$(base64 -w0 < "$REPO_PUBKEY")
 fi
 
+# Fail before the expensive wheel work if a source path the package copies no
+# longer exists (for example after moving a tool into an extension, D158).
+python3 "$HERE/check-inputs.py" "$ROOT"
+
 # The client and the one dependency, pinned by the same file the server uses.
 python3 -m pip wheel --no-deps --wheel-dir "$WHEELS" "$ROOT/neuman-client"
 python3 -m pip download --dest "$WHEELS" --only-binary=:all: \
@@ -47,28 +51,30 @@ python3 -m pip install --no-index --find-links "$WHEELS" \
     -c "$HERE/constraints.txt" "neuman-client==$VERSION" websockets cryptography
 rm -rf "$STAGE/opt/neuman-client/lib/bin"
 
-# The registry: the client's own copy of the manifests, which is what keeps the
-# server from ever naming a binary or a manifest at dispatch time (D3).
-mkdir -p "$STAGE/usr/share/neuman-client/registry/toolkits"
+# The registry: the client's own copy of the core manifests, which is what keeps
+# the server from ever naming a binary or a manifest at dispatch time (D3).
+# Core has no toolkits since D158; every toolkit arrives in an extension bundle.
+mkdir -p "$STAGE/usr/share/neuman-client/registry"
+shopt -s nullglob
 for manifest in "$ROOT"/tools/*/manifest.toml; do
     name=$(basename "$(dirname "$manifest")")
     install -d "$STAGE/usr/share/neuman-client/registry/$name"
     install -m 0644 "$manifest" "$STAGE/usr/share/neuman-client/registry/$name/manifest.toml"
 done
-install -m 0644 "$ROOT"/tools/toolkits/*.toml "$STAGE/usr/share/neuman-client/registry/toolkits/"
 
 # The web assets: four files, no build step.
 install -d "$STAGE/usr/share/neuman-client/web"
 cp -r "$ROOT/neuman-client/web/src/." "$STAGE/usr/share/neuman-client/web/"
 
-# The signed extension bundles that ship with the release (D153): the client's
-# Extensions tab installs its copy from here, so it never asks the server for a
-# bundle (D150).
+# The signed extension bundles that ship with the release (D153, D158): the
+# client's Extensions workspace installs its copy from here, so it never asks
+# the server for a bundle (D150). Their tools and hosts live in each bundle's bin.
 mkdir -p "$STAGE/usr/share/neuman-client/extensions"
 for dir in "$ROOT"/extensions/*/; do
-    [ -d "$dir" ] || continue
+    [ -f "$dir/extension.toml" ] || continue
     name=$(basename "$dir")
     cp -r "$dir" "$STAGE/usr/share/neuman-client/extensions/$name"
+    find "$STAGE/usr/share/neuman-client/extensions/$name" -type d -name __pycache__ -prune -exec rm -rf {} +
     chmod +x "$STAGE/usr/share/neuman-client/extensions/$name"/bin/* 2>/dev/null || true
 done
 
@@ -95,29 +101,38 @@ EOF
     chmod 0755 "$stage_bin/$name"
 }
 
-for tool in fs_read fs_write fs_edit fs_list fs_image fs_search shell web_fetch browse env_probe blender_scene blender_view slicer_scene slicer_view; do
-    cp "$ROOT/tools/bin/$tool.py" "$stage_lib/$tool.py"
-    make_tool "$tool.py" "$tool"
-done
+# The tool list comes from the manifests, so a tool that moves into an
+# extension (D158) cannot leave a stale copy path here. `git` is installed under
+# its own name and execs the system git; `python` is named `neuman-python` so it
+# cannot shadow the real interpreter on a child's PATH.
+tools=$(python3 - "$ROOT" <<'PYMANIFESTS'
+import sys
+import tomllib
+from pathlib import Path
 
-# `git` is installed under its own name, and the system's git is what it execs
-# — the distribution's job to keep patched.
-sed "s|@git@|/usr/bin/git|" "$ROOT/tools/bin/git.py" > "$stage_lib/git.py"
-make_tool git.py git
-
-# Same three renames as the Nix package: `python`, `blender` and `slicer` would
-# shadow the real ones on any PATH a tool's child process inherits — and `slicer`
-# would shadow `Slicer` on a case-insensitive filesystem.
-cp "$ROOT/tools/bin/python.py" "$stage_lib/python.py"
-make_tool python.py neuman-python
-cp "$ROOT/tools/bin/blender.py" "$stage_lib/blender.py"
-make_tool blender.py neuman-blender-tool
-cp "$ROOT/tools/bin/blender_host.py" "$stage_lib/blender_host.py"
-make_tool blender_host.py neuman-blender-host
-cp "$ROOT/tools/bin/slicer.py" "$stage_lib/slicer.py"
-make_tool slicer.py neuman-slicer-tool
-cp "$ROOT/tools/bin/slicer_host.py" "$stage_lib/slicer_host.py"
-make_tool slicer_host.py neuman-slicer-host
+root = Path(sys.argv[1])
+for manifest in sorted((root / "tools").glob("*/manifest.toml")):
+    data = tomllib.loads(manifest.read_text(encoding="utf-8"))
+    tool = data.get("tool", {})
+    if tool.get("kind") == "server-native":
+        continue
+    exec_name = tool.get("exec")
+    if not isinstance(exec_name, str) or not exec_name:
+        continue
+    name = tool.get("name") or manifest.parent.name
+    source = root / "tools" / "bin" / f"{name}.py"
+    if not source.is_file():
+        raise SystemExit(f"manifest {manifest} names {exec_name!r}, but {source} is missing")
+    print(f"{name}\t{exec_name}\t{source}")
+PYMANIFESTS
+)
+while IFS=$'\t' read -r name exec_name source; do
+    cp "$source" "$stage_lib/$name.py"
+    if [ "$name" = "git" ]; then
+        sed -i "s|@git@|/usr/bin/git|" "$stage_lib/$name.py"
+    fi
+    make_tool "$name.py" "$exec_name"
+done <<< "$tools"
 
 # What the running client compares itself against, so an `apt` upgrade is
 # noticed and the process restarts into it (D111).
