@@ -176,9 +176,10 @@ gate and the catalog know it. The **release catalog** (D153) lists the signed
 bundles shipped with this appliance (`blender`, `slicer`, `security`); the tab
 offers **Install** and **Install from file** (a `.tar.gz`), verifies the
 signature, and prompts for a new signing key's fingerprint. Installing an
-extension lets the admin **Manage** it on the same tab: enable/disable its
-toolkits and choose the roles allowed to use its tools. The separate **Tools**
-tab is only a read-only Core tools reference for the built-in set.
+extension lets the admin **Manage** it on the same tab: enable or disable its
+toolkits. Granting its tools to the people who may use them is done on the
+**Roles** page, like every other tool; there is no separate Core tools tab,
+and this document is the reference for the built-in set (D160).
 `neuman-client extension install <dir>` (or the client Extensions workspace)
 puts the same bundle on the computer, which is where its programs run. The
 client package carries the same release catalog, so the Extensions workspace
@@ -214,22 +215,27 @@ to the account. The entry is metadata only — title, publisher, version,
 fingerprint, source URL, workspace declaration and required programs — never
 the bundle.
 
-**One library: the Extensions workspace (D157, D158).** The client's built-in
-workspaces are Chat, Tasks, Extensions and Manage Neuman, switched from the
-rail foot; extension-contributed workspaces join them. The Extensions workspace
-shows the extensions the appliance offers this account plus any already
-installed on this computer; an extension the operator did not enable and grant
-is simply absent. Its rail holds All extensions, Installed and Available
-filters over one search box; the main view is a grid of cards, each with a
-symbol, title, publisher, description, what it adds, any required program, and
-one button that is **Install** when available and **Uninstall** when installed.
-Installed cards are accent-tinted with an Installed pill; available cards are
-neutral with an Available pill. There is no separate installed-workspaces page
-and no state table. `POST /api/local/extensions/install` accepts `catalog`,
-`source` or a base64 `archive` (Install from file) and `/remove` removes the
-local copy; both are handled by the client, not forwarded, and the trust card
-appears when a key is new. No extension code runs in the page: the client owns
-the rendering, stylesheet and CSP.
+**One library: the Extensions workspace (D157, D158, D162).** The client's
+built-in workspaces are Chat, Tasks, Extensions and Manage Neuman, switched
+from the rail foot; extension-contributed workspaces join them. The Extensions
+workspace shows the extensions the appliance offers this account plus any
+already installed on this computer; an extension the operator did not enable
+and grant is simply absent. Its rail holds All extensions, Installed and
+Available filters over one search box; the main view groups the filtered
+entries under **Toolkits** (program integrations such as Blender and 3D
+Slicer) and **Workspaces** (extensions that add a client workspace). A card is
+a logo, its title with an Installed/Available pill, and one button that is
+**Install** when available and **Uninstall** when installed; the logo comes
+from the client's `logos/<extension-id>.svg` or `.png` (Blender and 3D Slicer
+have one), falling back to the drawn symbol, and the summary and required
+programs are on the hover title rather than a paragraph on the card (D162).
+Installed cards are accent-tinted; available cards are neutral. There is no
+separate installed-workspaces page and no state table.
+`POST /api/local/extensions/install` accepts `catalog`, `source` or a base64
+`archive` (Install from file) and `/remove` removes the local copy; both are
+handled by the client, not forwarded, and the trust card appears when a key is
+new. No extension code runs in the page: the client owns the rendering,
+stylesheet and CSP.
 
 **Extension workspaces are declarative (D151, D158).** An extension may declare
 one `[workspace]` in its manifest; the client adds it to the switcher when the

@@ -7060,8 +7060,8 @@ function toolkitTitle(toolkit, tools) {
 // repaint does not re-request a file that is not there. A toolkit with neither
 // gets its initial, as the Tools page's tiles do.
 const toolkitLogoFiles = new Map();
-function toolkitLogo(toolkit) {
-  const monogram = el(
+function toolkitLogo(toolkit, fallback) {
+  const monogram = fallback || el(
     "span",
     "tool-toolkit-mono",
     (toolkit.title || toolkit.id || "?").slice(0, 1).toUpperCase(),

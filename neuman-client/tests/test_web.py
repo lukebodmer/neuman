@@ -8468,17 +8468,87 @@ def test_the_canvas_tool_card_never_draws_the_document():
 
 
 def test_the_overview_draws_the_readiness_checklist():
-    """D136: the page and `neuman-admin doctor` are one list, not two."""
+    """D136: the page and `neuman-admin doctor` are one list, not two.
+
+    D161: a check is dismissible, persisted per browser, and keyed to its
+    status and text so a check that changes comes back.
+    """
 
     markup = (WEB / "index.html").read_text()
     script = (WEB / "admin.js").read_text()
     styles = (WEB / "admin.css").read_text()
+    body = _function(script, "paintDoctor")
 
     assert 'id="overview-doctor"' in markup, "the Setup card has no host"
     assert 'api("GET", "/api/admin/doctor")' in script, "the page never asks for the list"
     assert "function paintDoctor(" in script, "the card has no renderer"
     assert ".admin-doctor" in styles, "the checklist has no styling"
     assert "check.fix" in script, "a todo would be drawn without its fix"
+    assert 'DOCTOR_DISMISSED_KEY = "neuman.admin.doctor.dismissed"' in script
+    assert "localStorage.setItem(DOCTOR_DISMISSED_KEY" in script
+    assert "doctorCheckSignature(check)" in body
+    assert 'iconButton("dismiss"' in body, "a check has no dismiss control"
+    assert '"Hide passed"' in body, "there is no bulk dismiss for passed checks"
+    assert "dismissed" in body
+
+
+def test_the_core_tools_tab_is_gone():
+    """The read-only reference had no action; tools.md is the reference (D160)."""
+
+    markup = (WEB / "index.html").read_text()
+    script = (WEB / "admin.js").read_text()
+    styles = (WEB / "admin.css").read_text()
+
+    assert 'data-tab="tools"' not in markup
+    assert 'id="admin-tab-tools"' not in markup
+    assert 'id="builtin-tools"' not in markup
+    assert "tools: loadTools" not in script
+    assert "function loadTools(" not in script
+    assert "function toolRow(" not in script
+    assert ".admin-tool-list" not in styles
+    # The same route still answers the Extensions Manage dialog.
+    assert 'api("GET", "/api/admin/toolkits")' in script
+
+
+def test_extension_management_keeps_roles_on_the_roles_page():
+    """Extensions enables toolkits; Roles grants their tools to roles (D160)."""
+
+    script = (WEB / "admin.js").read_text()
+    manage = _function(script, "extensionManageDialog")
+    installed = _function(script, "finishExtensionInstall")
+
+    assert "/api/admin/toolkits" in manage
+    assert "Allowed roles" not in manage, "the extension dialog edits roles again"
+    assert "saveBaseline" not in manage, "the extension dialog writes role fragments"
+    assert "Roles page" in manage, "the dialog does not point to the one grant surface"
+    assert "choose roles" not in installed
+    assert "Roles page" in installed
+    assert "extensionMark(extension)" in _function(script, "extensionCard")
+
+
+def test_extension_cards_use_program_marks_and_carry_no_paragraph():
+    """Blender and Slicer wear their logos; cards say the name and the action (D162)."""
+
+    admin = (WEB / "admin.js").read_text()
+    extensions = (WEB / "extensions.js").read_text()
+    admin_css = (WEB / "admin.css").read_text()
+    ext_css = (WEB / "extensions.css").read_text()
+
+    assert (WEB / "logos" / "blender.png").is_file()
+    assert (WEB / "logos" / "slicer.png").is_file()
+    assert "function extensionLogo(" in extensions
+    assert "toolkitLogo({ id: entry.id, title: entry.title }" in extensions
+    assert '"Toolkits"' in extensions and '"Workspaces"' in extensions
+    assert "ext-card-desc" not in extensions and "ext-card-desc" not in ext_css
+    card = _function(extensions, "extensionCard")
+    assert "extensionLogo(entry)" in card
+    assert "ext-card-mark" in card
+    assert 'el("p"' not in card, "the card still carries a paragraph"
+    admin_card = _function(admin, "extensionCard")
+    assert "extensionMark(extension)" in admin_card
+    assert 'element("p"' not in admin_card, "the admin card still carries a paragraph"
+    assert ".ext-description" not in admin_css and ".ext-summary" not in admin_css
+    assert "logo(extension.id, extension.title, fallback)" in admin
 
 
 def test_the_extensions_tab_installs_an_archive_and_asks_before_trusting_a_key():

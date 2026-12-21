@@ -320,7 +320,6 @@ const loaders = {
   roles: loadRoles,
   models: loadModels,
   providers: loadProviders,
-  tools: loadTools,
   extensions: loadExtensions,
   prompt: loadPrompt,
   sessions: loadSessions,
@@ -564,6 +563,42 @@ function paintAttention(items) {
 // It is the one surface that says what is left after an install; the attention
 // card below it says what is wrong now, and the two deliberately overlap only
 // where a `todo` is also a current problem.
+//
+// A check is dismissible, because an accepted warning should not stay in the
+// operator's face forever. Dismissal is a browser preference, like the rail's
+// width (D53), and it is keyed to the check's status and text: when a check
+// changes it comes back on its own (D161).
+const DOCTOR_DISMISSED_KEY = "neuman.admin.doctor.dismissed";
+
+function doctorCheckSignature(check) {
+  return JSON.stringify([
+    check.status || "",
+    check.summary || "",
+    check.detail || "",
+    check.fix || "",
+  ]);
+}
+
+function readDoctorDismissed() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(DOCTOR_DISMISSED_KEY) || "{}");
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+let doctorDismissed = readDoctorDismissed();
+
+function saveDoctorDismissed(next) {
+  doctorDismissed = next;
+  try {
+    localStorage.setItem(DOCTOR_DISMISSED_KEY, JSON.stringify(next));
+  } catch {
+    // A browser that refuses storage still gets the dismissal for this page.
+  }
+}
+
 function paintDoctor(payload) {
   const card = $("overview-doctor");
   const checks = payload && Array.isArray(payload.checks) ? payload.checks : [];
@@ -573,10 +608,60 @@ function paintDoctor(payload) {
     return;
   }
   card.classList.remove("hidden");
-  card.replaceChildren(element("h2", null, "Setup"));
+  card.replaceChildren();
+
+  // Forget dismissals for checks this build no longer reports, so the map
+  // cannot grow forever across upgrades.
+  const present = new Set(checks.map((check) => check.id));
+  const kept = {};
+  for (const [id, signature] of Object.entries(doctorDismissed)) {
+    if (present.has(id)) kept[id] = signature;
+  }
+  if (Object.keys(kept).length !== Object.keys(doctorDismissed).length) {
+    saveDoctorDismissed(kept);
+  }
+
+  const visible = checks.filter(
+    (check) => doctorDismissed[check.id] !== doctorCheckSignature(check)
+  );
+  const hidden = checks.length - visible.length;
+
+  const head = element("div", "admin-card-head admin-doctor-head");
+  head.append(element("h2", null, "Setup"));
+  const actions = element("div", "admin-doctor-actions");
+  if (visible.some((check) => check.status === "ok")) {
+    const hide = element("button", "admin-edit", "Hide passed");
+    hide.type = "button";
+    hide.title = "Dismiss every check that passed";
+    hide.onclick = () => {
+      const next = { ...doctorDismissed };
+      for (const check of checks) {
+        if (check.status === "ok") next[check.id] = doctorCheckSignature(check);
+      }
+      saveDoctorDismissed(next);
+      paintDoctor(payload);
+    };
+    actions.append(hide);
+  }
+  if (hidden) {
+    const show = element("button", "admin-edit", `Show ${hidden} dismissed`);
+    show.type = "button";
+    show.onclick = () => {
+      saveDoctorDismissed({});
+      paintDoctor(payload);
+    };
+    actions.append(show);
+  }
+  if (actions.children.length) head.append(actions);
+  card.append(head);
+
+  if (!visible.length) {
+    card.append(element("p", "dim", "Every setup check is dismissed."));
+    return;
+  }
 
   const counts = new Map();
-  for (const check of checks) {
+  for (const check of visible) {
     counts.set(check.status, (counts.get(check.status) || 0) + 1);
   }
   const failing = (counts.get("error") || 0) + (counts.get("todo") || 0);
@@ -595,7 +680,7 @@ function paintDoctor(payload) {
   );
 
   const list = element("ul", "admin-doctor");
-  for (const check of checks) {
+  for (const check of visible) {
     const row = element("li", check.status);
     row.append(element("span", "admin-doctor-status", check.status));
     const body = element("div", "admin-doctor-body");
@@ -610,7 +695,13 @@ function paintDoctor(payload) {
       fix.append(document.createTextNode("fix: "), element("code", null, check.fix));
       body.append(fix);
     }
-    row.append(body);
+    const dismiss = iconButton("dismiss", `Dismiss ${check.id} check`, "M6 6l12 12M18 6L6 18");
+    dismiss.classList.add("admin-doctor-dismiss");
+    dismiss.onclick = () => {
+      saveDoctorDismissed({ ...doctorDismissed, [check.id]: doctorCheckSignature(check) });
+      paintDoctor(payload);
+    };
+    row.append(body, dismiss);
     list.append(row);
   }
   card.append(list);
@@ -3960,8 +4051,9 @@ const logoFiles = new Map();
 // palettes and needs no second file for them.
 const monoLogos = new Set(["kimi", "openrouter"]);
 
-function logo(stem, label) {
-  const monogram = element("span", "admin-tile-mono", (label || "?").slice(0, 1).toUpperCase());
+function logo(stem, label, fallback) {
+  const monogram =
+    fallback || element("span", "admin-tile-mono", (label || "?").slice(0, 1).toUpperCase());
   if (!stem || logoFiles.get(stem) === null) return monogram;
   if (monoLogos.has(stem)) {
     const mark = element("span", "admin-tile-mark");
@@ -4160,44 +4252,6 @@ async function loadProviders() {
   $("provider-tiles").replaceChildren(...tiles);
 }
 
-
-// -- tools --------------------------------------------------------------------
-//
-// A tool in no toolkit is always present; a toolkit is a set of tools the release
-// ships and an operator turns on for the whole appliance (D101). Enabling one
-// grants it to nobody — a role does that — and downloads nothing: what it needs
-// on a person's machine, they install, and the dialog says what.
-
-// One line per tool, with what decides its exposure: the reach it needs,
-// whether it asks under `safe`, and whether it returns a picture.
-function toolRow(tool) {
-  const row = element("div", "admin-tool-row");
-  const head = element("div", "admin-tool-head");
-  head.append(element("code", null, tool.name));
-  const chips = element("span", "admin-tile-badges");
-  for (const need of tool.needs) chips.append(element("span", "admin-chip", need));
-  if (tool.mutating || tool.critical) {
-    chips.append(element("span", "admin-chip", tool.critical ? "always asks" : "asks"));
-  }
-  if (tool.returns_image) chips.append(element("span", "admin-chip", "needs vision"));
-  head.append(chips);
-  row.append(head, element("div", "dim", tool.summary));
-  row.append(
-    element(
-      "div",
-      "dim admin-hint",
-      tool.granted_by.length ? `Granted by ${tool.granted_by.join(", ")}` : "Granted to no role"
-    )
-  );
-  return row;
-}
-
-async function loadTools() {
-  const data = await api("GET", "/api/admin/toolkits");
-  const builtin = $("builtin-tools");
-  if (builtin) builtin.replaceChildren(...data.builtin.map(toolRow));
-}
-
 // -- extensions -------------------------------------------------------------
 //
 // The server installs an extension here so the gate and the catalog know its
@@ -4223,14 +4277,13 @@ function extensionIcon(paths) {
   return svg;
 }
 
-function extensionMark() {
+function extensionMark(extension = {}) {
   const mark = element("div", "ext-mark");
-  mark.append(
-    extensionIcon([
-      "M12 3l7 3v5.4c0 4.3-2.9 7.7-7 9.6-4.1-1.9-7-5.3-7-9.6V6z",
-      "M9 12l2 2 4-4",
-    ])
-  );
+  const fallback = extensionIcon([
+    "M12 3l7 3v5.4c0 4.3-2.9 7.7-7 9.6-4.1-1.9-7-5.3-7-9.6V6z",
+    "M9 12l2 2 4-4",
+  ]);
+  mark.append(logo(extension.id, extension.title, fallback));
   return mark;
 }
 
@@ -4282,7 +4335,7 @@ function extensionCard(extension, installed = true) {
     remove.type = "button";
     remove.onclick = () => removeExtensionDialog(extension);
     actions.append(manage, remove);
-    top.append(extensionMark(), heading, actions);
+    top.append(extensionMark(extension), heading, actions);
   } else {
     const install = button(
       "Install",
@@ -4293,12 +4346,11 @@ function extensionCard(extension, installed = true) {
       true
     );
     install.classList.add("ext-install");
-    top.append(extensionMark(), heading, install);
+    top.append(extensionMark(extension), heading, install);
   }
   card.append(top);
-  if (extension.summary) card.append(element("p", "ext-summary", extension.summary));
-  if (extension.description) {
-    card.append(element("p", "ext-description", extension.description));
+  if (extension.description || extension.summary) {
+    card.title = extension.description || extension.summary;
   }
 
   const enabled = new Set(extension.enabled_toolkits || []);
@@ -4346,17 +4398,16 @@ function extensionCard(extension, installed = true) {
   return card;
 }
 
+// Enabling is the appliance's switch for a toolkit; granting its tools to a
+// role is the Roles page's job. Keeping the role checkboxes out of here leaves
+// one home for each decision instead of two editors for the same baseline field
+// (D160).
 async function extensionManageDialog(extension) {
-  const [toolkitData, baseline] = await Promise.all([
-    api("GET", "/api/admin/toolkits"),
-    loadBaseline(true),
-  ]);
+  const toolkitData = await api("GET", "/api/admin/toolkits");
   const toolkits = (toolkitData.toolkits || []).filter((toolkit) =>
     (extension.toolkits || []).includes(toolkit.id)
   );
-  const roles = Object.keys(baseline.roles || {}).sort();
   const toolkitState = new Map();
-  const roleChecks = new Map();
   const body = [];
   if (extension.summary) body.push(element("p", null, extension.summary));
   if (extension.workspace) {
@@ -4370,6 +4421,14 @@ async function extensionManageDialog(extension) {
   }
   if (!toolkits.length) {
     body.push(element("p", "admin-hint", "This extension adds no toolkits."));
+  } else {
+    body.push(
+      element(
+        "p",
+        "admin-hint",
+        "Enable a toolkit here; grant its tools to roles on the Roles page."
+      )
+    );
   }
   for (const toolkit of toolkits) {
     const card = element("div", "ext-manage-toolkit");
@@ -4390,23 +4449,7 @@ async function extensionManageDialog(extension) {
     }
     const toolNames = (toolkit.tools || []).map((tool) => tool.name);
     card.append(element("div", "admin-hint", `Tools: ${toolNames.join(", ") || "none"}`));
-    card.append(element("div", "admin-dialog-label", "Allowed roles"));
-    const roleRow = element("div", "ext-role-row");
-    const checks = new Map();
-    if (!roles.length) roleRow.append(element("span", "dim", "No roles exist yet."));
-    for (const role of roles) {
-      const fragment = baseline.roles[role] || {};
-      const input = document.createElement("input");
-      input.type = "checkbox";
-      input.checked = toolNames.length > 0 && toolNames.every((name) => (fragment.tools || []).includes(name));
-      const label = element("label", "ext-role-check");
-      label.append(input, document.createTextNode(role));
-      roleRow.append(label);
-      checks.set(role, input);
-    }
-    card.append(roleRow);
     toolkitState.set(toolkit.id, enabled);
-    roleChecks.set(toolkit.id, checks);
     body.push(card);
   }
   openDialog(`Manage ${extension.title}`, body, "Save", async () => {
@@ -4418,22 +4461,6 @@ async function extensionManageDialog(extension) {
         });
       }
     }
-    await saveBaseline((draft) => {
-      draft.roles = draft.roles || {};
-      for (const toolkit of toolkits) {
-        const names = (toolkit.tools || []).map((tool) => tool.name);
-        for (const [role, input] of roleChecks.get(toolkit.id)) {
-          const fragment = draft.roles[role] || (draft.roles[role] = {});
-          const held = new Set(fragment.tools || []);
-          for (const name of names) {
-            if (input.checked) held.add(name);
-            else held.delete(name);
-          }
-          if (held.size) fragment.tools = [...held].sort();
-          else delete fragment.tools;
-        }
-      }
-    });
     closeDialog();
     catalogUI.tools = null;
     baselineUI.loaded = false;
@@ -4510,7 +4537,7 @@ function extensionTrustDialog(reply, archive) {
     if (extension.version) title.append(element("span", "ext-chip", extension.version));
     text.append(title);
     if (extension.summary) text.append(element("div", "ext-sub", extension.summary));
-    summary.append(extensionMark(), text);
+    summary.append(extensionMark(extension), text);
     body.push(summary);
   }
   const trust = element("div", "ext-trust");
@@ -4555,7 +4582,7 @@ async function finishExtensionInstall(extension) {
   const toolkits = (extension && extension.toolkits) || [];
   note(
     toolkits.length
-      ? `${title} installed. Open Manage to enable its toolkits and choose roles.`
+      ? `${title} installed. Open Manage to enable its toolkits; grant their tools on the Roles page.`
       : `${title} installed.`
   );
 }

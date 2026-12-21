@@ -5369,6 +5369,11 @@ Final until explicitly reversed here, with a new entry.
   explicit steps (install on appliance, enable toolkit, choose roles, install
   on each computer).
 
+  **Amended by D160, D162:** the admin Extensions tab enables toolkits only and
+  roles grant their tools on the Roles page; the read-only Core tools tab is
+  removed; the Extensions workspace groups cards under Toolkits and Workspaces
+  and draws each as a logo, name and action only.
+
 - **D159 — A workspace main view keeps the transcript's measure, centered.**
   Tasks, Extensions and Manage Neuman draw in the same 78ch column as the
   conversation, centered in the window, so the session rail — an overlay that
@@ -5378,6 +5383,40 @@ Final until explicitly reversed here, with a new entry.
   **Cost:** a wide table in a workspace must wrap within the narrower column,
   and on a window too narrow to hold both the column and the rail the overlay
   still covers content when opened.
+
+- **D160 — The administration page gives each decision one home.** The
+  Extensions tab installs, removes and enables or disables appliance bundles
+  and their toolkits; it does not edit which roles hold a toolkit's tools. The
+  Roles tab is the one place a role's tool grant is authored, including an
+  extension's tools, and the Extensions Manage dialog points there instead of
+  repeating the checkboxes. The read-only Core tools tab is removed: core tools
+  are always present and have no switch to operate, so a page that only listed
+  them could do nothing and is better served by `docs/tools.md`.
+  **Cost:** granting an extension means visiting two pages (enable on
+  Extensions, grant on Roles), which is a deliberate second step rather than a
+  shortcut in the extension dialog.
+
+- **D161 — A Setup check may be dismissed, per browser, until it changes.**
+  The Overview's checklist rows each carry a dismiss control and passed checks
+  have a bulk **Hide passed** action; **Show dismissed** restores them. The
+  dismissal is stored in `localStorage` beside the other browser ergonomics
+  (D53), keyed to the check's status, summary, detail and fix, so a check that
+  changes, fails, or is renamed returns on its own. **Cost:** dismissal is a
+  browser preference, not an account setting: another browser or a cleared
+  profile sees every check again, and a persistent warning the operator
+  accepts must be dismissed once per browser.
+
+- **D162 — The Extensions workspace is a compact library of program marks.**
+  The Extensions workspace groups its entries under **Toolkits** (program
+  integrations such as Blender and 3D Slicer) and **Workspaces** (extensions
+  that contribute a client workspace), and each card is a logo, the extension's
+  name with its Installed/Available pill, and its one Install or Uninstall
+  button. Logos resolve from the client's `logos/<extension-id>.svg` or `.png`
+  with the drawn symbol as fallback; the summary, description and required
+  program stay on the hover title instead of a paragraph. **Cost:** a new
+  program integration that wants a logo must add a client asset named for its
+  extension id, and a browser that cannot load the asset falls back to the
+  drawn symbol; the admin Extensions page keeps the full trust facts.
 
 ## Platform ground truth
 

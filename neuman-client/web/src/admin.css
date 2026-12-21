@@ -1679,15 +1679,19 @@ body.workspace-admin button.admin-tile.warn {
   display: grid;
   gap: 6px;
 }
+.admin-doctor-head { margin-bottom: 10px; }
+.admin-doctor-actions { display: flex; align-items: center; gap: 6px; }
 .admin-doctor li {
   display: grid;
-  grid-template-columns: 58px 1fr;
+  grid-template-columns: 58px minmax(0, 1fr) auto;
   gap: 10px;
   padding: 7px 10px;
   border-radius: 6px;
   border-left: 3px solid var(--line);
   background: var(--surface-inset);
 }
+.admin-doctor li .admin-doctor-dismiss { align-self: start; color: var(--dim); }
+.admin-doctor li .admin-doctor-dismiss:hover:not(:disabled) { color: var(--text); }
 .admin-doctor li.ok {
   border-left-color: var(--ok);
 }
@@ -1825,31 +1829,6 @@ body.workspace-admin button.admin-attention-go {
   overflow-wrap: anywhere;
 }
 
-/* The Tools section's rows: a tool's name and what decides its exposure on
-   one line, what it does under it, and which roles grant it (D101). */
-.admin-tool-list {
-  display: grid;
-  gap: 10px;
-}
-.admin-tool-row {
-  display: grid;
-  gap: 2px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--line);
-}
-.admin-tool-row:last-child {
-  border-bottom: none;
-}
-.admin-tool-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.admin-tool-head .admin-tile-badges {
-  justify-content: flex-start;
-}
-
 /* The machines list is a list, not a form (D112). A machine is scoped to an
    account because reach is, so one physical box appears once per person; the
    note is the one field an operator writes, and it is opened on the row. */
@@ -1909,18 +1888,12 @@ body.workspace-admin button.admin-attention-go {
   color: var(--accent);
 }
 .ext-mark svg { width: 22px; height: 22px; }
+.ext-mark img { width: 22px; height: 22px; object-fit: contain; }
 .ext-heading { flex: 1; min-width: 0; }
 .ext-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .ext-title strong { font-size: 15px; }
 .ext-sub { color: var(--dim); font-size: 12px; margin-top: 2px; }
 .ext-home { color: var(--accent); }
-.ext-summary { margin: 12px 0 8px; }
-.ext-description {
-  color: var(--dim);
-  font-size: 13px;
-  margin: 0 0 14px;
-  max-width: 78ch;
-}
 .ext-facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
@@ -2059,6 +2032,7 @@ body.workspace-admin button.admin-attention-go {
 }
 .ext-dialog-summary .ext-mark { width: 34px; height: 34px; border-radius: 8px; }
 .ext-dialog-summary .ext-mark svg { width: 18px; height: 18px; }
+.ext-dialog-summary .ext-mark img { width: 18px; height: 18px; }
 
 /* Manage Neuman is a workspace in the chat window now, not a separate
    document (D157). The frame comes from the window; these rules fit the admin
@@ -2110,5 +2084,3 @@ body.workspace-admin #sessions-find { display: none; }
   gap: 7px;
 }
 .ext-manage-toggle { display: flex; align-items: center; gap: 7px; font-size: 13px; }
-.ext-role-row { display: flex; flex-wrap: wrap; gap: 6px 14px; }
-.ext-role-check { display: flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--text); }

@@ -51,9 +51,14 @@ they can open at all; roles narrow the agent within that. The
 
 ### Overview
 
-What needs you, and what is happening. **Needs attention** lists problems you
-can fix right now (a provider with no key, a model whose weights are missing,
-a model that failed to load), each with a link to the page that fixes it.
+What needs you, and what is happening. **Setup** is the readiness checklist
+from `neuman-admin doctor`: each check shows its status, and **×** dismisses a
+check you have accepted; **Hide passed** dismisses every `ok` check at once, and
+**Show dismissed** brings them back. A dismissal is remembered in this browser
+and a check returns on its own if its status or text changes (D161).
+**Needs attention** lists problems you can fix right now (a provider with no
+key, a model whose weights are missing, a model that failed to load), each with
+a link to the page that fixes it.
 Below it: who is active and what is running now, today's usage, and the most
 recent configuration changes. The same card lists the computers with a client
 connected and the release each one runs — the line to read before installing a
@@ -85,7 +90,9 @@ at once; enabling it again restores it as it was.
 
 Every role, what it grants, and who holds it. A change to a role reaches every
 account that holds it on their next action. **Defaults for everyone** is edited
-here too.
+here too. This is the one place an extension's tools are granted to roles,
+like any other tool in a role's **Tools** list; the Extensions page only
+enables its toolkits (D160).
 
 If two roles an account holds set the same setting differently (one says `safe`,
 another `yolo`), Neuman refuses the combination rather than guessing which you
@@ -132,13 +139,6 @@ switches to that
 model, loading it first if it is local and not resident, and **Unload** frees
 one without switching. [Setup](setup.md#6-local-models) has the details.
 
-### Core tools
-
-A read-only reference list of the tools that ship with Neuman. Optional
-capabilities — toolkits and workspace UIs alike — are extensions and are
-handled entirely in **Extensions** (D158). [Tools](tools.md) describes every
-tool.
-
 ### Extensions
 
 The only place an administrator manages add-ons (D158). **Available** lists the
@@ -151,10 +151,10 @@ signature and shows a new key's fingerprint for consent.
 
 **Installed** lists each bundle's publisher, licence, signing-key fingerprint,
 toolkits, tools and any workspace it adds. **Manage** on an installed
-extension is where you enable or disable its toolkits and choose which roles
-may use its tools; enabling grants nothing by itself, and the role remains the
-grant. Removing an extension is refused while one of its toolkits is enabled —
-turn it off in **Manage** first. The server installs the bundle only for
+extension is where you enable or disable its toolkits; enabling grants nothing
+by itself. Grant its tools to roles on the **Roles** page (D160). Removing an
+extension is refused while one of its toolkits is enabled — turn it off in
+**Manage** first. The server installs the bundle only for
 manifests and gates; each computer that will run its tools installs the same
 signed bundle from its own Extensions workspace (which shows only what the
 appliance offers this account, with the same release catalog and one

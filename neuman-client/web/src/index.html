@@ -237,11 +237,6 @@
             <span class="admin-nav-label">Models</span>
             <span class="admin-nav-badge hidden" data-badge="models"></span>
           </button>
-          <button type="button" data-tab="tools" aria-current="false" title="Core tools">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z" /></svg>
-            <span class="admin-nav-label">Core tools</span>
-          </button>
-
           <button type="button" data-tab="extensions" aria-current="false" title="Extensions">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4a2 2 0 0 1 4 0v1h3a1 1 0 0 1 1 1v3h1a2 2 0 0 1 0 4h-1v3a1 1 0 0 1-1 1h-3v1a2 2 0 0 1-4 0v-1H7a1 1 0 0 1-1-1v-3H5a2 2 0 0 1 0-4h1V6a1 1 0 0 1 1-1h3z" /></svg>
             <span class="admin-nav-label">Extensions</span>
@@ -1247,26 +1242,11 @@
             </div>
           </section>
 
-          <section id="admin-tab-tools" class="admin-section hidden">
-            <div class="admin-page-head">
-              <div class="admin-page-head-text">
-                <h1>Core tools</h1>
-                <p>The tools that ship with Neuman. Optional toolkits and their tools are managed in <strong>Extensions</strong>.</p>
-              </div>
-            </div>
-            <div class="admin-page-body">
-              <div class="admin-card">
-                <h2>Built in</h2>
-                <div id="builtin-tools" class="admin-tool-list"></div>
-              </div>
-            </div>
-          </section>
-
           <section id="admin-tab-extensions" class="admin-section hidden">
             <div class="admin-page-head">
               <div class="admin-page-head-text">
                 <h1>Extensions</h1>
-                <p>The only place to manage add-ons for this appliance. Install a bundle here, then enable its toolkits and choose the roles allowed to use its tools. Each computer that runs its tools installs the same bundle from its own Extensions workspace.</p>
+                <p>The only place to manage add-ons for this appliance. Install a bundle here and enable its toolkits; grant their tools to roles on the Roles page. Each computer that runs its tools installs the same bundle from its own Extensions workspace.</p>
               </div>
               <div class="admin-page-actions">
                 <button id="install-extension" type="button">Install from file</button>
@@ -1278,14 +1258,14 @@
                   <h2>Available <span id="extension-available-count" class="dim ext-count"></span></h2>
                 </div>
                 <div id="extension-available" class="ext-card-list"></div>
-                <p class="dim admin-hint admin-ext-hint">These bundles ship with this release. Install one, then open <strong>Manage</strong> to enable its toolkits and choose roles.</p>
+                <p class="dim admin-hint admin-ext-hint">These bundles ship with this release. Install one, then open <strong>Manage</strong> to enable its toolkits; grant their tools on the <strong>Roles</strong> page.</p>
               </div>
               <div class="admin-card">
                 <div class="admin-card-head">
                   <h2>Installed <span id="extension-count" class="dim ext-count"></span></h2>
                 </div>
                 <div id="extension-list" class="ext-card-list"></div>
-                <p class="dim admin-hint admin-ext-hint">Open <strong>Manage</strong> on an extension to enable its toolkits and choose the roles allowed to use its tools.</p>
+                <p class="dim admin-hint admin-ext-hint">Open <strong>Manage</strong> on an extension to enable its toolkits; grant their tools on the <strong>Roles</strong> page.</p>
               </div>
               <div class="ext-two">
                 <div class="admin-card">
@@ -1294,8 +1274,8 @@
                     <li><span class="ext-step-n">1</span><div><strong>Install on the server.</strong>
                       The server verifies the signature and reads the manifests and digests. The bundle
                       itself is never sent to a client.</div></li>
-                    <li><span class="ext-step-n">2</span><div><strong>Enable its toolkits</strong> and choose
-                      the roles allowed to use its tools in <strong>Manage</strong>.</div></li>
+                    <li><span class="ext-step-n">2</span><div><strong>Enable its toolkits</strong> in
+                      <strong>Manage</strong>, then grant their tools to roles on the <strong>Roles</strong> page.</div></li>
                     <li><span class="ext-step-n">3</span><div><strong>Install the same bundle</strong>
                       on each computer that will run its tools, from that computer's Extensions
                       workspace. Its digest must match before the server offers the tools.</div></li>

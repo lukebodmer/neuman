@@ -482,6 +482,9 @@ def test_extensions_workspace_is_one_library_of_cards():
         "function extensionCard(",
         "function extensionsPaint(",
         "function extensionIcon(",
+        "function extensionLogo(",
+        "Toolkits",
+        "Workspaces",
         "Uninstall",
         "Available",
         "Installed",
@@ -490,6 +493,8 @@ def test_extensions_workspace_is_one_library_of_cards():
         assert piece in script or piece in styles, (
             f"the Extensions workspace is missing {piece}"
         )
+    assert (REPO / "neuman-client" / "web" / "src" / "logos" / "blender.png").is_file()
+    assert (REPO / "neuman-client" / "web" / "src" / "logos" / "slicer.png").is_file()
     assert "function panelOpen(" not in script
     assert "function extDashboard(" not in script
     assert "function extDetail(" not in script

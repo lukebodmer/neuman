@@ -1,8 +1,9 @@
 /* The Extensions workspace: one library of what an account may add (D157).
 
-   Cards are deliberately plain: a symbol, name, publisher, a sentence, what it
-   adds, and one button. Installed cards are tinted with the accent so the eye
-   separates them from the neutral Available cards without a state table. */
+   Cards are deliberately plain: a logo, name, installed state and one button,
+   grouped under Toolkits and Workspaces. Installed cards are tinted with the
+   accent so the eye separates them from the neutral Available cards without a
+   state table. */
 
 #extensions-view {
   grid-area: log;
@@ -53,9 +54,9 @@
    document after D157. An unscoped flex here laid that card out in a row. */
 #extensions-view .ext-card {
   display: flex;
-  align-items: flex-start;
-  gap: 11px;
-  padding: 13px 14px;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: 11px;
   background: var(--panel);
@@ -66,12 +67,12 @@
   border-color: color-mix(in srgb, var(--accent) 36%, var(--line));
 }
 .ext-card-mark {
-  width: 30px;
-  height: 30px;
+  width: 44px;
+  height: 44px;
   flex: none;
   display: grid;
   place-items: center;
-  border-radius: 8px;
+  border-radius: 9px;
   border: 1px solid var(--line);
   background: var(--surface-inset);
   color: var(--dim);
@@ -81,7 +82,12 @@
   border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
   background: color-mix(in srgb, var(--accent) 10%, var(--panel));
 }
-.ext-card-mark svg { width: 15px; height: 15px; }
+.ext-card-mark img {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+.ext-card-mark svg { width: 18px; height: 18px; }
 .ext-card-body { min-width: 0; flex: 1; }
 .ext-card-title {
   display: flex;
@@ -107,12 +113,7 @@
   border-color: color-mix(in srgb, var(--ok) 30%, var(--line));
   background: color-mix(in srgb, var(--ok) 10%, transparent);
 }
-.ext-card-meta { font-size: 10px; color: var(--dim); margin-top: 2px; }
-.ext-card-desc { margin: 7px 0 0; font-size: 11.5px; line-height: 1.5; color: var(--work); }
-.ext-card-adds { margin-top: 6px; font-size: 10px; color: var(--dim); }
-.ext-card-setup { margin-top: 5px; font-size: 10px; color: var(--warn); }
-.ext-card-setup a { color: inherit; }
-.ext-card-foot { display: flex; justify-content: flex-end; margin-top: 9px; }
+.ext-card-foot { display: flex; justify-content: flex-end; margin-top: 7px; }
 .ext-button {
   font: inherit;
   font-size: 11px;

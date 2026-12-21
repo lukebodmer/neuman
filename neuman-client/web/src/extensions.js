@@ -128,6 +128,14 @@ function extensionIcon(id) {
   return svg;
 }
 
+// An extension's mark, from `logos/` beside the model and toolkit marks. A
+// program integration gets its own logo (Blender, 3D Slicer); an extension
+// without one keeps the drawn symbol it had. `toolkitLogo` owns the lookup and
+// its cache, so the two surfaces do not each maintain a logo table.
+function extensionLogo(entry) {
+  return toolkitLogo({ id: entry.id, title: entry.title }, extensionIcon(entry.id));
+}
+
 function extensionsEntries() {
   const byId = new Map();
   for (const offer of extState.offered) {
@@ -198,23 +206,24 @@ function extBadge(installed) {
   return el("span", `ext-pill ${installed ? "installed" : "available"}`, installed ? "Installed" : "Available");
 }
 
-function extensionAdds(entry) {
-  const parts = [];
-  const toolkits = (entry.toolkits || []).length;
-  if (toolkits) parts.push(`${toolkits} toolkit${toolkits === 1 ? "" : "s"}`);
-  const tools = (entry.tools || []).length;
-  if (tools) parts.push(`${tools} tool${tools === 1 ? "" : "s"}`);
-  if (entry.workspace) parts.push(`${entry.workspace.title || "Extension"} workspace`);
-  else if (entry.id === "home_lab" || entry.id === "change_review") {
-    parts.push("workspace");
-  }
-  return parts.join(" · ");
-}
-
 function extensionCard(entry) {
   const card = el("article", `ext-card${entry.installed ? " installed" : ""}`);
+  // The card is a logo, a name and one action: the section it sits in says
+  // what kind of extension it is. What it needs and what it does stay on the
+  // hover title rather than becoming a paragraph in the library.
+  const needs = (entry.requires || [])
+    .map((item) => item && item.name)
+    .filter(Boolean);
+  const details = [
+    entry.summary || entry.description || "",
+    needs.length ? `Needs ${needs.join(", ")} on this computer.` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  if (details) card.title = details;
+
   const mark = el("div", "ext-card-mark");
-  mark.append(extensionIcon(entry.id));
+  mark.append(extensionLogo(entry));
   card.append(mark);
 
   const body = el("div", "ext-card-body");
@@ -222,28 +231,10 @@ function extensionCard(entry) {
   title.append(el("span", null, entry.title), extBadge(entry.installed));
   body.append(title);
 
-  const meta = [entry.publisher, entry.version].filter(Boolean).join(" · ");
-  if (meta) body.append(el("div", "ext-card-meta", meta));
-  const prose = entry.description || entry.summary;
-  if (prose) body.append(el("p", "ext-card-desc", prose));
-
-  const adds = extensionAdds(entry);
-  if (adds) body.append(el("div", "ext-card-adds", adds));
-  for (const requirement of entry.requires || []) {
-    if (!requirement || !requirement.name) continue;
-    const line = el("div", "ext-card-setup");
-    const link = document.createElement("a");
-    link.href = requirement.url;
-    link.target = "_blank";
-    link.rel = "noreferrer";
-    link.textContent = requirement.name;
-    line.append(`Needs ${requirement.name} on this computer — `, link);
-    body.append(line);
-  }
-
   const foot = el("div", "ext-card-foot");
   if (entry.installed) {
     const remove = extButton("Uninstall", () => extensionsRemove(entry.id), "ext-button");
+    remove.setAttribute("aria-label", `Uninstall ${entry.title}`);
     if (extState.busy === entry.id) remove.disabled = true;
     foot.append(remove);
   } else {
@@ -256,6 +247,7 @@ function extensionCard(entry) {
       },
       "ext-button primary"
     );
+    install.setAttribute("aria-label", `Install ${entry.title}`);
     if (!bundled && !url) {
       install.disabled = true;
       install.title = "This extension has no download address on this machine.";
@@ -362,7 +354,7 @@ function extensionsPaint() {
     el(
       "span",
       null,
-      "Add toolkits, tools and workspace UIs. Enabling a toolkit and granting its tools stays in Administration."
+      "Add toolkits, tools and workspace UIs. Enabling a toolkit and granting its tools happens in Manage Neuman."
     )
   );
   head.append(sub);
@@ -372,15 +364,15 @@ function extensionsPaint() {
   if (extState.error) content.append(el("p", "ext-error", extState.error));
   if (extState.pending) content.append(extPendingNotice(extState.pending));
 
-  const entries = extensionsEntries().filter(extensionMatchesFilter);
-  const installed = entries.filter(
-    (entry) => entry.installed && (extState.status === "all" || extState.status === "installed")
-  );
-  const available = entries.filter(
-    (entry) => !entry.installed && (extState.status === "all" || extState.status === "available")
-  );
+  const entries = extensionsEntries()
+    .filter(extensionMatchesFilter)
+    .filter((entry) => {
+      if (extState.status === "installed") return entry.installed;
+      if (extState.status === "available") return !entry.installed;
+      return true;
+    });
 
-  if (!installed.length && !available.length) {
+  if (!entries.length) {
     content.append(
       el(
         "p",
@@ -392,8 +384,16 @@ function extensionsPaint() {
     );
     return;
   }
-  if (installed.length) content.append(extensionsSection("Installed", installed));
-  if (available.length) content.append(extensionsSection("Available", available));
+  // A program integration is a toolkit; an extension that draws its own
+  // workspace is a workspace. Grouping by what it contributes keeps the
+  // library self-describing without a paragraph on every card.
+  const sections = [
+    ["Toolkits", entries.filter((entry) => !entry.workspace)],
+    ["Workspaces", entries.filter((entry) => entry.workspace)],
+  ];
+  for (const [label, group] of sections) {
+    if (group.length) content.append(extensionsSection(label, group));
+  }
 }
 
 async function extensionsInstallRequest(request, trust) {

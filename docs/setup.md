@@ -612,8 +612,10 @@ and the command that changes a `todo`. A loopback-only appliance is `info`, not
 `cannot` is an honest answer: the live server cannot see the host firewall or
 whether another network can reach it, and names the command that can.
 
-The same checks are the Overview's **Setup** card. The client has the other
-half, and it is the one to run on the computer a person uses:
+The same checks are the Overview's **Setup** card. Each check can be dismissed
+in the browser, and a check whose status or text changes comes back on its own;
+the client has the other half, and it is the one to run on the computer a
+person uses:
 
 ```
 $ neuman-client doctor

@@ -896,8 +896,8 @@ def test_a_model_names_its_maker(operator):
 # -- toolkits (D149) ------------------------------------------------------
 
 
-def test_the_tools_page_lists_built_in_tools_and_installed_extension_toolkits(operator):
-    """Optional toolkits enter through Extensions; the core tree has none (D158)."""
+def test_the_toolkits_route_lists_built_in_tools_and_installed_extension_toolkits(operator):
+    """The Extensions Manage dialog reads this; the core tree has no toolkits (D158)."""
 
     before = operator.get("/admin/toolkits").json()
     assert before["toolkits"] == []
