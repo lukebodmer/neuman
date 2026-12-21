@@ -167,10 +167,13 @@ narrowing like any other and never a grant.
 A toolkit the release does not carry arrives as an **extension**: a signed
 bundle installed by a person on each machine that will hold it (D150). An
 extension contains a manifest (`extension.toml`), zero or more toolkits,
-their tool manifests and programs in `bin/`, optionally docs and task recipes,
-and optionally a panel declaration (D151). It is not a plugin: nothing in the
-core imports it, no code of it runs in the server or the browser page, and
-there is no in-process hook.
+their tool manifests and programs in `bin/`, optionally docs and task recipes.
+Extension-contributed workspaces are a
+declarative contribution for the next contract version (D151, D157); a
+`[panel]` table shipped with 0.5.2 is still read for compatibility but the
+client no longer opens panels. It is not a plugin: nothing in the core imports
+it, no code of it runs in the server or the browser page, and there is no
+in-process hook.
 
 **Installed in two places, by the people who own them.** `neuman-admin
 extension install <dir>`, the administration page's **Extensions** tab, or
@@ -181,12 +184,13 @@ listed by `GET /admin/extensions` under `available` — with a one-step
 **Install**; **Install from file** uploads a `.tar.gz` instead. Both paths
 verify the signature before anything is stored, and a bundle outside the
 catalog's signed release content prompts for its signing-key fingerprint when
-the key is new. `neuman-client extension install <dir>` (or the Extensions view
-in the window) puts the same bundle on the client, which is where its programs
-run. The client package carries the same release catalog, so the Extensions view
-offers a one-click **Install** for those bundles; it can also download one from
-the publisher's `source` URL on the person's own network or take a local file,
-and verifies it itself. The server never sends a bundle to a client.
+the key is new. `neuman-client extension install <dir>` (or the Extensions workspace in the
+window) puts the same bundle on the client, which is where its programs run.
+The client package carries the same release catalog, so the Extensions
+workspace offers a one-click **Install** for those bundles; it can also
+download one from the publisher's `source` URL on the person's own network or
+take a local `.tar.gz` through **Install from file**, and verifies it itself.
+The server never sends a bundle to a client.
 
 **Signature and trust.** Every file except `extension.sig` is hashed into one
 digest; the digest, id and version are signed with Ed25519. `extension.sig`
@@ -212,26 +216,34 @@ There is no function of the protocol by which the server supplies a manifest
 extensions offered to the signed-in account: the extension is installed on the
 server, its toolkit is enabled, and one of that toolkit's tools is granted to
 the account. The entry is metadata only — title, publisher, version,
-fingerprint, source URL, panel — never the bundle. The window's Extensions view
-lists what is offered and what is installed on this machine, installs from the
-source URL with the trust card when the key is new, and removes; `POST
-/api/local/extensions/install` and `/remove` are handled by the client, not
-forwarded.
+fingerprint, source URL — never the bundle.
 
-**An extension's panel is data (D151).** An extension may declare one panel
-(id, title, toolkit) in `extension.toml`. When the extension is installed on
-this machine, its toolkit is enabled and the account is granted one of its
-tools, the Extensions view offers an **Open** action for the panel (D154); the
-rail's foot keeps only the fixed entries — Tasks, Extensions, Sessions and
-Manage Neuman. The client draws the panel from text and JSON files in the
-extension's data directory (`<state>/extensions-data/<id>/`), which the client
-passes to the extension's tools as `NEUMAN_EXTENSION_DATA_DIR`. No extension
-code runs in the page: the client owns the rendering, the stylesheet and the
-CSP, as it does for every other view. Known report shapes (`net_scan` and
-`vuln_scan`) are drawn as a network-health view — summary counts, findings by
-severity, devices and ports, attack surface and scan coverage — with the raw
-JSON and Markdown files kept in a collapsed disclosure; an unknown report still
-falls back to the text view (D155).
+**One library: the Extensions workspace (D157).** The client's top-level places
+are workspaces — Chat, Tasks, Security and Extensions — switched from the rail
+foot. The Extensions workspace shows the extensions the appliance offers this
+account plus any already installed on this computer; an extension the operator
+did not enable and grant is simply absent. Its rail holds All extensions,
+Installed and Available filters over one search box; the main view is a grid
+of cards, each with a symbol, title, publisher, description, what it adds, and
+one button that is **Install** when available and **Uninstall** when installed.
+Installed cards are accent-tinted with an Installed pill; available cards are
+neutral with an Available pill. There is no separate installed-workspaces page
+and no state table. `POST /api/local/extensions/install` accepts `catalog`,
+`source` or a base64 `archive` (Install from file) and `/remove` removes the
+local copy; both are handled by the client, not forwarded, and the trust card
+appears when a key is new. No extension code runs in the page: the client owns
+the rendering, stylesheet and CSP.
+
+**The Security workspace is built in (D155, D157).** The Security workspace
+renders the Security extension's reports from the extension's data directory
+(`<state>/extensions-data/<id>/`, passed to its tools as
+`NEUMAN_EXTENSION_DATA_DIR`). Known report shapes (`net_scan` and `vuln_scan`)
+are drawn as a network-health view — summary counts, findings by severity,
+devices and ports, attack surface and scan coverage — with the raw JSON and
+Markdown files kept in a collapsed disclosure; an unknown report falls back to
+the text view. The workspace stays in the rail when the scanner pack is absent
+and shows the step to install it. No extension JavaScript or in-page hook is
+added.
 
 **An extension's data is outside its directory.** The digest covers the bundle,
 so reports written inside it would fail verification at the next start. The
@@ -685,7 +697,8 @@ outage; a silently present malformed one is worse.
    install and `host` for a companion the client should start. A tool the
    release should not carry at all goes in an extension's `tools/<name>/` with
    its manifest, and its program in that extension's `bin/` (D150); the
-   extension's `[panel]` can give it a view (D151).
+   extension's declarative UI contribution can give it a workspace view (D151,
+   D157); the Security workspace is built in.
 7. Test it against the real transport. Two of the most serious bugs in this
    tree, a capability that reached nothing anywhere and a model client that
    never sent its API key, passed every test that existed, because the only
@@ -742,6 +755,6 @@ the file is emptied rather than left looking like content (N109).
 - [`networking.md`](networking.md): every link a dispatch uses
 - [`context.md`](context.md): what happens when tool output fills the context
 - [`decisions.md`](decisions.md): D2, D3, D13, D23, D26, D28, D31, D42, D50,
-  D55, D56, D57, D59, D98, D100, D101, D102, D149, D150, D151
+  D55, D56, D57, D59, D98, D100, D101, D102, D149, D150, D151, D157
 - [`gotchas.md`](gotchas.md): every observed failure. Read before changing a
   boundary

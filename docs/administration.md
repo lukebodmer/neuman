@@ -151,13 +151,14 @@ verifies the signature and, for a key this server has not trusted yet, shows
 its fingerprint for consent before installing.
 
 **Installed** lists each bundle's publisher, licence, signing-key fingerprint,
-toolkits (enabled or off), tools and client panel. Enabling a toolkit grants
-nothing; a role decides who may use its tools. Removing an extension is refused
-while one of its toolkits is enabled — turn the toolkit off on **Tools** first.
-The server installs the bundle only for manifests and gates; each computer that
-will run its tools installs the same signed bundle from its own Extensions view
-(which carries the same release catalog and an Install button), and its digest
-must match before the server offers the tools.
+toolkits (enabled or off), tools and any workspace reports its data feeds. Enabling
+a toolkit grants nothing; a role decides who may use its tools. Removing an
+extension is refused while one of its toolkits is enabled — turn the toolkit
+off on **Tools** first. The server installs the bundle only for manifests and
+gates; each computer that will run its tools installs the same signed bundle
+from its own Extensions workspace (which shows only what the appliance offers
+this account, with the same release catalog and one Install/Uninstall button),
+and its digest must match before the server offers the tools (D157).
 [Tools](tools.md) has the extension format and trust model.
 
 ### Prompt

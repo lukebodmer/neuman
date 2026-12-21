@@ -563,11 +563,12 @@ everyone at their next step and leaves the roles as they were.
 A toolkit the release does not carry arrives as an **extension** (D150): a signed
 bundle installed on the server with `neuman-admin extension install <bundle>` and
 on each client that runs its tools with `neuman-client extension install
-<bundle>`, or from the window's Extensions view when the appliance offers it.
-The signature is checked against a key the machine's own configuration trusts;
-the first install of a new key names its fingerprint. Extensions add toolkits,
-docs and, optionally, a panel view in the window; they carry no code into the
-server or the browser page.
+<bundle>`, or from the window's Extensions workspace when the appliance offers
+it. The signature is checked against a key the machine's own configuration
+trusts; the first install of a new key names its fingerprint. Extensions add
+toolkits, docs and tools; a built-in workspace such as Security draws the
+reports they write (D155, D157). They carry no code into the server or the
+browser page.
 
 **Blender** is the first toolkit: the agent builds 3D models in a Blender that
 the person watches and can work in at the same time (D100). Linux only, for now.

@@ -1,0 +1,47 @@
+/* The workspace frame shared by Chat, Tasks, Security and Extensions (D157).
+
+   A workspace changes the rail list and the main view; it never changes the
+   session's policy, model, tools or approvals. The chat elements stay out of
+   the grid while another workspace is open, like the old per-view modes did,
+   but through one class set instead of one body class per module. */
+
+body:not(.workspace-chat) #log,
+body:not(.workspace-chat) #queued,
+body:not(.workspace-chat) #context,
+body:not(.workspace-chat) #composer { display: none !important; }
+body:not(.workspace-chat),
+body:not(.workspace-chat).drafting { grid-template-rows: minmax(0, 1fr) auto; }
+body:not(.workspace-chat) #sessions-sort { display: none; }
+body:not(.workspace-chat) #sessions-foot { margin-top: auto; }
+
+#extensions-list,
+#security-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 0; }
+
+#sessions #extensions-list .ext-filter-row,
+#sessions #security-list .ext-filter-row {
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  align-items: center;
+}
+.ext-filter-row .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--inert);
+}
+.ext-filter-row.current .dot { background: var(--accent); }
+.ext-filter-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ext-filter-count {
+  color: var(--dim);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+#sessions-foot #chat-link.active,
+#sessions-foot #tasks-link.active,
+#sessions-foot #security-link.active,
+#sessions-foot #extensions-link.active { color: var(--accent); }

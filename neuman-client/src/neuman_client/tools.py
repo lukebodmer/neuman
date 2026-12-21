@@ -153,7 +153,6 @@ class ToolHost:
         self._builtin_toolkit_of = dict(self._toolkit_of)
         self._extensions_dir = Path(extensions_dir) if extensions_dir is not None else None
         self._toolkit_bin: dict[str, Path] = {}
-        self._extension_panels: list[dict[str, str]] = []
         self._reload_extensions()
         # Where `browse` finds the browser bridge. The client owns both ends —
         # the bridge it starts and the tool it runs — so it hands the path over
@@ -193,7 +192,6 @@ class ToolHost:
         self._toolkits = dict(self._builtin_toolkits)
         self._toolkit_of = dict(self._builtin_toolkit_of)
         self._toolkit_bin = {}
-        self._extension_panels = []
         root = self._extensions_dir
         if root is None or not root.is_dir():
             return
@@ -230,15 +228,6 @@ class ToolHost:
                     for name in toolkit.tools:
                         self._toolkit_of[name] = toolkit
                     self._toolkit_bin[toolkit.id] = child / "bin"
-                if extension.panel is not None:
-                    self._extension_panels.append(
-                        {
-                            "extension": extension.id,
-                            "id": extension.panel.id,
-                            "title": extension.panel.title,
-                            "toolkit": extension.panel.toolkit,
-                        }
-                    )
             except (ExtensionError, ToolHostError, OSError) as error:
                 _log.warning("extension %s skipped: %s", child.name, error)
 
@@ -255,11 +244,6 @@ class ToolHost:
             for name, tool in self._tools.items()
             if tool.extension_id is not None and tool.manifest_digest
         }
-
-    def panels(self) -> list[dict[str, str]]:
-        """Panels declared by the extensions installed on this machine."""
-
-        return list(self._extension_panels)
 
     def resolve(self, name: str) -> Path | None:
         """The executable for `name`, or None when the client cannot run it.

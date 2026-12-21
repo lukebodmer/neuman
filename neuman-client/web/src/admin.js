@@ -4400,14 +4400,6 @@ function extensionCard(extension, installed = true) {
   if (!tools.length) toolNodes.push(element("span", "dim", "None"));
   for (const name of tools) toolNodes.push(element("span", "ext-code", name));
 
-  const panelNodes = [];
-  if (extension.panel) {
-    panelNodes.push(extension.panel.title);
-    panelNodes.push(element("span", "dim", ` · needs ${extension.panel.toolkit}`));
-  } else {
-    panelNodes.push(element("span", "dim", "None"));
-  }
-
   const keyCode = element("code", "ext-code", `SHA-256 ${shortHex(extension.fingerprint)}`);
   keyCode.title = `${extension.fingerprint}\nBundle digest ${extension.digest}`;
 
@@ -4415,7 +4407,6 @@ function extensionCard(extension, installed = true) {
   facts.append(
     extensionFact("Toolkits", ...toolkitNodes),
     extensionFact("Tools", ...toolNodes),
-    extensionFact("Client panel", ...panelNodes),
     extensionFact("Signing key", keyCode)
   );
   card.append(facts);

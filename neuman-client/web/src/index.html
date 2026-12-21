@@ -25,8 +25,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png" />
 
 <!--
-  Six files, no build step, no dependencies: this page, two scripts and three
-  stylesheets.
+  A page and its scripts and stylesheets, no build step, no dependencies.
 
   It was one file until the CSP was actually exercised in a browser:
   `style-src 'self'` and `script-src 'self'` permit *same-origin files* and
@@ -67,9 +66,11 @@
      line of this window's layout (N158). -->
 <link rel="stylesheet" href="palette.css" />
 <link rel="stylesheet" href="neuman.css" />
-<!-- The task view's layout: the overview, a task and its editor (D99). Its own
-     file because it is its own surface, drawn in this window's tokens. -->
+<!-- The workspace frame shared by Chat, Tasks, Security and Extensions
+     (D157), then each workspace's own layout drawn in this window's tokens. -->
+<link rel="stylesheet" href="workspaces.css" />
 <link rel="stylesheet" href="tasks.css" />
+<link rel="stylesheet" href="security.css" />
 <link rel="stylesheet" href="extensions.css" />
 
 <!-- Login. Shown until /api/me succeeds, which is also the reconnect path: a
@@ -132,10 +133,10 @@
      opening a glance beside the transcript never squeezes the transcript. It
      reads top-down as the brand, the way to start a session, and the list.
 
-     It holds the task list too. Tasks in the foot turns this rail into the
-     task list and the window into the task view, keeping the brand, New and
-     the search box where they are; Sessions in the same place turns it back
-     (D99). -->
+     It holds whichever workspace's list is open. The foot is the workspace
+     switcher — Chat, Tasks, Security and Extensions — and each workspace's
+     list and main view replace the previous one while keeping the brand, New
+     and the search box where they are (D99, D157). -->
 <aside id="sessions" class="hidden">
   <!-- The brand and the three controls that act on the list: start a session,
        search it, and order it. The wordmark lives here because this is the one
@@ -160,7 +161,7 @@
         <path d="M8 3.5v9M3.5 8h9" fill="none" stroke="currentColor"
               stroke-width="1.6" stroke-linecap="round" />
       </svg>
-      <span id="new-label">New session</span>
+      <span id="new-label">New chat</span>
     </button>
     <!-- The search and the sort, on one row because both order what is under
          them: one narrows the list by what was said, the other decides which
@@ -172,8 +173,8 @@
          anchored to a fixed row of the head. -->
     <div id="sessions-find">
       <input id="sessions-filter" class="chooser-filter" type="text" spellcheck="false"
-             autocomplete="off" autocapitalize="off" placeholder="Search sessions…"
-             aria-label="Search sessions" />
+             autocomplete="off" autocapitalize="off" placeholder="Search conversations…"
+             aria-label="Search conversations" />
       <button id="sessions-sort" type="button" aria-haspopup="menu" aria-expanded="false"
               title="Sort sessions" aria-label="Sort sessions">
         <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -200,13 +201,16 @@
   </div>
   <div id="sessions-list"></div>
   <div id="tasks-list" class="hidden"></div>
+  <div id="security-list" class="hidden"></div>
   <div id="extensions-list" class="hidden"></div>
-  <!-- The way into the administration page, and only an administrator gets the
-       row. It is here rather than in Settings because Settings is about the
-       account and this is about the appliance, and because the page's own rail
-       ends in Back to chat, so the door and the way back are the same spot on
-       the same edge (D91). A link, because it goes somewhere: it leaves this
-       window for a different job, tables and mutations, not a conversation. -->
+  <!-- The footer is the workspace switcher (D157): the row holds Chat, Tasks,
+       Security and Extensions for everyone, plus Manage for operators. It is
+       here rather than in Settings because Settings is about the account and
+       the appliance door is about the appliance, and because the admin page's
+       own rail ends in Back to chat, so the door and the way back are the same
+       spot on the same edge (D91). The admin link is a link because it leaves
+       this window; the workspace entries are buttons because they change what
+       this window shows. -->
   <div id="sessions-foot" class="hidden">
     <!-- Tasks is every account's own work, so this row is not gated on
          authority the way Manage is: a person can schedule their own agent
@@ -223,19 +227,26 @@
       Tasks
       <span id="tasks-badge" class="hidden"></span>
     </button>
-    <button id="extensions-link" type="button" class="hidden">
+    <button id="security-link" type="button">
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M8 2.3 13.2 4v3.6c0 3.2-2.1 5.1-5.2 6.1-3.1-1-5.2-2.9-5.2-6.1V4z" fill="none"
+              stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
+      </svg>
+      Security
+    </button>
+    <button id="extensions-link" type="button">
       <svg viewBox="0 0 16 16" aria-hidden="true">
         <path d="M6 2h4v2.2h2.2v3.6H10V10H6V7.8H3.8V4.2H6z" fill="none"
               stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
       </svg>
       Extensions
     </button>
-    <button id="sessions-link" type="button" class="hidden">
+    <button id="chat-link" type="button">
       <svg viewBox="0 0 16 16" aria-hidden="true">
         <path d="M3 3.5h10v7H7l-3 2.5v-2.5H3z" fill="none" stroke="currentColor"
               stroke-width="1.5" stroke-linejoin="round" />
       </svg>
-      Sessions
+      Chat
     </button>
     <a id="admin-link" href="/admin.html" class="hidden">
       <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -697,9 +708,10 @@
 <main id="tasks-view" class="hidden" aria-label="Tasks"><div id="tasks-content"></div></main>
 <footer id="tasks-dock" class="hidden"></footer>
 
-<!-- Extension panels and the extensions catalog (D151). Drawn by
-     `extensions.js` from data; no extension code runs in this page. -->
-<main id="panel-view" class="hidden" aria-label="Extension"><div id="panel-content"></div></main>
+<!-- The Security and Extensions workspaces (D157). Each owns its main view
+     and rail list; no extension code runs in this page. -->
+<main id="security-view" class="hidden" aria-label="Security"><div id="security-content"></div></main>
+<main id="extensions-view" class="hidden" aria-label="Extensions"><div id="extensions-content"></div></main>
 
 <!-- Everything between the transcript and the message box answers one question:
      what will the model see? The working directory, the attached files, and the
@@ -1237,5 +1249,7 @@
 <div id="fork-menu" class="hidden" role="menu" aria-label="Branches from this point"></div>
 
 <script src="neuman.js" defer></script>
+<script src="workspaces.js" defer></script>
 <script src="tasks.js" defer></script>
 <script src="extensions.js" defer></script>
+<script src="security.js" defer></script>

@@ -5046,7 +5046,14 @@ def test_no_rule_in_the_stylesheet_carries_a_colour_literal():
     """
 
     offenders: list[str] = []
-    for sheet in ("neuman.css", "admin.css", "tasks.css", "extensions.css"):
+    for sheet in (
+        "neuman.css",
+        "admin.css",
+        "workspaces.css",
+        "tasks.css",
+        "security.css",
+        "extensions.css",
+    ):
         css = (WEB / sheet).read_text()
 
         # Comments carry prose about colours — including the literals this
@@ -5342,7 +5349,9 @@ def test_each_document_loads_the_palette_and_only_its_own_layout():
     assert links["index.html"] == [
         "palette.css",
         "neuman.css",
+        "workspaces.css",
         "tasks.css",
+        "security.css",
         "extensions.css",
     ], links["index.html"]
     assert links["admin.html"] == ["palette.css", "admin.css"], links["admin.html"]

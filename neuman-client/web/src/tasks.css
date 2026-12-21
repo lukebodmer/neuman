@@ -10,12 +10,6 @@
    The transcript and the composer stand aside rather than being torn down: a
    conversation left mid-turn keeps streaming into its view, and Sessions puts
    it back exactly as it was. */
-body.tasks-mode #log,
-body.tasks-mode #queued,
-body.tasks-mode #context { display: none !important; }
-body.tasks-mode,
-body.tasks-mode.drafting { grid-template-rows: minmax(0, 1fr) auto; }
-body.tasks-mode #sessions-sort { display: none; }
 
 #tasks-view {
   grid-area: log;
@@ -85,18 +79,6 @@ body.tasks-mode #sessions-sort { display: none; }
 .tone-live { --tone: var(--accent); }
 #sessions .task-row.tone-live .when { color: var(--accent); opacity: 1; }
 
-#tasks-link, #sessions-link {
-  width: 100%;
-  border: 0;
-  background: none;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-#sessions-link { display: flex; align-items: center; gap: 8px; padding: 6px 8px;
-  border-radius: 6px; color: var(--dim); }
-#sessions-link:hover { background: var(--hover); color: var(--text); }
-#sessions-link svg { width: 14px; height: 14px; flex: none; }
 #tasks-badge { margin-left: auto; font-size: 11px; color: var(--bad); }
 
 /* -- shared pieces --------------------------------------------------------------- */

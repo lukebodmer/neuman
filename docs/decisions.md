@@ -5226,6 +5226,11 @@ Final until explicitly reversed here, with a new entry.
   reports are whatever the extension's tools write to its data directory, not a
   queryable store.
 
+  **Amended by D157:** the client no longer opens `[panel]` entries. The field
+  stays in the shipped manifest contract for compatibility; extension UI is a
+  declarative workspace contribution when that contract is versioned, and the
+  Security workspace is built in.
+
 
 - **D152 — Removing a model from the catalog removes its grants in the same
   write.** A model entry is a name in `baseline.models`; every place that grants
@@ -5285,6 +5290,10 @@ Final until explicitly reversed here, with a new entry.
   advertises itself as a separate rail row; clicking Extensions while a panel
   is open returns to the catalog.
 
+  **Superseded by D157:** the foot is the persistent workspace switcher, the
+  Extensions workspace is a flat card library with Installed/Available
+  filters, and there is no Open action or Tasks-shaped extension detail rail.
+
 - **D155 — Known scan reports are drawn as a network-health view; raw files
   stay behind a disclosure.** The client recognises the `net_scan` and
   `vuln_scan` report documents by their `tool` field and renders them as one
@@ -5299,6 +5308,10 @@ Final until explicitly reversed here, with a new entry.
   files per tool, the view shows the latest scan per tool rather than a
   history.
 
+  **Amended by D157:** the renderer now lives in the built-in Security
+  workspace rather than an extension panel; the data source and its costs are
+  unchanged.
+
 - **D156 — Extensions is a rail mode with the Tasks grammar.** Selecting
   Extensions keeps the Tasks footer entry and adds Sessions as the way back to
   a conversation; the rail shows an extension list (Overview, Installed,
@@ -5308,6 +5321,35 @@ Final until explicitly reversed here, with a new entry.
   must restore the session filter on exit; a small extension set still pays
   for the extra navigation state, and the New button means "Install
   extension" while this mode is open.
+
+  **Superseded by D157.**
+
+- **D157 — Workspaces are the top-level UI unit, and Extensions is one
+  library.** The client's top-level places are workspaces: Chat, Tasks,
+  Security and Extensions, with Manage Neuman leaving the window as the
+  administration page. The rail foot is a persistent workspace switcher with
+  the active workspace marked; each workspace owns a rail list and a main view
+  under one shared frame and head controls. Switching a workspace is
+  presentation only — it changes no tool, path, network, model or approval —
+  and each remembers its last section and filter. The Extensions workspace is
+  the single library for additions: it shows the extensions the appliance
+  offers this account (server-installed, toolkit enabled, a tool granted) plus
+  any already installed on this computer; an extension the operator did not
+  allow is simply absent. Cards carry a symbol, title, publisher, description,
+  what they add, and one button that is **Install** when available and
+  **Uninstall** when installed. Installed cards use the accent-tinted surface
+  and an Installed pill; available cards are neutral with an Available pill.
+  There is no separate installed-workspaces page and no state table:
+  installation is local and the button says which way it goes. The signed
+  extension bundle remains the install unit (D150); the manifest's `[panel]`
+  stays readable for compatibility but the client no longer opens panels. The
+  Security workspace is built in and renders the Security extension's reports
+  (D155); it stays in the UI when the scanner pack is absent and shows the
+  setup path. Extension-contributed workspaces are a declarative contribution
+  to be defined in a later contract version, never extension JavaScript
+  (D151). **Cost:** the client owns more built-in surfaces, extension authors
+  wait for that declarative contract, and a workspace whose scanner pack is
+  missing must say so instead of disappearing.
 
 ## Platform ground truth
 

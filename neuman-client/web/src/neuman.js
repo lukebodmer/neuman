@@ -2284,6 +2284,8 @@ function showLogin(message) {
   // before it exists.
   if (typeof tasksSignedOut === "function") tasksSignedOut();
   if (typeof extensionsSignedOut === "function") extensionsSignedOut();
+  if (typeof securitySignedOut === "function") securitySignedOut();
+  if (typeof workspaceActivate === "function") workspaceActivate("chat");
   // The poll goes with the account: the rows it holds are one person's work, and
   // the next to sign in must not be shown them even for the four seconds before
   // their own answer arrives.
@@ -2427,6 +2429,7 @@ function showChat(account) {
   // `tasks.js` has not run yet it starts itself on seeing `csrf`.
   if (typeof tasksSignedIn === "function") tasksSignedIn();
   if (typeof extensionsSignedIn === "function") extensionsSignedIn();
+  if (typeof securitySignedIn === "function") securitySignedIn();
 }
 
 // Up to two initials from an account name. A single token gives its first two
@@ -13290,9 +13293,13 @@ $("sessions-list").addEventListener("scroll", closeRowMenu);
 let filterTimer = null;
 
 $("sessions-filter").addEventListener("input", (event) => {
-  // One search box for whichever list the rail is showing (D99).
+  // One search box for whichever workspace's rail list is showing (D99, D157).
   if (tasksIsOpen()) {
     tasksFilter(event.target.value);
+    return;
+  }
+  if (typeof securityIsOpen === "function" && securityIsOpen()) {
+    securityFilter(event.target.value);
     return;
   }
   if (typeof extensionsIsOpen === "function" && extensionsIsOpen()) {
@@ -13300,6 +13307,7 @@ $("sessions-filter").addEventListener("input", (event) => {
     return;
   }
   sessionsFilterText = event.target.value;
+  if (typeof workspaceState === "object") workspaceState.filters.chat = sessionsFilterText;
   clearTimeout(filterTimer);
   filterTimer = setTimeout(loadSessions, 160);
 });
@@ -13623,9 +13631,14 @@ $("interrupt").onclick = () => send({ type: "interrupt" });
 // creating a row. Clicking it ten times costs nothing, which is the point —
 // every one of those clicks used to leave an untitled session behind.
 $("new").onclick = () => {
-  // The rail's primary act is the list's: in the task list it is New task.
+  // The rail's primary act is the workspace's: New task, New scan, Install
+  // from file, or a new chat when the Chat workspace is open (D157).
   if (tasksIsOpen()) {
     tasksNew();
+    return;
+  }
+  if (typeof securityIsOpen === "function" && securityIsOpen()) {
+    securityNew();
     return;
   }
   if (typeof extensionsIsOpen === "function" && extensionsIsOpen()) {

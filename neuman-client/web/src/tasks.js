@@ -88,7 +88,6 @@ const tasksState = {
   draft: null,
   adding: false,
   filter: "",
-  sessionsFilter: "",
   message: "",
   busy: false,
   catalog: null,
@@ -448,18 +447,11 @@ function tasksIsOpen() {
 
 function tasksShow() {
   if (tasksState.open) return;
-  if (typeof panelClose === "function") panelClose();
+  if (typeof extensionsIsOpen === "function" && extensionsIsOpen()) extensionsClose();
+  if (typeof securityIsOpen === "function" && securityIsOpen()) securityClose();
   tasksState.open = true;
-  tasksState.sessionsFilter = $("sessions-filter").value;
-  $("sessions-filter").value = tasksState.filter;
-  $("sessions-filter").placeholder = "Search tasks…";
-  $("sessions-filter").setAttribute("aria-label", "Search tasks");
-  $("new-label").textContent = "New task";
-  document.body.classList.add("tasks-mode");
-  for (const id of ["sessions-list", "tasks-link"]) $(id).classList.add("hidden");
-  for (const id of ["tasks-list", "sessions-link", "rail-mode", "tasks-view"]) {
-    $(id).classList.remove("hidden");
-  }
+  tasksState.filter = workspaceState.filters.tasks || "";
+  workspaceActivate("tasks");
   tasksState.signature = "";
   tasksPaint();
   tasksTick();
@@ -467,21 +459,14 @@ function tasksShow() {
 
 function tasksClose() {
   if (!tasksState.open) return;
+  workspaceState.filters.tasks = $("sessions-filter").value;
   tasksState.open = false;
-  tasksState.filter = $("sessions-filter").value;
-  $("sessions-filter").value = tasksState.sessionsFilter;
-  $("sessions-filter").placeholder = "Search sessions…";
-  $("sessions-filter").setAttribute("aria-label", "Search sessions");
-  $("new-label").textContent = "New session";
-  document.body.classList.remove("tasks-mode");
-  for (const id of ["tasks-list", "sessions-link", "rail-mode", "tasks-view", "tasks-dock"]) {
-    $(id).classList.add("hidden");
-  }
-  for (const id of ["sessions-list", "tasks-link"]) $(id).classList.remove("hidden");
+  workspaceActivate("chat");
 }
 
 function tasksFilter(text) {
   tasksState.filter = text;
+  workspaceState.filters.tasks = text;
   tasksPaintRail();
 }
 
@@ -1875,8 +1860,7 @@ async function tasksSave() {
 
 // -- wiring ---------------------------------------------------------------------------
 
-$("tasks-link").addEventListener("click", () => tasksShow());
-$("sessions-link").addEventListener("click", () => tasksClose());
-
-// The chat window may have signed in before this file ran.
+// The footer's workspace switcher lives in workspaces.js; this file only
+// registers that it may be asked to show or close. The chat window may have
+// signed in before this file ran.
 if (csrf) tasksSignedIn();

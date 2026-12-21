@@ -1453,15 +1453,40 @@ async def _api_extensions_impl(
 
     source = body.get("source")
     catalog = body.get("catalog")
+    archive = body.get("archive")
     trust = body.get("trust")
-    if (source is None) == (catalog is None):
+    if (source is not None) + (catalog is not None) + (archive is not None) != 1:
         writer.write(
-            _api_error(400, "invalid_request", "Provide either a source URL or a catalog id.")
+            _api_error(
+                400,
+                "invalid_request",
+                "Provide one of a source URL, an archive or a catalog id.",
+            )
         )
         return
     if trust is not None and not isinstance(trust, str):
         writer.write(_api_error(400, "invalid_request", "trust must be a fingerprint or null."))
         return
+
+    def send_untrusted(untrusted: extension_store.UntrustedKey) -> None:
+        writer.write(
+            _response(
+                409,
+                "Conflict",
+                content_type="application/json",
+                body=json.dumps(
+                    {
+                        "error": "untrusted_key",
+                        "detail": str(untrusted),
+                        "fingerprint": untrusted.fingerprint,
+                        "public_key": untrusted.public_key,
+                        "publisher": untrusted.publisher,
+                    }
+                ).encode("utf-8"),
+                headers={"Cache-Control": "no-store"},
+            )
+        )
+
     if catalog is not None:
         if not isinstance(catalog, str) or not catalog:
             writer.write(_api_error(400, "invalid_request", "A catalog id is required."))
@@ -1497,31 +1522,37 @@ async def _api_extensions_impl(
             writer.write(_api_error(400, "extension_error", str(error)))
             return
     else:
-        if not isinstance(source, str) or not source:
-            writer.write(_api_error(400, "invalid_request", "A source URL is required."))
-            return
         try:
-            installed = await asyncio.to_thread(
-                extension_store.install_from_url, state, source, trust=trust
-            )
-        except extension_store.UntrustedKey as untrusted:
-            writer.write(
-                _response(
-                    409,
-                    "Conflict",
-                    content_type="application/json",
-                    body=json.dumps(
-                        {
-                            "error": "untrusted_key",
-                            "detail": str(untrusted),
-                            "fingerprint": untrusted.fingerprint,
-                            "public_key": untrusted.public_key,
-                            "publisher": untrusted.publisher,
-                        }
-                    ).encode("utf-8"),
-                    headers={"Cache-Control": "no-store"},
+            if archive is not None:
+                if not isinstance(archive, str) or not archive:
+                    writer.write(_api_error(400, "invalid_request", "An archive is required."))
+                    return
+                try:
+                    archive_bytes = base64.b64decode(archive, validate=True)
+                except ValueError:
+                    writer.write(_api_error(400, "invalid_request", "archive: not base64"))
+                    return
+                if len(archive_bytes) > extension_store._MAX_ARCHIVE_BYTES:
+                    writer.write(
+                        _api_error(
+                            400, "invalid_request", "the archive is larger than the size limit"
+                        )
+                    )
+                    return
+                installed = await asyncio.to_thread(
+                    extension_store.install_archive, state, archive_bytes, trust=trust
                 )
-            )
+            else:
+                if not isinstance(source, str) or not source:
+                    writer.write(
+                        _api_error(400, "invalid_request", "A source URL is required.")
+                    )
+                    return
+                installed = await asyncio.to_thread(
+                    extension_store.install_from_url, state, source, trust=trust
+                )
+        except extension_store.UntrustedKey as untrusted:
+            send_untrusted(untrusted)
             return
         except extension_store.ExtensionError as error:
             writer.write(_api_error(400, "extension_error", str(error)))
