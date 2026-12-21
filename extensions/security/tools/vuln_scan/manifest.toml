@@ -13,7 +13,7 @@ description = """
 Run Nuclei against the URLs in `targets`, using the Nuclei installed on this \
 machine and its own template set. Returns a JSON document with the findings: \
 template id, name, severity and the matched URL. A copy is also written to the \
-Security panel's reports.
+Security workspace's reports.
 
 Only scan systems you own or are explicitly authorised to test: the scan sends \
 requests to every URL named. Templates that exploit or brute-force are part of \

@@ -79,7 +79,7 @@ the module makes for them.
   `NEUMAN_PUBLIC_NAME`. It is not a listener setting: it lets the page
   recommend one URL and check the certificate against it, while the socket
   keeps binding `bind:port` (D130).
-- **What is in force is readable, and only readable.** The administration page's
+- **What is in force is readable, and only readable.** The Manage Neuman workspace's
   **Network → Connections** page reports the bind and its family, the port,
   whether TLS is on, the name the deployment publishes and whether the
   certificate carries it, this host's interfaces and their link state, the
@@ -203,7 +203,7 @@ the branch's inbox, which any socket on the branch can post to (D63).
 **A report is an ordinary `/api` write, not a new link.** The chat window's
 `POST /api/reports` goes through the same client forward as every other read and
 write; the core stores the words, the snapshot and the screenshot, and appends
-one audit entry. The administration page reads the inbox and the picture through
+one audit entry. The Manage Neuman workspace reads the inbox and the picture through
 `/api/admin/reports`, the same forward with an administrator's session. There is
 no socket, no port and no outbound path from the appliance: the report stays in
 the database, and an administrator who copies it into a tracker is using their

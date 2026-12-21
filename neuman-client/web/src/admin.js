@@ -1,8 +1,10 @@
-// The administration page. Same origin as the client, same session as the
-// chat window: the client proxy holds the core cookie and this page only ever
+// Manage Neuman, as a workspace inside the chat window (D157). Same origin,
+// same session: the client proxy holds the core cookie and this module only
 // talks to `/api`. Nothing here is trusted by the server; every route re-checks
 // the administrator group, and every mutation is audited.
 "use strict";
+
+(() => {
 
 const $ = (id) => document.getElementById(id);
 let csrf = "";
@@ -14,6 +16,11 @@ function note(text, bad = false) {
   const box = $("msg");
   box.textContent = text || "";
   box.classList.toggle("bad", Boolean(bad));
+}
+
+function adminScrollTop() {
+  const view = $("admin-view");
+  if (view) view.scrollTop = 0;
 }
 
 function cell(value) {
@@ -168,7 +175,9 @@ async function api(method, path, body) {
     data = null;
   }
   if (response.status === 401) {
-    showLogin("Sign in to continue.");
+    if (typeof window.showLogin === "function") {
+      window.showLogin("Session ended. Sign in again.");
+    }
     throw new Error("signed out");
   }
   if (!response.ok) {
@@ -198,7 +207,6 @@ function applyAgentName(name) {
   const label = (name || "").trim() || "Neuman";
   $("admin-brand-mark").textContent = label.slice(0, 1).toUpperCase();
   $("admin-brand-name").textContent = label;
-  $("admin-login-title").textContent = `Manage ${label}`;
   document.title = `Manage ${label}`;
 }
 
@@ -267,43 +275,20 @@ $("admin-brand-name").addEventListener("keydown", (event) => {
   }
 });
 
-function showLogin(message = "") {
-  $("panel").classList.add("hidden");
-  $("login").classList.remove("hidden");
-  $("login-msg").textContent = message;
-  loadSetup();
-}
-
-// Show the appliance field only while this client has no address (D114).
-async function loadSetup() {
-  try {
-    const state = await api("GET", "/api/local");
-    const field = $("server");
-    if (!field) return;
-    field.classList.toggle("hidden", !state.setup);
-    if (!state.setup) field.value = "";
-  } catch {
-    // The configured case needs nothing here; a failed read must not stop the
-    // administrator from signing in.
-  }
-}
-
 function start(me) {
   csrf = me.csrf_token;
   // The account's theme, set in the chat window and carried by the identity
   // (D53). No `PALETTES` list here: the column's CHECK bounds the value, and
   // this page has no picker to validate for.
   document.documentElement.dataset.palette = me.interface.palette;
-  $("login").classList.add("hidden");
-  $("panel").classList.remove("hidden");
   $("who").textContent = me.account;
   $("who-initials").textContent = me.account.slice(0, 2);
   if (me.must_change_password) {
-    showLogin("Change your temporary password in the chat window first.");
+    note("Change your temporary password in the chat window first.", true);
     return;
   }
   if (!me.is_admin) {
-    showLogin("This account is not an administrator.");
+    note("This account is not an administrator.", true);
     return;
   }
   // The hash names the section, so a reload lands where the operator was. The
@@ -318,30 +303,11 @@ async function boot() {
     try {
       applyAgentName((await api("GET", "/api/brand")).name);
     } catch {
-      // Cosmetic: a name that cannot be read must not stop an operator signing in.
+      // Cosmetic: a name that cannot be read must not stop the workspace.
     }
     start(await api("GET", "/api/me"));
   } catch {
-    showLogin();
-  }
-}
-
-async function signIn() {
-  $("login-msg").textContent = "";
-  try {
-    const credentials = {
-      username: $("username").value,
-      password: $("password").value,
-    };
-    if ($("server") && !$("server").classList.contains("hidden")) {
-      credentials.server = $("server").value;
-    }
-    const body = await api("POST", "/api/login", credentials);
-    $("password").value = "";
-    start(body);
-  } catch (error) {
-    $("login-msg").textContent =
-      error.message === "unauthenticated" ? "Incorrect account or password." : error.message;
+    // The chat window owns sign-in; an expired session is handled there.
   }
 }
 
@@ -367,11 +333,11 @@ const loaders = {
 };
 
 function showTab(name, remember = true) {
-  for (const button of $("tabs").querySelectorAll("button")) {
+  for (const button of $("admin-tabs").querySelectorAll("button")) {
     button.setAttribute("aria-current", button.dataset.tab === name ? "page" : "false");
   }
   for (const section of document.querySelectorAll(".admin-section")) {
-    section.classList.toggle("hidden", section.id !== `tab-${name}`);
+    section.classList.toggle("hidden", section.id !== `admin-tab-${name}`);
   }
   note("");
   // `replaceState`, not `location.hash = name`: assigning the hash fires
@@ -383,7 +349,7 @@ function showTab(name, remember = true) {
   }
   // A section is a page, and the last one may have been scrolled: the new one
   // starts at its own head rather than at whatever pixel the old one was at.
-  window.scrollTo(0, 0);
+  adminScrollTop();
   // Usage is the one figure here that moves while the panel is open, so every
   // visit re-reads it: a remembered total would be from the first visit and
   // would look current (D69: a number with no timestamp is a rumour).
@@ -557,7 +523,7 @@ function paintBadges(items) {
     held.error = held.error || item.level === "error";
     counts.set(item.tab, held);
   }
-  for (const badge of $("tabs").querySelectorAll("[data-badge]")) {
+  for (const badge of $("admin-tabs").querySelectorAll("[data-badge]")) {
     const held = counts.get(badge.dataset.badge);
     badge.classList.toggle("hidden", !held);
     badge.classList.toggle("bad", Boolean(held && held.error));
@@ -1992,7 +1958,7 @@ async function openAccount(account) {
   note("");
   showAccountTab("overview");
   renderAccountHeader();
-  window.scrollTo(0, 0);
+  adminScrollTop();
   await refreshAccount();
 }
 
@@ -3202,26 +3168,26 @@ $("new-account").onclick = () => {
 // A disclosure rather than `role="menu"`: its items are ordinary buttons, so Tab
 // walks them and leaving closes the list, without a menu's arrow-key contract.
 function closeAccountMenu() {
-  const menu = $("account-menu");
+  const menu = $("admin-account-actions");
   if (menu.classList.contains("hidden")) return;
   // Only when focus is still inside: an item that opened a dialog has already
   // moved it, and hiding the item under focus would drop a keyboard reader.
   const holdsFocus = menu.contains(document.activeElement);
   menu.classList.add("hidden");
-  $("account-manage").setAttribute("aria-expanded", "false");
-  if (holdsFocus) $("account-manage").focus();
+  $("admin-account-actions-trigger").setAttribute("aria-expanded", "false");
+  if (holdsFocus) $("admin-account-actions-trigger").focus();
 }
-$("account-manage").onclick = () => {
-  if (!$("account-menu").classList.contains("hidden")) return closeAccountMenu();
-  $("account-menu").classList.remove("hidden");
-  $("account-manage").setAttribute("aria-expanded", "true");
+$("admin-account-actions-trigger").onclick = () => {
+  if (!$("admin-account-actions").classList.contains("hidden")) return closeAccountMenu();
+  $("admin-account-actions").classList.remove("hidden");
+  $("admin-account-actions-trigger").setAttribute("aria-expanded", "true");
 };
-$("account-menu").onclick = closeAccountMenu;
-$("account-menu-host").addEventListener("focusout", (event) => {
-  if (!$("account-menu-host").contains(event.relatedTarget)) closeAccountMenu();
+$("admin-account-actions").onclick = closeAccountMenu;
+$("admin-account-actions-host").addEventListener("focusout", (event) => {
+  if (!$("admin-account-actions-host").contains(event.relatedTarget)) closeAccountMenu();
 });
 document.addEventListener("click", (event) => {
-  if (!$("account-menu-host").contains(event.target)) closeAccountMenu();
+  if (!$("admin-account-actions-host").contains(event.target)) closeAccountMenu();
 });
 $("account-reset").onclick = resetPasswordDialog;
 $("account-disable").onclick = async () => {
@@ -4230,56 +4196,8 @@ function toolRow(tool) {
 
 async function loadTools() {
   const data = await api("GET", "/api/admin/toolkits");
-  $("toolkit-tiles").replaceChildren(
-    ...data.toolkits.map((toolkit) =>
-      tile({
-        stem: toolkit.id,
-        mark: toolkit.title,
-        label: toolkit.title,
-        caption: toolkit.enabled ? "enabled" : "enable",
-        added: toolkit.enabled,
-        badges: toolkit.publisher === "community" ? ["community"] : [],
-        title: toolkit.summary,
-        action: async () => toolkitDialog(toolkit),
-      })
-    )
-  );
-  $("builtin-tools").replaceChildren(...data.builtin.map(toolRow));
-}
-
-function toolkitDialog(toolkit) {
-  const body = [element("p", null, toolkit.summary), dialogHint(toolkit.description)];
-  if (toolkit.requires) {
-    const needs = element("p", "admin-hint");
-    const link = element("a", null, toolkit.requires.url);
-    link.href = toolkit.requires.url;
-    link.target = "_blank";
-    link.rel = "noreferrer";
-    needs.append(
-      `Each person using it needs ${toolkit.requires.name} installed on their own machine; ` +
-        "Neuman does not install it. Get it from ",
-      link
-    );
-    body.push(needs);
-  }
-  body.push(element("p", "admin-dialog-label", "Tools"), ...toolkit.tools.map(toolRow));
-  openDialog(toolkit.title, body, toolkit.enabled ? "Disable" : "Enable", async () => {
-    await api("PUT", `/api/admin/toolkits/${encodeURIComponent(toolkit.id)}`, {
-      enabled: !toolkit.enabled,
-    });
-    closeDialog();
-    // The role editor's list of grantable tools is the installed set, which
-    // this just changed.
-    catalogUI.tools = null;
-    baselineUI.loaded = false;
-    loaded.delete("roles");
-    await loadTools();
-    note(
-      toolkit.enabled
-        ? `${toolkit.title} disabled: its tools are withdrawn from everyone at their next step.`
-        : `${toolkit.title} enabled. Add its tools to a role to let people use them.`
-    );
-  });
+  const builtin = $("builtin-tools");
+  if (builtin) builtin.replaceChildren(...data.builtin.map(toolRow));
 }
 
 // -- extensions -------------------------------------------------------------
@@ -4358,10 +4276,15 @@ function extensionCard(extension, installed = true) {
   }
   heading.append(title, sub);
   if (installed) {
+    const actions = element("div", "ext-card-actions");
+    const manage = element("button", "admin-edit", "Manage");
+    manage.type = "button";
+    manage.onclick = () => extensionManageDialog(extension).catch((error) => note(error.message, true));
     const remove = element("button", "admin-edit", "Remove");
     remove.type = "button";
     remove.onclick = () => removeExtensionDialog(extension);
-    top.append(extensionMark(), heading, remove);
+    actions.append(manage, remove);
+    top.append(extensionMark(), heading, actions);
   } else {
     const install = button(
       "Install",
@@ -4409,8 +4332,120 @@ function extensionCard(extension, installed = true) {
     extensionFact("Tools", ...toolNodes),
     extensionFact("Signing key", keyCode)
   );
+  if (extension.workspace) {
+    facts.append(
+      extensionFact(
+        "Workspace",
+        element(
+          "span",
+          null,
+          `${extension.workspace.title} · ${extension.workspace.renderer} · needs ${extension.workspace.toolkit}`
+        )
+      )
+    );
+  }
   card.append(facts);
   return card;
+}
+
+async function extensionManageDialog(extension) {
+  const [toolkitData, baseline] = await Promise.all([
+    api("GET", "/api/admin/toolkits"),
+    loadBaseline(true),
+  ]);
+  const toolkits = (toolkitData.toolkits || []).filter((toolkit) =>
+    (extension.toolkits || []).includes(toolkit.id)
+  );
+  const roles = Object.keys(baseline.roles || {}).sort();
+  const toolkitState = new Map();
+  const roleChecks = new Map();
+  const body = [];
+  if (extension.summary) body.push(element("p", null, extension.summary));
+  if (extension.workspace) {
+    body.push(
+      element(
+        "p",
+        "admin-hint",
+        `Adds the ${extension.workspace.title} workspace to computers that install this extension.`
+      )
+    );
+  }
+  if (!toolkits.length) {
+    body.push(element("p", "admin-hint", "This extension adds no toolkits."));
+  }
+  for (const toolkit of toolkits) {
+    const card = element("div", "ext-manage-toolkit");
+    const head = element("label", "ext-manage-toggle");
+    const enabled = document.createElement("input");
+    enabled.type = "checkbox";
+    enabled.checked = Boolean(toolkit.enabled);
+    head.append(enabled, document.createTextNode(` Enable ${toolkit.title || toolkit.id}`));
+    card.append(head);
+    if (toolkit.requires) {
+      card.append(
+        element(
+          "p",
+          "admin-hint",
+          `Each person needs ${toolkit.requires.name} installed on their own machine; Neuman does not install it.`
+        )
+      );
+    }
+    const toolNames = (toolkit.tools || []).map((tool) => tool.name);
+    card.append(element("div", "admin-hint", `Tools: ${toolNames.join(", ") || "none"}`));
+    card.append(element("div", "admin-dialog-label", "Allowed roles"));
+    const roleRow = element("div", "ext-role-row");
+    const checks = new Map();
+    if (!roles.length) roleRow.append(element("span", "dim", "No roles exist yet."));
+    for (const role of roles) {
+      const fragment = baseline.roles[role] || {};
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.checked = toolNames.length > 0 && toolNames.every((name) => (fragment.tools || []).includes(name));
+      const label = element("label", "ext-role-check");
+      label.append(input, document.createTextNode(role));
+      roleRow.append(label);
+      checks.set(role, input);
+    }
+    card.append(roleRow);
+    toolkitState.set(toolkit.id, enabled);
+    roleChecks.set(toolkit.id, checks);
+    body.push(card);
+  }
+  openDialog(`Manage ${extension.title}`, body, "Save", async () => {
+    for (const toolkit of toolkits) {
+      const wanted = toolkitState.get(toolkit.id).checked;
+      if (wanted !== Boolean(toolkit.enabled)) {
+        await api("PUT", `/api/admin/toolkits/${encodeURIComponent(toolkit.id)}`, {
+          enabled: wanted,
+        });
+      }
+    }
+    await saveBaseline((draft) => {
+      draft.roles = draft.roles || {};
+      for (const toolkit of toolkits) {
+        const names = (toolkit.tools || []).map((tool) => tool.name);
+        for (const [role, input] of roleChecks.get(toolkit.id)) {
+          const fragment = draft.roles[role] || (draft.roles[role] = {});
+          const held = new Set(fragment.tools || []);
+          for (const name of names) {
+            if (input.checked) held.add(name);
+            else held.delete(name);
+          }
+          if (held.size) fragment.tools = [...held].sort();
+          else delete fragment.tools;
+        }
+      }
+    });
+    closeDialog();
+    catalogUI.tools = null;
+    baselineUI.loaded = false;
+    loaded.delete("roles");
+    loaded.delete("accounts");
+    loaded.delete("tools");
+    loaded.delete("extensions");
+    await loadExtensions();
+    note(`${extension.title} updated.`);
+  });
 }
 
 async function loadExtensions() {
@@ -4522,7 +4557,7 @@ async function finishExtensionInstall(extension) {
   const toolkits = (extension && extension.toolkits) || [];
   note(
     toolkits.length
-      ? `${title} installed. Enable its toolkits on the Tools page.`
+      ? `${title} installed. Open Manage to enable its toolkits and choose roles.`
       : `${title} installed.`
   );
 }
@@ -4601,7 +4636,7 @@ function removeExtensionDialog(extension) {
       element(
         "p",
         "admin-hint",
-        `Disable ${extension.enabled_toolkits.join(", ")} on the Tools page first.`
+        `Disable ${extension.enabled_toolkits.join(", ")} in Manage first.`
       )
     );
   }
@@ -4934,7 +4969,7 @@ async function loadModels() {
   const busy = presets.models.some((preset) => fetchBusy(preset.local));
   if (busy) {
     modelsUI.poll = setTimeout(() => {
-      if (!$("tab-models").classList.contains("hidden")) {
+      if (!$("admin-tab-models").classList.contains("hidden")) {
         loadModels().catch((error) => note(error.message, true));
       }
     }, 1500);
@@ -5843,7 +5878,7 @@ async function loadSessions() {
     ],
     build: () => sessionLog(session),
   }));
-  replace("sessions", expandingTable(["Title", "Account", "Created", "Tokens"], rows));
+  replace("admin-sessions", expandingTable(["Title", "Account", "Created", "Tokens"], rows));
 }
 
 // -- reports ----------------------------------------------------------------
@@ -5904,7 +5939,7 @@ async function loadReports() {
   // The inbox badge is the unread count, which is what the overview's
   // attention item names. Painting it from the list keeps the two in step even
   // when the operator arrives on this tab from a bookmark.
-  const badge = $("tabs").querySelector('[data-badge="reports"]');
+  const badge = $("admin-tabs").querySelector('[data-badge="reports"]');
   if (badge) {
     const count = Number(data.new) || 0;
     badge.textContent = count ? String(count) : "";
@@ -6242,16 +6277,7 @@ async function loadEvents() {
 
 // -- wiring -----------------------------------------------------------------
 
-$("login-go").onclick = signIn;
-for (const id of ["username", "password"]) {
-  $(id).onkeydown = (event) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      signIn();
-    }
-  };
-}
-$("tabs").addEventListener("click", (event) => {
+$("admin-tabs").addEventListener("click", (event) => {
   const button = event.target.closest("button[data-tab]");
   if (!button) return;
   // The rail names the roster, so it leads there from inside an account as well.
@@ -6259,24 +6285,12 @@ $("tabs").addEventListener("click", (event) => {
   showTab(button.dataset.tab);
 });
 
-// The collapse is one attribute on the root element that the stylesheet reads,
-// so there is no second idea of "is it narrow" in JavaScript to disagree with
-// the CSS.
-$("rail-toggle").addEventListener("click", () => {
-  const root = document.documentElement;
-  const compact = root.dataset.rail === "compact";
-  root.dataset.rail = compact ? "expanded" : "compact";
-  const label = compact ? "Collapse navigation" : "Expand navigation";
-  $("rail-toggle").setAttribute("aria-expanded", String(compact));
-  $("rail-toggle").title = label;
-  $("rail-toggle").setAttribute("aria-label", label);
-});
-
 // A hash edited by hand, or a link into the page, is the one case `showTab` did
-// not write itself; it answers to it rather than ignoring it.
+// not write itself; it answers to it rather than ignoring it, while the admin
+// workspace is the one on screen.
 window.addEventListener("hashchange", () => {
   const name = location.hash.slice(1);
-  if (loaders[name] && !$("panel").classList.contains("hidden")) showTab(name, false);
+  if (loaders[name] && document.body.dataset.workspace === "admin") showTab(name, false);
 });
 
 for (const node of document.querySelectorAll("[data-tip]")) armTip(node, node.dataset.tip);
@@ -6355,4 +6369,14 @@ $("machine-search").addEventListener("input", (event) => {
   renderMachines();
 });
 
-boot();
+let adminStarted = false;
+
+window.AdminWorkspace = {
+  show() {
+    if (adminStarted) return;
+    adminStarted = true;
+    boot();
+  },
+};
+
+})();

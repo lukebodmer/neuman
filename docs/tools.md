@@ -91,11 +91,10 @@ Four things about this table explain its shape:
 ## Toolkits
 
 Most tools are **built in**: every appliance has them, and a role decides who
-may use them. A tool useful to some deployments and noise to the rest ships in a
-**toolkit** instead, a file in `toolkits/` naming the tools it holds, and an
-administrator turns it on for the whole appliance from the **Tools** page of the
-administration interface (D101). Blender was the first, and 3D Slicer follows the
-same shape:
+may use them. A capability useful to some deployments and noise to the rest is
+a **toolkit** in an extension (D101, D158): a file in the bundle's `toolkits/`
+naming the tools it holds, plus their manifests and programs. Blender, 3D
+Slicer and the Security scanners are extension bundles in the release catalog:
 
 ```toml
 [toolkit]
@@ -115,27 +114,22 @@ url = "https://www.blender.org/download/"
 exec = "neuman-blender-host"  # resolved like a manifest's `exec`, never a path
 ```
 
-A toolkit has three states, the way a model preset does. One an extension adds
-(D150, below) is first **installed** on the server and on the machine that runs
-its tools; the next two states are the same for a shipped toolkit:
+A toolkit has three states, the way a model preset does:
 
 | State | Where it is | Who decides |
 |---|---|---|
-| **Shipped** | the release: the toolkit file, its tools' manifests and programs, on the server and every client | Neuman, by review |
-| **Installed** | an extension's signed bundle, on the server and on the client that runs its tools | the people who own each machine |
-| **Enabled** | the baseline's `toolkits` | an administrator, on the Tools page |
-| **Granted** | a role's `tools`, as for any tool | an administrator, on the role |
+| **Installed** | an extension's signed bundle, on the appliance and on the computer that runs its tools | the administrator on the appliance; the person on their computer |
+| **Enabled** | the baseline's `toolkits` | an administrator, from the extension's **Manage** dialog in Extensions |
+| **Granted** | a role's `tools`, as for any tool | an administrator, in the same dialog or on the role |
 
 The name *package* is reserved for software packages (Nix, Ubuntu, Python):
 the group of tools an operator enables is a toolkit (D149).
 
-**Enabling downloads nothing and grants nothing.** A shipped toolkit's code is
-already on every client, so the server only chooses among programs a client
-already trusts (D3); an extension's toolkit is on the client because the person
-installed it there, never because the server sent it. Granted tools in a
-disabled toolkit are refused as `toolkit_not_enabled` at the next step, and the
-roles that name them keep the names, so enabling the toolkit again restores what
-they said.
+**Enabling downloads nothing and grants nothing.** The extension's toolkit is
+on the computer because the person installed the bundle there, never because
+the server sent it (D3). Granted tools in a disabled toolkit are refused as
+`toolkit_not_enabled` at the next step, and the roles that name them keep the
+names, so enabling the toolkit again restores what they said.
 
 **What a toolkit needs on a person's machine is theirs to install.** `requires`
 names it. The client checks on every dispatch, so installing it needs no
@@ -164,33 +158,34 @@ narrowing like any other and never a grant.
 
 ## Extensions
 
-A toolkit the release does not carry arrives as an **extension**: a signed
-bundle installed by a person on each machine that will hold it (D150). An
-extension contains a manifest (`extension.toml`), zero or more toolkits,
-their tool manifests and programs in `bin/`, optionally docs and task recipes.
-Extension-contributed workspaces are a
-declarative contribution for the next contract version (D151, D157); a
-`[panel]` table shipped with 0.5.2 is still read for compatibility but the
-client no longer opens panels. It is not a plugin: nothing in the core imports
-it, no code of it runs in the server or the browser page, and there is no
-in-process hook.
+Optional capabilities arrive as **extensions**: signed bundles installed by a
+person on each machine that will hold them (D150, D158). Core Neuman ships a
+fixed set of tools; Blender, 3D Slicer and the Security scanners are extension
+bundles in the release catalog, not built-in toolkits. An extension contains a
+manifest (`extension.toml`), zero or more toolkits, their tool manifests and
+programs in `bin/`, optionally docs and task recipes, and optionally a
+declarative `[workspace]` contribution (id, title, client-owned `renderer`,
+gating `toolkit`). It is not a plugin: nothing in the core imports it, no code
+of it runs in the server or the browser page, and there is no in-process hook.
 
-**Installed in two places, by the people who own them.** `neuman-admin
-extension install <dir>`, the administration page's **Extensions** tab, or
-`POST /admin/extensions` installs the bundle on the server, which reads its
-manifests so the gate and the catalog know it. The admin page offers
-the **release catalog** (D153) — signed bundles shipped with this appliance and
-listed by `GET /admin/extensions` under `available` — with a one-step
-**Install**; **Install from file** uploads a `.tar.gz` instead. Both paths
-verify the signature before anything is stored, and a bundle outside the
-catalog's signed release content prompts for its signing-key fingerprint when
-the key is new. `neuman-client extension install <dir>` (or the Extensions workspace in the
-window) puts the same bundle on the client, which is where its programs run.
-The client package carries the same release catalog, so the Extensions
-workspace offers a one-click **Install** for those bundles; it can also
-download one from the publisher's `source` URL on the person's own network or
-take a local `.tar.gz` through **Install from file**, and verifies it itself.
-The server never sends a bundle to a client.
+**Installed in two places, by the people who own them.** The administration
+workspace's **Extensions** tab is the only admin surface for add-ons:
+`neuman-admin extension install <dir>`, `POST /admin/extensions`, or the tab's
+catalog installs a bundle on the appliance, which reads its manifests so the
+gate and the catalog know it. The **release catalog** (D153) lists the signed
+bundles shipped with this appliance (`blender`, `slicer`, `security`); the tab
+offers **Install** and **Install from file** (a `.tar.gz`), verifies the
+signature, and prompts for a new signing key's fingerprint. Installing an
+extension lets the admin **Manage** it on the same tab: enable/disable its
+toolkits and choose the roles allowed to use its tools. The separate **Tools**
+tab is only a read-only Core tools reference for the built-in set.
+`neuman-client extension install <dir>` (or the client Extensions workspace)
+puts the same bundle on the computer, which is where its programs run. The
+client package carries the same release catalog, so the Extensions workspace
+offers a one-click **Install** for those bundles; it can also download one
+from the publisher's `source` URL on the person's own network or take a local
+`.tar.gz` through **Install from file**, and verifies it itself. The server
+never sends a bundle to a client.
 
 **Signature and trust.** Every file except `extension.sig` is hashed into one
 digest; the digest, id and version are signed with Ed25519. `extension.sig`
@@ -214,17 +209,19 @@ There is no function of the protocol by which the server supplies a manifest
 
 **The catalog.** The appliance answers `GET /api/extensions` with the
 extensions offered to the signed-in account: the extension is installed on the
-server, its toolkit is enabled, and one of that toolkit's tools is granted to
-the account. The entry is metadata only — title, publisher, version,
-fingerprint, source URL — never the bundle.
+appliance, its toolkit is enabled, and one of that toolkit's tools is granted
+to the account. The entry is metadata only — title, publisher, version,
+fingerprint, source URL, workspace declaration and required programs — never
+the bundle.
 
-**One library: the Extensions workspace (D157).** The client's top-level places
-are workspaces — Chat, Tasks, Security and Extensions — switched from the rail
-foot. The Extensions workspace shows the extensions the appliance offers this
-account plus any already installed on this computer; an extension the operator
-did not enable and grant is simply absent. Its rail holds All extensions,
-Installed and Available filters over one search box; the main view is a grid
-of cards, each with a symbol, title, publisher, description, what it adds, and
+**One library: the Extensions workspace (D157, D158).** The client's built-in
+workspaces are Chat, Tasks, Extensions and Manage Neuman, switched from the
+rail foot; extension-contributed workspaces join them. The Extensions workspace
+shows the extensions the appliance offers this account plus any already
+installed on this computer; an extension the operator did not enable and grant
+is simply absent. Its rail holds All extensions, Installed and Available
+filters over one search box; the main view is a grid of cards, each with a
+symbol, title, publisher, description, what it adds, any required program, and
 one button that is **Install** when available and **Uninstall** when installed.
 Installed cards are accent-tinted with an Installed pill; available cards are
 neutral with an Available pill. There is no separate installed-workspaces page
@@ -234,16 +231,17 @@ local copy; both are handled by the client, not forwarded, and the trust card
 appears when a key is new. No extension code runs in the page: the client owns
 the rendering, stylesheet and CSP.
 
-**The Security workspace is built in (D155, D157).** The Security workspace
-renders the Security extension's reports from the extension's data directory
-(`<state>/extensions-data/<id>/`, passed to its tools as
-`NEUMAN_EXTENSION_DATA_DIR`). Known report shapes (`net_scan` and `vuln_scan`)
-are drawn as a network-health view — summary counts, findings by severity,
-devices and ports, attack surface and scan coverage — with the raw JSON and
-Markdown files kept in a collapsed disclosure; an unknown report falls back to
-the text view. The workspace stays in the rail when the scanner pack is absent
-and shows the step to install it. No extension JavaScript or in-page hook is
-added.
+**Extension workspaces are declarative (D151, D158).** An extension may declare
+one `[workspace]` in its manifest; the client adds it to the switcher when the
+bundle is installed on this computer and offered by the appliance. The
+Security extension declares `renderer = "reports"` and gates on its
+`security_net` toolkit; the client's `reports` renderer draws a network-health
+view from the extension's data directory (`<state>/extensions-data/<id>/`,
+passed to its tools as `NEUMAN_EXTENSION_DATA_DIR`) — summary counts, findings
+by severity, devices and ports, attack surface and scan coverage — with the raw
+JSON and Markdown kept in a collapsed disclosure. Uninstalling the extension
+or losing the grant removes the workspace. No extension JavaScript or in-page
+hook is added.
 
 **An extension's data is outside its directory.** The digest covers the bundle,
 so reports written inside it would fail verification at the next start. The
@@ -523,7 +521,7 @@ window. Each step produces a different kind of result: a listing, search hits
 grouped by file, a diff, a command's output, a screenshot.
 
 **Before you send it**, give your account a role that grants the tools. Create
-one under **Roles** in the administration page:
+one under **Roles** in the Manage Neuman workspace:
 
 ```json
 "tour": {
@@ -691,14 +689,13 @@ outage; a silently present malformed one is worse.
    the read is checked against read even though the tool can write — `browse`
    is the shipped case (`open_path` vs `shot`'s `path`).
 6. Grant it in a role. Reach is derived: a tool declaring `needs = ["network"]`
-   also needs `policy.network = "any"`, or it is not offered. A tool not every
-   deployment wants goes in a toolkit instead of the built-in set: add it to a
-   file in `tools/toolkits/`, with `requires` for any program the person must
-   install and `host` for a companion the client should start. A tool the
-   release should not carry at all goes in an extension's `tools/<name>/` with
-   its manifest, and its program in that extension's `bin/` (D150); the
-   extension's declarative UI contribution can give it a workspace view (D151,
-   D157); the Security workspace is built in.
+   also needs `policy.network = "any"`, or it is not offered. A capability not
+   every deployment wants goes in an extension's `toolkits/` and `tools/<name>/`
+   with its manifest and program in that extension's `bin/` (D150, D158), with
+   `requires` for any program the person must install and `host` for a
+   companion the client should start. The extension's declarative `[workspace]`
+   contribution can give it a workspace view (D151, D157); Security is an
+   example.
 7. Test it against the real transport. Two of the most serious bugs in this
    tree, a capability that reached nothing anywhere and a model client that
    never sent its API key, passed every test that existed, because the only
@@ -718,7 +715,7 @@ user's reach.
 | Path | What | Mode |
 |---|---|---|
 | `state/` | Server state; `state/policies/` holds the per-account overrides | `0750` |
-| `state/secrets/` | Provider keys entered in the administration page, one `0600` file each, never in a backup (D77) | `0700` |
+| `state/secrets/` | Provider keys entered in the Manage Neuman workspace, one `0600` file each, never in a backup (D77) | `0700` |
 | `backups/` | `pg_dump` output: the whole database, including the audit chain. The most sensitive artifact here, and the one most likely to be copied somewhere careless | `0700` |
 | `models/` | Model weights, written only by `neuman-fetch`, with `.verified/` recording each file it hashed. Beside the appliance's other state rather than in a home directory, because they belong to the appliance: a second account uses the same model, and deleting a user should not take the weights (N52) | `0770` |
 | `state/runtime.json` | What `neuman-runtime` should run: the local models the database names, written by the server on every change (D78) | `0640` |
@@ -755,6 +752,6 @@ the file is emptied rather than left looking like content (N109).
 - [`networking.md`](networking.md): every link a dispatch uses
 - [`context.md`](context.md): what happens when tool output fills the context
 - [`decisions.md`](decisions.md): D2, D3, D13, D23, D26, D28, D31, D42, D50,
-  D55, D56, D57, D59, D98, D100, D101, D102, D149, D150, D151, D157
+  D55, D56, D57, D59, D98, D100, D101, D102, D149, D150, D151, D157, D158
 - [`gotchas.md`](gotchas.md): every observed failure. Read before changing a
   boundary

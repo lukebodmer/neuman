@@ -4215,11 +4215,6 @@ def test_the_sign_in_button_wears_the_public_sites_pill():
             r"#login button\s*\{([^}]*)\}",
             r"#login button\.primary\s*\{([^}]*)\}",
         ),
-        (
-            "admin.css",
-            r"body\.admin \.admin-login button\s*\{([^}]*)\}",
-            r"body\.admin \.admin-login button\.primary\s*\{([^}]*)\}",
-        ),
     ):
         css = (WEB / sheet).read_text()
 
@@ -5341,20 +5336,18 @@ def test_each_document_loads_the_palette_and_only_its_own_layout():
     because the task view inside it has its own (D99).
     """
 
-    links = {}
-    for page in ("index.html", "admin.html"):
-        markup = (WEB / page).read_text()
-        links[page] = re.findall(r'<link rel="stylesheet" href="[^"]*?([^"/]+\.css)"', markup)
-
-    assert links["index.html"] == [
+    markup = (WEB / "index.html").read_text()
+    links = re.findall(r'<link rel="stylesheet" href="[^"]*?([^"/]+\.css)"', markup)
+    assert links == [
         "palette.css",
         "neuman.css",
         "workspaces.css",
         "tasks.css",
         "security.css",
         "extensions.css",
-    ], links["index.html"]
-    assert links["admin.html"] == ["palette.css", "admin.css"], links["admin.html"]
+        "admin.css",
+    ], links
+    assert not (WEB / "admin.html").exists(), "the separate administration document is back"
 
 
 def test_the_administration_page_wears_the_accounts_theme():
@@ -5434,7 +5427,7 @@ def test_an_expanding_row_is_the_control():
 
     script = (WEB / "admin.js").read_text()
     css = (WEB / "admin.css").read_text()
-    markup = (WEB / "admin.html").read_text()
+    markup = (WEB / "index.html").read_text()
 
     helper = re.search(r"function expandable\(row, toggle, build\)\s*\{(.*?)\n\}", script, re.S)
     assert helper, "expandable() is gone; this test would pass vacuously"
@@ -5466,7 +5459,7 @@ def test_an_account_opens_from_its_row():
     """
 
     script = (WEB / "admin.js").read_text()
-    markup = (WEB / "admin.html").read_text()
+    markup = (WEB / "index.html").read_text()
 
     assert "row.onclick = () => openAccount(account)" in script, "a row does not open"
     assert '"admin-row-toggle admin-account-name"' in script, "no keyboard target"
@@ -5488,17 +5481,19 @@ def test_an_accounts_actions_sit_behind_one_manage_control():
     """
 
     script = (WEB / "admin.js").read_text()
-    markup = (WEB / "admin.html").read_text()
+    markup = (WEB / "index.html").read_text()
     css = (WEB / "admin.css").read_text()
 
-    menu = re.search(r'<div id="account-menu".*?\n\s*</div>', markup, re.S)
+    menu = re.search(r'<div id="admin-account-actions".*?\n\s*</div>', markup, re.S)
     assert menu, "the account menu is gone; this test would pass vacuously"
     for action in ("account-reset", "account-admin", "account-disable"):
         assert f'id="{action}"' in menu.group(0), f"{action} is outside the menu"
     assert 'aria-expanded="false"' in markup, "the trigger does not announce its state"
 
     assert 'addEventListener("focusout"' in script, "tabbing away leaves the menu open"
-    assert '$("account-menu").onclick = closeAccountMenu' in script, "an item leaves it open"
+    assert '$("admin-account-actions").onclick = closeAccountMenu' in script, (
+        "an item leaves it open"
+    )
     escape = re.search(
         r'if \(event\.defaultPrevented \|\| event\.key !== "Escape"\) return;\s*closeAccountMenu\(\)',
         script,
@@ -5507,40 +5502,23 @@ def test_an_accounts_actions_sit_behind_one_manage_control():
 
     # Red belongs to shutting someone out, and not to letting them back in.
     assert 'classList.toggle("bad", !account.disabled)' in script
-    assert "body.admin .admin-menu button.bad" in css, "the page's button rule outranks red"
+    assert "body.workspace-admin .admin-menu button.bad" in css, (
+        "the page's button rule outranks red"
+    )
 
 
-def test_the_admin_rail_folds_from_the_chat_windows_grip():
-    """One shape for one act: a circle at mid height, straddling the rail's edge.
+def test_the_admin_workspace_uses_the_shared_rail():
+    """Manage Neuman is a workspace now, not a page with its own rail (D157)."""
 
-    The rail is sticky, so it is a stacking context and the grip's own `z-index`
-    means nothing outside it. The rail has to sit above the sticky page head, or
-    the head paints over the half of the circle that overhangs the edge.
-    """
+    markup = (WEB / "index.html").read_text()
+    styles = (WEB / "admin.css").read_text()
 
-    markup = (WEB / "admin.html").read_text()
-    css = (WEB / "admin.css").read_text()
-    script = (WEB / "admin.js").read_text()
-
-    rail = re.search(r'<aside class="admin-rail".*?</aside>', markup, re.S)
-    assert rail, "the rail is gone; this test would pass vacuously"
-    assert 'id="rail-toggle"' in rail.group(0), "the grip is outside the rail"
-    assert 'aria-expanded="true"' in rail.group(0), "the grip does not announce its state"
-    assert 'setAttribute("aria-expanded", String(compact))' in script
-
-    grip = re.search(r"body\.admin button\.admin-rail-toggle \{(.*?)\}", css, re.S)
-    assert grip, "the grip has no rule; this test would pass vacuously"
-    for declaration in ("top: 50%", "right: -14px", "width: 28px", "border-radius: 50%"):
-        assert declaration in grip.group(1), f"the grip lost `{declaration}`"
-
-    def layer(selector):
-        rule = re.search(rf"^{re.escape(selector)} \{{(.*?)^\}}", css, re.S | re.M)
-        assert rule, f"{selector} has no rule; this test would pass vacuously"
-        found = re.search(r"z-index:\s*(\d+)", rule.group(1))
-        assert found, f"{selector} has no z-index"
-        return int(found.group(1))
-
-    assert layer(".admin-rail") > layer(".admin-page-head"), "the page head covers the grip"
+    assert 'id="admin-list"' in markup
+    assert 'id="admin-view"' in markup
+    assert 'class="admin-rail"' not in markup, "the separate administration rail is back"
+    assert 'id="rail-toggle"' not in markup, "the separate rail grip is back"
+    assert "body.workspace-admin #new" in styles
+    assert "body.workspace-admin #sessions-find" in styles
 
 
 def test_an_override_is_edited_on_purpose_and_can_be_abandoned():
@@ -5551,7 +5529,7 @@ def test_an_override_is_edited_on_purpose_and_can_be_abandoned():
     """
 
     script = (WEB / "admin.js").read_text()
-    markup = (WEB / "admin.html").read_text()
+    markup = (WEB / "index.html").read_text()
 
     editing = re.search(r"function setEditing\(.*?\n\}", script, re.S)
     assert editing, "setEditing() is gone; this test would pass vacuously"
@@ -6502,7 +6480,7 @@ def test_opening_an_account_swaps_the_list_for_a_page_of_its_own():
     """
 
     script = (WEB / "admin.js").read_text()
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
 
     match = re.search(r"async function openAccount\(account\)\s*\{(.*?)\n\}", script, re.S)
     assert match, "openAccount() is gone; this test would pass vacuously"
@@ -6583,7 +6561,7 @@ def test_a_new_account_is_a_dialog_not_a_card_that_never_goes_away():
     """
 
     script = (WEB / "admin.js").read_text()
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
 
     assert 'id="new-account"' in page, "there is no button to open the dialog"
     assert 'id="dialog"' in page, "there is no dialog"
@@ -6598,7 +6576,7 @@ def test_the_tabs_are_the_layers_rather_than_one_policy_document():
     place, and the raw baseline editor is gone.
     """
 
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
     for tab in (
         "overview",
         "accounts",
@@ -6629,11 +6607,11 @@ def test_the_rail_is_the_page_map_and_says_where_you_are():
     would fetch the section twice and leave a second overview watcher running.
     """
 
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
     script = (WEB / "admin.js").read_text()
 
     tabs = re.findall(r'data-tab="([a-z]+)"', page)
-    sections = re.findall(r'id="tab-([a-z]+)"', page)
+    sections = re.findall(r'id="admin-tab-([a-z]+)"', page)
     assert tabs, "no tabs found; this test would pass vacuously"
     assert len(tabs) == len(set(tabs)), "a tab is declared twice"
     assert set(tabs) == set(sections), (
@@ -6677,7 +6655,7 @@ def test_the_rail_carries_the_attention_items_to_their_sections():
     tab with no host is an item whose destination silently loses its mark.
     """
 
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
     script = (WEB / "admin.js").read_text()
 
     labels = re.search(r"const tabLabels = \{(.*?)\n\};", script, re.S)
@@ -6857,7 +6835,7 @@ def test_the_models_section_is_a_switch_and_its_tiles():
     than a control parked at an edge.
     """
 
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
     script = (WEB / "admin.js").read_text()
     styles = (WEB / "admin.css").read_text()
 
@@ -6873,9 +6851,9 @@ def test_the_models_section_is_a_switch_and_its_tiles():
     where = _function(script, "rememberedWhere")
     assert '=== "cloud" ? "cloud" : "local"' in where, "the section does not open here"
 
-    rule = re.search(r"body\.admin \.admin-where \{([^}]*)\}", styles)
+    rule = re.search(r"body\.workspace-admin \.admin-where \{([^}]*)\}", styles)
     assert rule and "width: 100%" in rule.group(1), "the switch is not the card's width"
-    button = re.search(r"body\.admin \.admin-where button \{([^}]*)\}", styles)
+    button = re.search(r"body\.workspace-admin \.admin-where button \{([^}]*)\}", styles)
     assert button and "flex: 1" in button.group(1), "the answers do not share the width"
 
 
@@ -6989,7 +6967,7 @@ def test_a_baseline_save_sends_the_document_it_was_based_on():
 def test_the_account_page_shows_roles_in_force_and_has_no_baseline_editor():
     """The grant is a role; the baseline has no account policy editor."""
 
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
     script = (WEB / "admin.js").read_text()
 
     overview = re.search(r"function renderAccountOverview\(\)\s*\{(.*?)\n\}", script, re.S)
@@ -7041,9 +7019,9 @@ def test_new_account_offers_role_presets_and_previews_them():
 
 
 def test_the_prompt_has_its_own_tab():
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
     script = (WEB / "admin.js").read_text()
-    assert 'id="tab-prompt"' in page, "there is no prompt tab"
+    assert 'id="admin-tab-prompt"' in page, "there is no prompt tab"
     assert 'id="prompt"' in page, "the prompt is gone"
     assert "async function loadPrompt()" in script, "the prompt has no loader"
     assert 'api("PUT", "/api/admin/prompt"' in script, "the prompt cannot be saved"
@@ -7061,7 +7039,7 @@ def test_the_window_is_branded_with_the_appliances_name():
 
     page = (WEB / "index.html").read_text()
     script = (WEB / "neuman.js").read_text()
-    admin = (WEB / "admin.html").read_text()
+    admin = (WEB / "index.html").read_text()
     admin_script = (WEB / "admin.js").read_text()
 
     assert 'id="login-title"' in page, "the sign-in heading has no id to brand"
@@ -7089,29 +7067,26 @@ def test_the_administration_page_is_reached_from_the_rail():
 
     page = (WEB / "index.html").read_text()
     script = (WEB / "neuman.js").read_text()
-    admin = (WEB / "admin.html").read_text()
+    workspaces = (WEB / "workspaces.js").read_text()
+    admin = (WEB / "index.html").read_text()
     admin_script = (WEB / "admin.js").read_text()
 
     rail = re.search(r'<aside id="sessions".*?</aside>', page, re.S).group(0)
     nav = re.search(r'<nav id="settings-nav".*?</nav>', page, re.S).group(0)
-    # The element, not its opening tag as it happens to be written: the door
-    # carries a `class="hidden"` the script toggles, so pinning the literal tag
-    # made this fail over an attribute that has nothing to do with the claim.
-    door = re.search(r'<a\b[^>]*\bid="admin-link"[^>]*>', rail)
-    assert door and 'href="/admin.html"' in door.group(0), "the rail has no door"
+    door = re.search(r'<button\b[^>]*\bid="admin-link"[^>]*>', rail)
+    assert door, "the rail has no Manage workspace entry"
     assert "admin-link" not in nav, "the appliance is back among the account's tabs"
 
-    # The row, not only the link, or a non-administrator gets an empty footer.
-    # It holds Tasks for everyone and Manage for operators, so the row is shown
-    # unconditionally and only the Manage link is gated — hiding the row for a
-    # non-operator would hide the one door they do have.
     assert '<div id="sessions-foot" class="hidden">' in rail
     assert '$("sessions-foot").classList.remove("hidden")' in script
     assert '$("admin-link").classList.toggle("hidden", !isAdmin)' in script
+    assert 'if (!isAdmin && typeof workspaceCurrent === "function"' in script
+    assert 'workspaceSwitch("admin")' in workspaces
 
     assert '$("admin-link-label").textContent = `Manage ${label}`' in script
     assert "<span>manage</span>" in admin, "the page's subtitle says something else"
     assert "document.title = `Manage ${label}`" in admin_script
+    assert "AdminWorkspace" in admin_script
 
 
 def test_the_prompt_tab_shows_the_composed_prompt():
@@ -7123,7 +7098,7 @@ def test_the_prompt_tab_shows_the_composed_prompt():
     what the gate does. What an operator can edit is the free text above it.
     """
 
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
     script = (WEB / "admin.js").read_text()
     assert 'id="compose-account"' in page, "the composed prompt takes no account"
     assert 'id="composed-sections"' in page, "there is nowhere to render the sections"
@@ -7140,14 +7115,14 @@ def test_the_prompt_tab_shows_the_composed_prompt():
 def test_a_list_page_keeps_its_controls_off_the_table():
     """Search and the new button float above the card, the count below it."""
 
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
 
     for tab, search, new in (
         ("accounts", "account-search", "new-account"),
         ("roles", "role-search", "new-role"),
         ("groups", "group-search", "new-group"),
     ):
-        section = re.search(rf'<section id="tab-{tab}".*?</section>', page, re.S).group(0)
+        section = re.search(rf'<section id="admin-tab-{tab}".*?</section>', page, re.S).group(0)
         assert "admin-page-head" not in section, f"{tab} has its page head back"
         toolbar = section.index('<div class="admin-toolbar">')
         card = section.index('<div class="admin-card admin-list-card">')
@@ -7160,13 +7135,13 @@ def test_a_list_page_keeps_its_controls_off_the_table():
 
 
 def test_the_arrows_appear_only_when_there_is_a_second_page():
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
     script = (WEB / "admin.js").read_text()
     body = re.search(r"function renderAccountPager\(.*?\n\}", script, re.S).group(0)
 
     # The Accounts section's pager, not the first pager on the page: Machines has
     # a count of its own now, and an unscoped match reads that one.
-    accounts = re.search(r'<section id="tab-accounts".*?</section>', page, re.S).group(0)
+    accounts = re.search(r'<section id="admin-tab-accounts".*?</section>', page, re.S).group(0)
     pager = re.search(r'<div class="admin-pager">(.*?)</div>', accounts, re.S).group(1)
     order = [pager.index(f'id="accounts-{part}"') for part in ("page", "prev", "next")]
     assert order == sorted(order), "the arrows do not follow the range"
@@ -7187,7 +7162,7 @@ def test_a_slow_roster_answer_does_not_paint_over_a_newer_one():
 
 
 def test_the_rail_reads_accounts_roles_groups():
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
 
     rail = [page.index(f'data-tab="{tab}"') for tab in ("accounts", "roles", "groups")]
     assert rail == sorted(rail), "the rail is out of order"
@@ -7203,11 +7178,11 @@ def test_the_network_is_two_pages_with_their_actions_on_the_cards():
     card's title and leave the action in a second place.
     """
 
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
     script = (WEB / "admin.js").read_text()
 
     for tab in ("connections", "machines"):
-        section = re.search(rf'<section id="tab-{tab}".*?</section>', page, re.S)
+        section = re.search(rf'<section id="admin-tab-{tab}".*?</section>', page, re.S)
         assert section, f"the {tab} section is gone"
         markup = section.group(0)
         assert "admin-page-head" not in markup, f"{tab} has its page head back"
@@ -7254,7 +7229,7 @@ def test_the_connections_page_draws_the_certificate_and_the_host():
     list cannot: link state, default routes and the resolver.
     """
 
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
     script = (WEB / "admin.js").read_text()
 
     assert 'id="connections-certificate"' in page
@@ -7284,7 +7259,7 @@ def test_the_connections_page_generates_the_deployment_it_reports():
     declared name first, because that was the missing fact.
     """
 
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
     script = (WEB / "admin.js").read_text()
 
     assert 'id="connections-setup"' in page
@@ -7337,7 +7312,7 @@ def test_the_machines_page_shows_the_handshake_and_the_shape_floor():
     accepts (D111, N145).
     """
 
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
     script = (WEB / "admin.js").read_text()
 
     assert 'id="machines-floor"' in page
@@ -7362,7 +7337,7 @@ def test_the_machines_page_scans_as_a_list_and_opens_one_editor():
     The note's purpose is stated where it is edited (D112).
     """
 
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
     script = (WEB / "admin.js").read_text()
 
     assert 'id="machine-search"' in page
@@ -7380,13 +7355,13 @@ def test_the_machines_page_scans_as_a_list_and_opens_one_editor():
 def test_a_group_is_authored_on_the_groups_tab():
     """D85: roles and members are one dialog, and the Roles tab only defines roles."""
 
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
     script = (WEB / "admin.js").read_text()
 
-    roles = re.search(r'<section id="tab-roles".*?</section>', page, re.S).group(0)
+    roles = re.search(r'<section id="admin-tab-roles".*?</section>', page, re.S).group(0)
     assert "<h2>Role grants</h2>" not in roles, "grants are still on the Roles tab"
 
-    groups = re.search(r'<section id="tab-groups".*?</section>', page, re.S).group(0)
+    groups = re.search(r'<section id="admin-tab-groups".*?</section>', page, re.S).group(0)
     assert 'id="new-group"' in groups and 'id="group-search"' in groups
 
     assert "prompt(" not in script.split("// -- groups")[1].split("// -- the baseline")[0], (
@@ -7425,7 +7400,7 @@ def test_the_member_picker_lists_accounts_before_a_letter_is_typed():
 def test_explanations_are_tooltips():
     """D85: a section's explanation sits behind a `?`, reachable by keyboard."""
 
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
     script = (WEB / "admin.js").read_text()
 
     assert "A group is how roles reach" not in page, "an explanation is back on the page"
@@ -7436,12 +7411,11 @@ def test_explanations_are_tooltips():
     assert 'id="tip"' in page, "the tooltip has nowhere to draw"
 
 
-def test_back_to_accounts_uses_the_rail_arrow():
-    page = (WEB / "admin.html").read_text()
+def test_back_to_accounts_keeps_its_arrow():
+    page = (WEB / "index.html").read_text()
 
     back = re.search(r'<button id="account-back".*?</button>', page, re.S).group(0)
-    rail = re.search(r'class="admin-rail-link".*?</svg>', page, re.S).group(0)
-    assert re.search(r"<path.*</svg>", rail).group(0) in back, "the arrows differ"
+    assert re.search(r"<path.*</svg>", back), "the back arrow is gone"
     assert "←" not in back
 
 
@@ -7511,7 +7485,7 @@ def test_a_source_is_written_in_words():
 
 
 def test_paths_are_added_from_a_pill_only_while_editing():
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
     script = (WEB / "admin.js").read_text()
     adder = re.search(r"function pathAdder\(.*?\n\}", script, re.S).group(0)
 
@@ -7526,7 +7500,7 @@ def test_paths_are_added_from_a_pill_only_while_editing():
 
 
 def test_web_tools_is_a_switch_not_a_sentence():
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
     script = (WEB / "admin.js").read_text()
 
     switch = re.search(r'id="policy-network".*?</div>', page, re.S).group(0)
@@ -7539,7 +7513,7 @@ def test_web_tools_is_a_switch_not_a_sentence():
 def test_an_override_is_the_final_say():
     """D87: a list is written whole, and there is no per-field way back."""
 
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
     script = (WEB / "admin.js").read_text()
     fragment = re.search(r"function overlayFragment\(.*?\n\}", script, re.S).group(0)
 
@@ -7547,7 +7521,9 @@ def test_an_override_is_the_final_say():
     for gone in ("extra", "remove", "only:"):
         assert gone not in fragment, f"the overlay is written with `{gone}`"
     assert "accountsUI.pinned" not in script and "function resetField" not in script
-    assert ">Clear all overrides<" in page and "xception" not in page
+    assert ">Clear all overrides<" in page
+    accounts = re.search(r'<section id="admin-tab-accounts".*?</section>', page, re.S).group(0)
+    assert "xception" not in accounts
 
 
 def test_a_change_the_page_shows_is_not_announced():
@@ -7558,7 +7534,7 @@ def test_a_change_the_page_shows_is_not_announced():
 
 
 def test_the_web_tools_switch_answers_its_own_row():
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
     css = (WEB / "admin.css").read_text()
 
     assert re.search(r'admin-field-switch">\s*<div class="admin-field-label">Web tools', page)
@@ -7568,7 +7544,7 @@ def test_the_web_tools_switch_answers_its_own_row():
 
 
 def test_paths_are_a_list():
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
     script = (WEB / "admin.js").read_text()
 
     assert 'id="policy-read" class="admin-paths"' in page, "paths are tags again"
@@ -7579,7 +7555,7 @@ def test_paths_are_a_list():
 def test_the_policy_tab_is_the_effective_policy():
     """The overview shows who the account is; this tab shows what it can do."""
 
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
     script = (WEB / "admin.js").read_text()
     overview = re.search(r'<section[^>]*id="account-overview".*?</section>', page, re.S).group(
         0
@@ -7628,7 +7604,7 @@ def test_a_week_of_usage_shares_one_scale():
     """Days are comparable only if every bar is measured against the same top."""
 
     script = (WEB / "admin.js").read_text()
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
     body = re.search(r"function drawUsageWeek\(.*?\n\}", script, re.S).group(0)
 
     assert "(day.settled / top) * 100" in body, "a bar is not on the shared scale"
@@ -7640,7 +7616,7 @@ def test_a_week_of_usage_shares_one_scale():
 
 def test_a_tool_that_is_on_says_so_in_colour():
     script = (WEB / "admin.js").read_text()
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
     css = (WEB / "admin.css").read_text()
 
     assert 'element("button", on ? "admin-on" : null, label)' in script
@@ -7653,7 +7629,7 @@ def test_a_field_left_unset_says_what_it_falls_to():
     """A role takes no stance on a field; the row greys out and says what that means."""
 
     script = (WEB / "admin.js").read_text()
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
     editor = re.search(r"function fragmentEditor\(value, .*?\n\}\n", script, re.S).group(0)
     role = re.search(r"async function roleDialog\(.*?\n\}\n", script, re.S).group(0)
     switch = re.search(r"function clearableSwitch\(.*?\n\}", script, re.S).group(0)
@@ -7694,9 +7670,9 @@ def test_the_rail_leads_back_to_the_roster():
     """Accounts in the rail is the same way out as the back arrow above an account."""
 
     script = (WEB / "admin.js").read_text()
-    body = re.search(r'\$\("tabs"\)\.addEventListener\("click".*?\n\}\);', script, re.S).group(
-        0
-    )
+    body = re.search(
+        r'\$\("admin-tabs"\)\.addEventListener\("click".*?\n\}\);', script, re.S
+    ).group(0)
 
     assert 'button.dataset.tab === "accounts" && accountsUI.current' in body
     assert body.index("closeAccount()") < body.index("showTab("), "the roster opens behind it"
@@ -8367,11 +8343,11 @@ def test_report_errors_survive_a_reload_and_are_recorded_where_frames_throw():
 def test_the_report_inbox_is_an_admin_tab():
     """The administrators' half: a tab, a list and a picture route."""
 
-    markup = (WEB / "admin.html").read_text()
+    markup = (WEB / "index.html").read_text()
     script = (WEB / "admin.js").read_text()
 
     assert 'data-tab="reports"' in markup, "Reports has no place in the rail"
-    assert 'id="tab-reports"' in markup, "the Reports section is gone"
+    assert 'id="admin-tab-reports"' in markup, "the Reports section is gone"
     assert 'data-badge="reports"' in markup, "the inbox cannot show waiting reports"
     assert "reports: loadReports" in script, "the tab does not load the inbox"
     assert "`/api/admin/reports?" in script, "the page never asks for the inbox"
@@ -8435,7 +8411,7 @@ def test_the_canvas_tool_card_never_draws_the_document():
 def test_the_overview_draws_the_readiness_checklist():
     """D136: the page and `neuman-admin doctor` are one list, not two."""
 
-    markup = (WEB / "admin.html").read_text()
+    markup = (WEB / "index.html").read_text()
     script = (WEB / "admin.js").read_text()
     styles = (WEB / "admin.css").read_text()
 
@@ -8456,12 +8432,12 @@ def test_the_extensions_tab_installs_an_archive_and_asks_before_trusting_a_key()
     shapes and the prompt are the parts that would fail silently.
     """
 
-    page = (WEB / "admin.html").read_text()
+    page = (WEB / "index.html").read_text()
     script = (WEB / "admin.js").read_text()
     styles = (WEB / "admin.css").read_text()
 
     assert 'data-tab="extensions"' in page
-    assert 'id="tab-extensions"' in page
+    assert 'id="admin-tab-extensions"' in page
     assert 'id="extension-list"' in page and 'id="install-extension"' in page
     assert "extensions: loadExtensions" in script
     assert 'api("GET", "/api/admin/extensions")' in script

@@ -110,9 +110,17 @@ def test_a_signed_extension_loads_and_describes_itself(tmp_path):
     extension = load_extension(root, expected_id="security")
     assert extension.id == "security"
     assert extension.version == "0.1.0"
-    assert extension.panel is not None and extension.panel.toolkit == "security_net"
+    assert extension.workspace is not None and extension.workspace.toolkit == "security_net"
+    assert extension.workspace.renderer == "reports"
     assert extension.digest == bundle_digest(root)
     assert extension.license == "Apache-2.0"
+
+
+def test_the_release_catalog_ships_blender_slicer_and_security():
+    for name in ("blender", "slicer", "security"):
+        extension = load_extension(ROOT / "extensions" / name, expected_id=name)
+        assert extension.id == name
+        assert extension.publisher == "neuman"
 
 
 def test_tampering_with_a_file_fails_the_signature(tmp_path):
@@ -196,7 +204,7 @@ def test_a_broken_extension_is_skipped_and_the_built_ins_stay(tmp_path):
     registry = load_registry(ROOT / "tools", extensions)
 
     assert registry.extensions() == ()
-    assert registry.toolkit("blender") is not None
+    assert registry.toolkit("security_net") is None
     assert registry.get("fs_read") is not None
     assert registry.get("net_scan") is None
 
@@ -420,7 +428,8 @@ def test_an_account_is_offered_only_enabled_and_granted_extensions(
     offered = client.get("/api/extensions").json()["extensions"]
     assert [item["id"] for item in offered] == ["security"]
     assert offered[0]["toolkits"] == ["security_net"]
-    assert offered[0]["panel"]["title"] == "Security"
+    assert offered[0]["workspace"]["title"] == "Security"
+    assert offered[0]["workspace"]["renderer"] == "reports"
 
     tools = client.get("/api/tools").json()
     net = {item["id"]: item for item in tools["toolkits"]}["security_net"]

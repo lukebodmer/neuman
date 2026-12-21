@@ -1166,7 +1166,7 @@ RESOURCES["extension.schema.json"] = json.loads(r"""
      "type": "string"
     },
     "title": {
-     "description": "The heading a person sees in the extensions catalog and the panel.",
+     "description": "The heading a person sees in the Extensions workspace card and the switcher entry for its workspace.",
      "maxLength": 40,
      "minLength": 1,
      "type": "string"
@@ -1188,11 +1188,16 @@ RESOURCES["extension.schema.json"] = json.loads(r"""
    ],
    "type": "object"
   },
-  "panel": {
+  "workspace": {
    "additionalProperties": false,
-   "description": "A view the client draws above the transcript when the extension is installed, its toolkit is enabled, and the account is granted one of its tools. The client owns the rendering: it reads reports from the extension's own data directory and draws them with its own components. No extension code runs in the page.",
+   "description": "A workspace the client adds to its switcher when the extension is installed on this computer, the extension is offered to the account, and its toolkit is enabled and granted. The client owns the rendering: the renderer names a client-side component that reads the extension's own data directory. No extension code runs in the page.",
    "properties": {
     "id": {
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "type": "string"
+    },
+    "renderer": {
+     "description": "The client-owned renderer that draws this workspace. The client ignores a renderer it does not know rather than running extension code.",
      "pattern": "^[a-z][a-z0-9_]*$",
      "type": "string"
     },
@@ -1202,7 +1207,7 @@ RESOURCES["extension.schema.json"] = json.loads(r"""
      "type": "string"
     },
     "toolkit": {
-     "description": "The toolkit whose enablement and grant gate the panel. The name must be one the extension itself provides.",
+     "description": "The toolkit whose enablement and grant gate the workspace. The name must be one the extension itself provides.",
      "pattern": "^[a-z][a-z0-9_]*$",
      "type": "string"
     }
@@ -1210,6 +1215,7 @@ RESOURCES["extension.schema.json"] = json.loads(r"""
    "required": [
     "id",
     "title",
+    "renderer",
     "toolkit"
    ],
    "type": "object"
@@ -1217,13 +1223,13 @@ RESOURCES["extension.schema.json"] = json.loads(r"""
  },
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "additionalProperties": false,
- "description": "The parsed content of one extension.toml: what an installed extension declares about itself and the UI surface it offers (D150, D151). An extension is a signed, locally installed bundle of toolkits, tool manifests, programs, task recipes and docs; it is installed by a person on each machine that will hold it (the server reads its manifests; a client runs its tools), and the server never delivers it. The bundle's files are hashed and the hash is signed; this document is one of the files. A panel is a view the client draws from the extension's own data directory, not extension code in the page.",
+ "description": "The parsed content of one extension.toml: what an installed extension declares about itself and the UI surface it offers (D150, D151, D157). An extension is a signed, locally installed bundle of toolkits, tool manifests, programs, task recipes and docs; it is installed by a person on each machine that will hold it (the server reads its manifests; a client runs its tools), and the server never delivers it. The bundle's files are hashed and the hash is signed; this document is one of the files. A workspace is a declarative view the client draws from the extension's own data directory through a client-owned renderer, not extension code in the page.",
  "properties": {
   "extension": {
    "$ref": "#/$defs/extension"
   },
-  "panel": {
-   "$ref": "#/$defs/panel"
+  "workspace": {
+   "$ref": "#/$defs/workspace"
   }
  },
  "required": [

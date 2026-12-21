@@ -1,0 +1,24 @@
+# The Blender extension: a toolkit, its host and the tools that drive the
+# user's own Blender (D100, D150). It is an extension rather than a core
+# toolkit so that every optional capability enters through the Extensions
+# workspace and the release catalog (D158).
+
+[extension]
+id = "blender"
+version = "0.1.0"
+title = "Blender"
+summary = "Build and look at 3D models in a Blender the user watches"
+description = """
+Lets the agent build 3D models from a description in the user's own Blender: \
+it runs Python inside Blender to make and change the scene, describes the scene \
+as text, and looks at it from any angle while the user watches the window and \
+can work in it too. Every change is one step on Blender's undo stack.
+
+Each user needs Blender installed on their own machine; Neuman does not install \
+it, and a user without it is told so. Blender opens on its own the first time a \
+tool needs it. `blender` runs Python inside Blender as the user and asks for \
+approval under `safe`; looking does not. `blender_view` needs a model with vision.
+"""
+publisher = "neuman"
+license = "Apache-2.0"
+homepage = "https://github.com/lukebodmer/neuman"

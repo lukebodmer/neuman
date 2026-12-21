@@ -2284,7 +2284,6 @@ function showLogin(message) {
   // before it exists.
   if (typeof tasksSignedOut === "function") tasksSignedOut();
   if (typeof extensionsSignedOut === "function") extensionsSignedOut();
-  if (typeof securitySignedOut === "function") securitySignedOut();
   if (typeof workspaceActivate === "function") workspaceActivate("chat");
   // The poll goes with the account: the rows it holds are one person's work, and
   // the next to sign in must not be shown them even for the four seconds before
@@ -2375,6 +2374,9 @@ function applyAdmin(admin) {
   // whole row for a non-operator would have hidden the one door they need.
   $("sessions-foot").classList.remove("hidden");
   $("admin-link").classList.toggle("hidden", !isAdmin);
+  if (!isAdmin && typeof workspaceCurrent === "function" && workspaceCurrent() === "admin") {
+    workspaceSwitch("chat");
+  }
 
   // Read once on sign-in, not only when the panel is open: the header chip and
   // the thinking control are drawn from the same state, and the panel is polled
@@ -2399,6 +2401,10 @@ function applyAgentName(name) {
   $("login-title").textContent = label;
   $("sessions-brand").textContent = label;
   $("admin-link-label").textContent = `Manage ${label}`;
+  if (typeof WORKSPACES === "object" && WORKSPACES.admin) {
+    WORKSPACES.admin.label = `Manage ${label}`;
+    if (workspaceCurrent() === "admin" && $("rail-mode")) $("rail-mode").textContent = WORKSPACES.admin.label;
+  }
   document.title = label;
 }
 
@@ -2429,7 +2435,6 @@ function showChat(account) {
   // `tasks.js` has not run yet it starts itself on seeing `csrf`.
   if (typeof tasksSignedIn === "function") tasksSignedIn();
   if (typeof extensionsSignedIn === "function") extensionsSignedIn();
-  if (typeof securitySignedIn === "function") securitySignedIn();
 }
 
 // Up to two initials from an account name. A single token gives its first two
@@ -13298,14 +13303,11 @@ $("sessions-filter").addEventListener("input", (event) => {
     tasksFilter(event.target.value);
     return;
   }
-  if (typeof securityIsOpen === "function" && securityIsOpen()) {
-    securityFilter(event.target.value);
-    return;
-  }
   if (typeof extensionsIsOpen === "function" && extensionsIsOpen()) {
     extensionsFilter(event.target.value);
     return;
   }
+  if (typeof workspaceFilter === "function" && workspaceFilter(event.target.value)) return;
   sessionsFilterText = event.target.value;
   if (typeof workspaceState === "object") workspaceState.filters.chat = sessionsFilterText;
   clearTimeout(filterTimer);
@@ -13637,14 +13639,11 @@ $("new").onclick = () => {
     tasksNew();
     return;
   }
-  if (typeof securityIsOpen === "function" && securityIsOpen()) {
-    securityNew();
-    return;
-  }
   if (typeof extensionsIsOpen === "function" && extensionsIsOpen()) {
     extensionsNew();
     return;
   }
+  if (typeof workspaceNew === "function" && workspaceNew()) return;
   showDraft();
   // Repaint, so the row that was current stops being drawn as current.
   loadSessions();

@@ -37,14 +37,13 @@ When this grows past what one file can hold, the thing to add is a second file,
 then a bundler — in that order, and only when the pain is real — and the palette
 split below is that first step and no further.
 
-**`palette.css` is the one stylesheet both documents load.** `index.html` and
-`admin.html` are separate views — a transcript and a table are different
-layouts — but they must agree on colour, so the tokens and the two base rules
-(`border-box`, the scrollbar) live in one file and each page loads only its own
-layout after it. The administration page used to load `neuman.css` for the tokens
-it needs and inherit the chat window's layout with them: its `#sessions`
-host became the chat window's session rail, fixed to the left edge of the window
-over everything else (N158).
+**`palette.css` is the one stylesheet the whole client loads.** The chat window
+and the Manage Neuman workspace are now one document, but their layouts are
+still separate stylesheets (`neuman.css` and `admin.css`) so the admin
+workspace's `#sessions` table or the chat window's session rail cannot style
+each other by sharing an ID. The tokens and the two base rules (`border-box`,
+the scrollbar) live in `palette.css`; admin rules are scoped under
+`body.workspace-admin` (N158, D157).
 
 Anything dropped in `src/` is served: the derivation copies the directory whole,
 so the favicon needs no packaging change and no CSP change (`img-src 'self'`

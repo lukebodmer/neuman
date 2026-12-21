@@ -55,7 +55,7 @@ anyone. It is simply where your data is.
 **Running locally does not mean settling for a weak model.** Neuman runs
 strong open-weight models for you, and supports a range of them: from one that
 fits a single consumer graphics card to frontier-class models for a server with
-hundreds of gigabytes of GPU memory. An administrator picks one in the administration page, Neuman downloads
+hundreds of gigabytes of GPU memory. An administrator picks one in the Manage Neuman workspace, Neuman downloads
 and verifies it, and each model is tuned for what it actually is
 (`docs/setup.md`).
 
@@ -93,12 +93,13 @@ verifiable, not promised.
 
 Neuman is open source, and it is meant to grow. It is modular: a tool is a
 manifest declaring what it needs plus a program the person's machine runs, and
-a set of related tools ships as a **toolkit** an administrator switches on from
-the administration page. A **extension** adds toolkits that do not ship in the
-release, installed on each machine by the people who own it (D150). They let
-the agent work in the applications your people already use, alongside them, so
-new toolsets can be added as your work calls for them and left out when it
-does not.
+everything optional travels as a signed **extension** installed from the
+Extensions workspace and enabled for roles by an administrator (D150, D158).
+Extensions add toolkits, tools and declarative workspace UIs; the release
+ships a core catalog and the same machinery is open to more. They let the
+agent work in the applications your people already use, alongside them, so new
+toolsets can be added as your work calls for them and left out when it does
+not.
 
 The point is that a business should be able to make Neuman fit exactly the work
 it does, and that every addition goes through the same gate, the same

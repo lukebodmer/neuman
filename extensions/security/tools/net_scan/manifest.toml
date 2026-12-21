@@ -15,7 +15,7 @@ description = """
 Run an Nmap scan against the hosts or CIDR ranges in `targets`, using the Nmap \
 installed on this machine. Returns a JSON document listing the hosts that \
 answered and their open ports with the service Nmap identified. A copy is also \
-written to the Security panel's reports.
+written to the Security workspace's reports.
 
 Only scan networks and systems you own or are explicitly authorised to test: \
 the scan sends packets to every target named. Prefer a small list of targets and \

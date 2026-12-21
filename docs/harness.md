@@ -61,7 +61,7 @@ advise rotation. It warns rather than redacts: the record keeps what was said.
 
 The prompt is assembled as named sections — `prompt_sections` returns
 `(source, lines)` and `system_prompt` is the join over it — so the
-administration page can show the whole prompt with each part's origin instead
+Manage Neuman workspace can show the whole prompt with each part's origin instead
 of a single textarea whose emptiness means nothing. That view is read-only by
 construction: the derived sections state facts the gate enforces, and a saved
 copy of one could disagree with what a dispatch gets (D81). Only the operator

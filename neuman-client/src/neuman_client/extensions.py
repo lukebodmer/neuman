@@ -43,7 +43,7 @@ __all__ = [
     "CATALOG_DIR_ENV",
     "Extension",
     "ExtensionError",
-    "ExtensionPanel",
+    "ExtensionWorkspace",
     "UntrustedKey",
     "add_trusted_key",
     "catalog_extensions",
@@ -91,13 +91,19 @@ class UntrustedKey(ExtensionError):
 
 
 @dataclass(frozen=True, slots=True)
-class ExtensionPanel:
+class ExtensionWorkspace:
     id: str
     title: str
+    renderer: str
     toolkit: str
 
     def to_json(self) -> dict[str, str]:
-        return {"id": self.id, "title": self.title, "toolkit": self.toolkit}
+        return {
+            "id": self.id,
+            "title": self.title,
+            "renderer": self.renderer,
+            "toolkit": self.toolkit,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,7 +117,7 @@ class Extension:
     license: str
     homepage: str | None
     source: str | None
-    panel: ExtensionPanel | None
+    workspace: ExtensionWorkspace | None
     path: Path
     digest: str
     public_key: str
@@ -128,7 +134,7 @@ class Extension:
             "license": self.license,
             "homepage": self.homepage,
             "source": self.source,
-            "panel": self.panel.to_json() if self.panel is not None else None,
+            "workspace": (self.workspace.to_json() if self.workspace is not None else None),
             "digest": self.digest,
             "fingerprint": self.fingerprint,
         }
@@ -139,7 +145,7 @@ def extensions_dir(state: Path) -> Path:
 
 
 def data_dir(state: Path, extension_id: str) -> Path:
-    """Where an extension's tools write reports and its panel reads them."""
+    """Where an extension's tools write data and its workspace renderer reads it."""
 
     return state / "extensions-data" / extension_id
 
@@ -206,13 +212,13 @@ def read_manifest(root: Path) -> dict[str, Any]:
             not isinstance(value, str) or not value.startswith("https://")
         ):
             raise ExtensionError(f"{path}: `{key}` must be an https:// URL")
-    panel = document.get("panel")
-    if panel is not None:
-        if not isinstance(panel, dict):
-            raise ExtensionError(f"{path}: [panel] must be a table")
-        for key in ("id", "title", "toolkit"):
-            if not isinstance(panel.get(key), str) or not panel[key]:
-                raise ExtensionError(f"{path}: [panel] needs a non-empty `{key}`")
+    workspace = document.get("workspace")
+    if workspace is not None:
+        if not isinstance(workspace, dict):
+            raise ExtensionError(f"{path}: [workspace] must be a table")
+        for key in ("id", "title", "renderer", "toolkit"):
+            if not isinstance(workspace.get(key), str) or not workspace[key]:
+                raise ExtensionError(f"{path}: [workspace] needs a non-empty `{key}`")
     return document
 
 
@@ -261,19 +267,24 @@ def load_extension(root: str | Path, *, expected_id: str | None = None) -> Exten
             f"{expected_id!r}"
         )
     public_key, key_fingerprint, digest = verify_bundle(base)
-    panel_doc = document.get("panel")
-    panel = (
-        ExtensionPanel(
-            id=str(panel_doc["id"]),
-            title=str(panel_doc["title"]),
-            toolkit=str(panel_doc["toolkit"]),
+    workspace_doc = document.get("workspace")
+    workspace = (
+        ExtensionWorkspace(
+            id=str(workspace_doc["id"]),
+            title=str(workspace_doc["title"]),
+            renderer=str(workspace_doc["renderer"]),
+            toolkit=str(workspace_doc["toolkit"]),
         )
-        if isinstance(panel_doc, dict)
+        if isinstance(workspace_doc, dict)
         else None
     )
-    if panel is not None and not (base / "toolkits" / f"{panel.toolkit}.toml").is_file():
+    if (
+        workspace is not None
+        and not (base / "toolkits" / f"{workspace.toolkit}.toml").is_file()
+    ):
         raise ExtensionError(
-            f"{base}: panel names toolkit {panel.toolkit!r}, which the extension does not ship"
+            f"{base}: workspace names toolkit {workspace.toolkit!r}, "
+            "which the extension does not ship"
         )
     return Extension(
         id=extension_id,
@@ -285,7 +296,7 @@ def load_extension(root: str | Path, *, expected_id: str | None = None) -> Exten
         license=str(section["license"]),
         homepage=section.get("homepage"),
         source=section.get("source"),
-        panel=panel,
+        workspace=workspace,
         path=base,
         digest=digest,
         public_key=public_key,

@@ -2,18 +2,20 @@
 
 Running Neuman day to day: who can use it, what each person's agent may do,
 which models are available, and what has happened. Almost all of it is done in
-the administration page, with nothing to rebuild or restart. Getting an
+the **Manage Neuman** workspace, with nothing to rebuild or restart. Getting an
 appliance running in the first place is [setup](setup.md).
 
 ## Who can administer
 
 An administrator is an account in Neuman's built-in **`neuman-admin`** group.
 Make someone one with **Make administrator** on their account page. Being an
-administrator is separate from roles: it opens the administration page, and it
-does not change what that person's own agent may do.
+administrator is separate from roles: it adds the **Manage Neuman** workspace,
+and it does not change what that person's own agent may do.
 
-The page is opened from **Manage Neuman** at the foot of the chat window's
-rail. Everything in it can also be done from the server's command line with
+Manage Neuman is a workspace in the same window, reached from the workspace
+switcher at the foot of the rail and shown only to administrators (D157). The
+server still re-checks the administrator group on every `/api/admin` route.
+Everything in it can also be done from the server's command line with
 `neuman-admin`, by someone whose system account may open its socket
 ([setup](setup.md#3-the-first-administrator)).
 
@@ -45,7 +47,7 @@ person, on their computer, so the operating system still decides which files
 they can open at all; roles narrow the agent within that. The
 [security model](security-model.md) explains exactly where each limit is held.
 
-## The administration page
+## The administration workspace
 
 ### Overview
 
@@ -130,36 +132,34 @@ switches to that
 model, loading it first if it is local and not resident, and **Unload** frees
 one without switching. [Setup](setup.md#6-local-models) has the details.
 
-### Tools
+### Core tools
 
-Built-in tools, and **toolkits**: optional sets of tools, such as Blender or 3D Slicer,
-that you turn on for the whole appliance. Each toolkit says what it does and what a
-person needs installed to use it. Enabling a toolkit grants its tools to nobody;
-add them to a role. Extensions add toolkits too; install one from the
-**Extensions** page or with `neuman-admin extension install <bundle>` and its
-toolkits appear here (D150). [Tools](tools.md) describes every tool.
+A read-only reference list of the tools that ship with Neuman. Optional
+capabilities — toolkits and workspace UIs alike — are extensions and are
+handled entirely in **Extensions** (D158). [Tools](tools.md) describes every
+tool.
 
 ### Extensions
 
-Signed add-ons for the appliance. **Available** lists the signed bundles this
-release ships — the Security scanner is one — and **Install** on a card installs
-it in one step: the server verifies the bundle from its read-only release
-catalog, copies it into state and makes its toolkits appear on **Tools** (D153).
-A fresh appliance always shows at least that catalog. **Install from file**
-remains for a publisher's `.tar.gz` that is not in the release; that path
-verifies the signature and, for a key this server has not trusted yet, shows
-its fingerprint for consent before installing.
+The only place an administrator manages add-ons (D158). **Available** lists the
+signed bundles the release ships — Blender, 3D Slicer and the Security
+extension — and **Install** installs one in a step: the server verifies the
+bundle from its read-only release catalog, copies it into state and makes its
+toolkits and workspace contribution available (D153). **Install from file**
+remains for a publisher's `.tar.gz` outside the release; that path verifies the
+signature and shows a new key's fingerprint for consent.
 
 **Installed** lists each bundle's publisher, licence, signing-key fingerprint,
-toolkits (enabled or off), tools and any workspace reports its data feeds. Enabling
-a toolkit grants nothing; a role decides who may use its tools. Removing an
-extension is refused while one of its toolkits is enabled — turn the toolkit
-off on **Tools** first. The server installs the bundle only for manifests and
-gates; each computer that will run its tools installs the same signed bundle
-from its own Extensions workspace (which shows only what the appliance offers
-this account, with the same release catalog and one Install/Uninstall button),
-and its digest must match before the server offers the tools (D157).
-[Tools](tools.md) has the extension format and trust model.
+toolkits, tools and any workspace it adds. **Manage** on an installed
+extension is where you enable or disable its toolkits and choose which roles
+may use its tools; enabling grants nothing by itself, and the role remains the
+grant. Removing an extension is refused while one of its toolkits is enabled —
+turn it off in **Manage** first. The server installs the bundle only for
+manifests and gates; each computer that will run its tools installs the same
+signed bundle from its own Extensions workspace (which shows only what the
+appliance offers this account, with the same release catalog and one
+Install/Uninstall button), and its digest must match before the server offers
+the tools (D157). [Tools](tools.md) has the extension format and trust model.
 
 ### Prompt
 

@@ -8,7 +8,7 @@ summary = "Check web targets with Nuclei's community templates"
 description = """
 Lets the agent run Nuclei against URLs you name, using the Nuclei installed on \
 your machine and its own template set. Returns the findings with template id, \
-severity and the matched URL, and writes the result to the Security panel's \
+severity and the matched URL, and writes the result to the Security workspace's \
 reports.
 
 Scans send traffic to the targets named. Only scan systems you own or are \

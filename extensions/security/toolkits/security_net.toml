@@ -9,7 +9,7 @@ summary = "Find hosts, open ports and services with Nmap"
 description = """
 Lets the agent run an Nmap scan against hosts or CIDR ranges you name, using \
 the Nmap installed on your machine. Returns the hosts that answered and their \
-open ports and services, and writes the result to the Security panel's reports.
+open ports and services, and writes the result to the Security workspace's reports.
 
 Scans send traffic to the targets named. Only scan networks and systems you own \
 or are explicitly authorised to test. `net_scan` mutates nothing on this \

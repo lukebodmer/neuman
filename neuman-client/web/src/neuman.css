@@ -1018,18 +1018,18 @@
      Back to chat is at the other end of the trip: it is a door, not an act on
      the list, and it should not compete with the rows above it. */
   #sessions-foot { padding: 6px 8px; border-top: 1px solid var(--line); }
-  #admin-link, #chat-link, #tasks-link, #security-link, #extensions-link {
+  #admin-link, #chat-link, #tasks-link, #extensions-link, .workspace-extension-link {
     display: flex; align-items: center; gap: 8px; width: 100%; box-sizing: border-box;
     padding: 6px 8px; border: 0; border-radius: 6px; background: none;
     color: var(--dim); font: inherit; text-align: left; text-decoration: none;
     cursor: pointer; }
-  #admin-link:hover, #chat-link:hover, #tasks-link:hover, #security-link:hover,
-  #extensions-link:hover {
+  #admin-link:hover, #chat-link:hover, #tasks-link:hover, #extensions-link:hover,
+  .workspace-extension-link:hover {
     background: var(--hover); color: var(--text); }
   #admin-link:focus-visible, #chat-link:focus-visible, #tasks-link:focus-visible,
-  #security-link:focus-visible, #extensions-link:focus-visible {
+  #extensions-link:focus-visible, .workspace-extension-link:focus-visible {
     outline: 1px solid var(--accent); outline-offset: -1px; color: var(--text); }
-  #admin-link svg, #chat-link svg, #tasks-link svg, #security-link svg,
+  #admin-link svg, #chat-link svg, #tasks-link svg, .workspace-extension-link svg,
   #extensions-link svg { width: 14px; height: 14px; flex: none; }
 
   /* The fold grip: a fixed circle on the rail's edge. Its `left` is the rail's

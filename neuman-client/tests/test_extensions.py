@@ -241,7 +241,7 @@ async def test_the_local_api_lists_installed_extensions_and_their_reports(tmp_pa
         assert status == 200
         installed = json.loads(body)["installed"]
         assert [item["id"] for item in installed] == ["security"]
-        assert installed[0]["panel"]["title"] == "Security"
+        assert installed[0]["workspace"]["title"] == "Security"
 
         status, body = await asyncio.to_thread(
             _get, server, "/api/local/extensions/security/data", cookie=cookie
@@ -398,18 +398,21 @@ def test_the_page_has_the_workspaces_and_no_extension_code_slot():
     for marker in (
         'id="chat-link"',
         'id="tasks-link"',
-        'id="security-link"',
+        'id="admin-link"',
         'id="extensions-link"',
-        'id="security-list"',
-        'id="security-view"',
+        'id="admin-list"',
+        'id="admin-view"',
         'id="extensions-list"',
         'id="extensions-view"',
         'src="workspaces.js"',
         'src="extensions.js"',
         'src="security.js"',
+        'src="admin.js"',
     ):
         assert marker in index, f"the workspace shell is missing {marker}"
     assert 'id="panel-view"' not in index, "the old extension panel view is still in the page"
+    assert 'id="security-view"' not in index, "Security must be an extension workspace now"
+    assert 'id="admin-view"' in index and 'id="admin-list"' in index
     assert "extensionsInstallCatalog" in extensions
     assert "{ catalog: extensionId }" in extensions
     # The workspaces render text only; no extension content goes through
@@ -426,7 +429,7 @@ def test_the_page_has_the_workspaces_and_no_extension_code_slot():
     assert rail_rule and "#tasks-link" in rail_rule and "#admin-link" in rail_rule, (
         "the Extensions rail entry does not share the Tasks and Manage Neuman row style"
     )
-    assert "#security-link" in rail_rule and "#chat-link" in rail_rule
+    assert "#chat-link" in rail_rule and ".workspace-extension-link" in rail_rule
 
 
 def test_workspaces_are_the_top_level_ui_unit():
@@ -440,20 +443,31 @@ def test_workspaces_are_the_top_level_ui_unit():
         "const WORKSPACES",
         "function workspaceActivate(",
         "function workspaceSwitch(",
+        "function workspaceSyncExtensions(",
+        "workspaceRenderers",
         "chat-link",
         "tasks-link",
-        "security-link",
         "extensions-link",
+        "admin-link",
     ):
         assert piece in workspaces, f"the workspace shell is missing {piece}"
-    for label in ("Chat", "Tasks", "Security", "Extensions"):
+    for label in ("Chat", "Tasks", "Extensions", "Manage Neuman"):
         assert f'label: "{label}"' in workspaces
+    assert (
+        "workspaceSyncExtensions([])"
+        in (REPO / "neuman-client" / "web" / "src" / "extensions.js").read_text()
+    )
+    assert "!entry.installed || !entry.offered" in workspaces
+    assert (
+        "extensionManageDialog"
+        in (REPO / "neuman-client" / "web" / "src" / "admin.js").read_text()
+    )
     assert "#sessions .row" not in styles  # the shell does not clone the chat row
     assert "body:not(.workspace-chat)" in styles
     assert "extensionsFilter(event.target.value)" in shell
-    assert "securityFilter(event.target.value)" in shell
+    assert "workspaceFilter(event.target.value)" in shell
     assert "extensionsNew();" in shell
-    assert "securityNew();" in shell
+    assert "workspaceNew()" in shell
 
 
 def test_extensions_workspace_is_one_library_of_cards():
@@ -489,11 +503,10 @@ def test_extensions_workspace_is_one_library_of_cards():
 def test_the_security_workspace_draws_a_network_health_view():
     """Known scan reports become a dashboard; raw JSON/Markdown stays folded away."""
 
-    index = (REPO / "neuman-client" / "web" / "src" / "index.html").read_text()
     script = (REPO / "neuman-client" / "web" / "src" / "security.js").read_text()
     styles = (REPO / "neuman-client" / "web" / "src" / "security.css").read_text()
 
-    assert 'id="security-view"' in index
+    assert "workspaceRenderers.reports" in script
     assert "function secDashboard(" in script
     assert 'entry.data.tool === "net_scan"' in script
     assert 'entry.data.tool === "vuln_scan"' in script
@@ -502,7 +515,12 @@ def test_the_security_workspace_draws_a_network_health_view():
     assert "Raw report files" in script
     assert "renderMarkdown(" in script
     assert "innerHTML" not in script
-    for rule in ("#security-view.wide", ".ext-stats", ".ext-findings", ".ext-dash-grid"):
+    for rule in (
+        ".workspace-extension-view.wide",
+        ".ext-stats",
+        ".ext-findings",
+        ".ext-dash-grid",
+    ):
         assert rule in styles, f"the dashboard has no {rule} rule"
 
 

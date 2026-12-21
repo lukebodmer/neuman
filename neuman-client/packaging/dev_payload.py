@@ -30,16 +30,13 @@ import sys
 import tomllib
 from pathlib import Path
 
-# One interpreter, one list. `python` and `blender` are installed under names
-# that cannot shadow the real programs on a PATH a tool's child inherits
-# (`tools/default.nix` has the same two renames).
+# One interpreter, one list. `python` is installed under a name that cannot
+# shadow the real program on a PATH a tool's child inherits (`tools/default.nix`
+# has the same rename). Blender and Slicer are extensions now (D158), so the
+# client payload carries no host for them.
 _RENAMED = {
     "python": "neuman-python",
-    "blender": "neuman-blender-tool",
 }
-
-_PACKAGE_HOST = "blender_host"
-_PACKAGE_HOST_EXEC = "neuman-blender-host"
 
 _RUNPY = (
     "import runpy,sys; "
@@ -223,8 +220,13 @@ def _install_extensions(repo: Path, catalog: Path) -> None:
 
     catalog.mkdir(parents=True, exist_ok=True)
     for child in sorted((repo / "extensions").iterdir()):
-        if child.is_dir():
-            shutil.copytree(child, catalog / child.name, dirs_exist_ok=True)
+        if child.is_dir() and (child / "extension.toml").is_file():
+            shutil.copytree(
+                child,
+                catalog / child.name,
+                dirs_exist_ok=True,
+                ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+            )
 
 
 def _install_registry(repo: Path, registry: Path) -> None:
@@ -268,13 +270,6 @@ def _install_tools(repo: Path, out: Path, python_rel: str, git: str) -> None:
         else:
             shutil.copy2(source, installed)
         _tool_wrapper(tools / _RENAMED.get(name, exec_name), python_rel, installed.name)
-
-    # The package host is named by the package file, never by a manifest, so it
-    # has no `exec` in the loop above (D101).
-    host = repo / "tools" / "bin" / f"{_PACKAGE_HOST}.py"
-    if host.is_file():
-        shutil.copy2(host, lib / host.name)
-        _tool_wrapper(tools / _PACKAGE_HOST_EXEC, python_rel, host.name)
 
     web = out / "web"
     shutil.copytree(repo / "neuman-client" / "web" / "src", web)

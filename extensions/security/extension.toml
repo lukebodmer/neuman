@@ -17,13 +17,14 @@ Nmap against a list of targets, and `security_web` runs Nuclei against a list \
 of URLs. Scans send traffic to the targets named; use them only on networks and \
 systems you own or are explicitly authorised to test. Both write JSON and \
 Markdown reports into this extension's data directory, which the Security \
-panel shows. The extension itself sends nothing to a third party.
+workspace shows. The extension itself sends nothing to a third party.
 """
 publisher = "neuman"
 license = "Apache-2.0"
 homepage = "https://github.com/lukebodmer/neuman"
 
-[panel]
+[workspace]
 id = "security"
 title = "Security"
+renderer = "reports"
 toolkit = "security_net"

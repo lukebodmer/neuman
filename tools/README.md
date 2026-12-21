@@ -41,19 +41,13 @@ without one (D5).
 | `web_fetch` | network | no | no |
 | `git` | network, read, write | yes | no |
 | `browse` | read, write | yes | no |
-| `blender` | read, write | yes | no |
-| `blender_scene` | read | no | no |
-| `blender_view` | read | no | no |
-| `slicer` | read, write | yes | no |
-| `slicer_scene` | read | no | no |
-| `slicer_view` | read | no | no |
 | `job_output` | — | no | no |
 | `job_kill` | — | no | no |
 | `canvas` | — | no | no |
 | `session_query` | — | no | no |
 
-The `blender` and `slicer` rows are their toolkits: shipped like the rest,
-present only on an appliance that has enabled them (below).
+Blender and 3D Slicer are extension bundles in `extensions/` now, not core
+tools (D158).
 
 ## Toolkits
 
@@ -63,10 +57,8 @@ appliance, validated against `contracts/schemas/toolkit.schema.json`
 the person installs (`requires`) — never downloaded, and refused by name when
 missing — and a `host` the client starts on demand, whose `exec` lives in
 `bin/` like any tool's and is named by no manifest, so no dispatch can run it.
-`blender` and `slicer` are the two shipped ones: their hosts are
-`bin/blender_host.py` and `bin/slicer_host.py`, installed as
-`neuman-blender-host` and `neuman-slicer-host`, and what each loads into its
-application is `lib/blender_addon.py` and `lib/slicer_startup.py`.
+The core tree ships no toolkits; Blender and 3D Slicer carry their toolkit
+files, hosts and add-ons inside their extension bundles under `extensions/`.
 
 ## What the fields mean
 

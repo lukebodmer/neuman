@@ -25,8 +25,10 @@
   # locally because the programs run here, never by asking the server for bytes.
   extensionCatalog ? pkgs.runCommand "neuman-extension-catalog" { } ''
     mkdir -p $out
+    cp -r ${../extensions}/blender $out/blender
     cp -r ${../extensions}/security $out/security
-    chmod +x $out/security/bin/*
+    cp -r ${../extensions}/slicer $out/slicer
+    chmod +x $out/*/bin/*
   '',
   # The chat window, in `web/` beside this file. A build input rather than
   # something fetched, so the UI and the executor it talks to cannot be versions

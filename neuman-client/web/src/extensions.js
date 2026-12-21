@@ -29,6 +29,7 @@ function extensionsSignedOut() {
   extState.pending = null;
   extState.message = "";
   extState.error = "";
+  if (typeof workspaceSyncExtensions === "function") workspaceSyncExtensions([]);
   extensionsClose();
 }
 
@@ -52,6 +53,9 @@ async function extensionsRefresh() {
     extState.installed = [];
     extState.available = [];
   }
+  if (typeof workspaceSyncExtensions === "function") {
+    workspaceSyncExtensions(extensionsEntries());
+  }
   if (extState.open) extensionsPaint();
 }
 
@@ -61,7 +65,6 @@ function extensionsIsOpen() {
 
 function extensionsShow() {
   if (typeof tasksIsOpen === "function" && tasksIsOpen()) tasksClose();
-  if (typeof securityIsOpen === "function" && securityIsOpen()) securityClose();
   if (!extState.open) {
     extState.open = true;
     workspaceActivate("extensions");
@@ -139,6 +142,9 @@ function extensionsEntries() {
       digest: offer.digest || "",
       toolkits: offer.toolkits || [],
       tools: offer.tools || [],
+      requires: offer.requires || [],
+      workspace: offer.workspace || null,
+      offered: true,
       installed: false,
     });
   }
@@ -148,8 +154,10 @@ function extensionsEntries() {
       ...base,
       ...installed,
       installed: true,
+      offered: Boolean(base.offered),
       toolkits: base.toolkits || [],
       tools: base.tools || [],
+      workspace: installed.workspace || base.workspace || null,
     });
   }
   return [...byId.values()].sort((left, right) =>
@@ -196,7 +204,7 @@ function extensionAdds(entry) {
   if (toolkits) parts.push(`${toolkits} toolkit${toolkits === 1 ? "" : "s"}`);
   const tools = (entry.tools || []).length;
   if (tools) parts.push(`${tools} tool${tools === 1 ? "" : "s"}`);
-  if (entry.id === "security") parts.push("Security workspace");
+  if (entry.workspace) parts.push(`${entry.workspace.title || "Extension"} workspace`);
   else if (entry.id === "home_lab" || entry.id === "change_review") {
     parts.push("workspace");
   }
@@ -221,6 +229,17 @@ function extensionCard(entry) {
 
   const adds = extensionAdds(entry);
   if (adds) body.append(el("div", "ext-card-adds", adds));
+  for (const requirement of entry.requires || []) {
+    if (!requirement || !requirement.name) continue;
+    const line = el("div", "ext-card-setup");
+    const link = document.createElement("a");
+    link.href = requirement.url;
+    link.target = "_blank";
+    link.rel = "noreferrer";
+    link.textContent = requirement.name;
+    line.append(`Needs ${requirement.name} on this computer — `, link);
+    body.append(line);
+  }
 
   const foot = el("div", "ext-card-foot");
   if (entry.installed) {

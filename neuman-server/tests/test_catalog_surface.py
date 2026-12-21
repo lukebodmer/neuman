@@ -8,19 +8,41 @@ admin authority before it writes anything.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import stat
+from pathlib import Path
 
 import pytest
 from surface import ORIGIN, build_surface
 from test_http_surface import as_peer, authenticate
 
 KEY = "sk-test-0123456789abcdef"
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _install_extension(operator, name):
+    root = ROOT / "extensions" / name
+    signature = json.loads((root / "extension.sig").read_text(encoding="utf-8"))
+    fingerprint = hashlib.sha256(base64.b64decode(signature["public_key"])).hexdigest()
+    files = {
+        path.relative_to(root).as_posix(): base64.b64encode(path.read_bytes()).decode("ascii")
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
+    response = operator.post("/admin/extensions", json={"files": files, "trust": fingerprint})
+    assert response.status_code == 200, response.text
+    return response
 
 
 @pytest.fixture
 def surface(monkeypatch, tmp_path):
-    return build_surface(monkeypatch, tmp_path)
+    from dataclasses import replace
+
+    built = build_surface(monkeypatch, tmp_path)
+    built.services.settings = replace(built.services.settings, registry_dir=ROOT / "tools")
+    return built
 
 
 @pytest.fixture
@@ -874,11 +896,17 @@ def test_a_model_names_its_maker(operator):
 # -- toolkits (D149) ------------------------------------------------------
 
 
-def test_the_tools_page_lists_built_in_tools_and_the_shipped_toolkits(operator):
-    """From the shipped `tools/` tree, not a fixture: what the operator is offered."""
+def test_the_tools_page_lists_built_in_tools_and_installed_extension_toolkits(operator):
+    """Optional toolkits enter through Extensions; the core tree has none (D158)."""
 
+    before = operator.get("/admin/toolkits").json()
+    assert before["toolkits"] == []
+    builtin = {tool["name"] for tool in before["builtin"]}
+    assert "fs_read" in builtin and "blender" not in builtin
+    assert "env_probe" not in builtin, "a diagnostic is not something an operator enables"
+
+    _install_extension(operator, "blender")
     body = operator.get("/admin/toolkits").json()
-
     blender = {toolkit["id"]: toolkit for toolkit in body["toolkits"]}["blender"]
     assert blender["enabled"] is False
     assert blender["requires"]["name"] == "Blender"
@@ -888,14 +916,11 @@ def test_the_tools_page_lists_built_in_tools_and_the_shipped_toolkits(operator):
     assert tools["blender"]["mutating"] and not tools["blender_view"]["mutating"]
     assert tools["blender_view"]["returns_image"]
 
-    builtin = {tool["name"] for tool in body["builtin"]}
-    assert "fs_read" in builtin and "blender" not in builtin
-    assert "env_probe" not in builtin, "a diagnostic is not something an operator enables"
-
 
 def test_enabling_a_toolkit_writes_the_baseline_and_grants_nothing(surface, operator):
     """`toolkits` gains the id, every role is untouched, and the change is recorded."""
 
+    _install_extension(operator, "blender")
     roles_before = surface.services.baseline.get("roles")
 
     response = operator.put("/admin/toolkits/blender", json={"enabled": True})
@@ -920,7 +945,8 @@ def test_a_toolkit_neuman_does_not_have_cannot_be_enabled(surface, operator):
     )
 
 
-def test_only_an_operator_enables_a_toolkit(monkeypatch, surface, client):
-    as_peer(monkeypatch, client, 1001, "alice")
-    response = client.put("/admin/toolkits/blender", json={"enabled": True})
+def test_only_an_operator_enables_a_toolkit(surface, operator):
+    _install_extension(operator, "blender")
+    surface.accounts.groups["neuman-admin"].discard("alice")
+    response = operator.put("/admin/toolkits/blender", json={"enabled": True})
     assert response.status_code == 403

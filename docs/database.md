@@ -67,7 +67,7 @@ A backup is therefore a `pg_dump` plus the first two, and deliberately not the
 third: restoring an appliance means entering its provider keys again.
 
 The **model catalog** is part of the runtime baseline in `settings`, made in
-the administration page; an entry added from a preset records it, and its facts
+the Manage Neuman workspace; an entry added from a preset records it, and its facts
 are the preset's (D76). It is a document rather than a table of its own for the
 reasons in D35.
 
@@ -162,7 +162,7 @@ written only by an administrator (D68).
 
 ## Operational events
 
-**`events`** — warnings and errors for the administration page's "what is
+**`events`** — warnings and errors for the Manage Neuman workspace's "what is
 wrong" view. Not the audit chain: governance is in `audit_chain`, and this is
 an operational record with a timestamp, level, logger, message and fields.
 Retention is the same job that purges sessions.

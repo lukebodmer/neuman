@@ -1,0 +1,1 @@
+{"extension": {"id": "security", "version": "0.1.0", "title": "Security", "summary": "s", "description": "d", "publisher": "neuman", "license": "Apache-2.0"}, "workspace": {"id": "security", "title": "Security", "renderer": "reports", "toolkit": "security", "script": "alert(1)"}}

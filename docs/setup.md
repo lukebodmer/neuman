@@ -11,7 +11,7 @@ on a machine you keep.
 The shape of it: the NixOS module installs the server and nothing else. A fresh
 appliance has no accounts, roles, providers or models (D68). You create the first
 administrator over a local socket, and everything after that is the
-administration page — a provider is its tile and an API key, a model is its tile.
+Manage Neuman workspace — a provider is its tile and an API key, a model is its tile.
 
 **Not on NixOS?** `platforms.md` has the Ubuntu 24.04 package. The rest of this
 document is the NixOS path.
@@ -124,7 +124,7 @@ command's second job: it detects the GPU, installs one of the optional
 runtime. `platforms.md#ubuntu-2404` has the variant rules and the source-build
 fallback for a card the packages do not cover.
 
-Whichever you chose, the administration page's **Network → Connections** page
+Whichever you chose, the Manage Neuman workspace's **Network → Connections** page
 reports what is actually in force — loopback or network, the port, whether TLS
 is on, the name the deployment publishes and whether the certificate carries
 it, and the addresses a client could use — once you have a client to open it
@@ -158,8 +158,8 @@ state directory, `0600`: `~/.local/share/neuman/client/session.json` on Linux,
 or `~/Library/Application Support/Neuman/client/session.json` on macOS. That
 account is created by an administrator in Neuman's own store, not necessarily
 the local account the client runs under: the local account is what the tools run
-as, and the two need not share a name (D67). The client serves the chat window
-and the administration page on `http://127.0.0.1:8642`, and starts the browser
+as, and the two need not share a name (D67). The client serves the chat window and
+the Manage Neuman workspace inside it on `http://127.0.0.1:8642`, and starts the browser
 when `browse` needs one. The browser talks to the client, so the core's cookie
 never reaches it and there is no second origin to get wrong.
 
@@ -191,7 +191,7 @@ they cover the client process, the session, the appliance it is connected to,
 the UI token bootstrap, the browser and profile `browse` would use, the browse
 socket and macOS's TCC reading (D116, D121, D136).
 
-**The administration page is the client's.** A server with no client anywhere
+**The Manage Neuman workspace is the client's.** A server with no client anywhere
 is administered with `neuman-admin` over the socket; everything this document
 does in the page has a CLI or API equivalent, but the page is where providers
 and models are tiles.
@@ -550,27 +550,23 @@ model.
 
 ## 8. Tools beyond the basic set
 
-The built-in tools are always there. Others ship as **toolkits** that an
-administrator turns on for the whole appliance under **Tools** in the
-administration page (D101). A tile says what a toolkit does, which tools it
-holds, what each needs and whether it asks for approval, and what a person needs
-installed on their own machine for it to work.
+The built-in tools are always there. Everything optional is an **extension**
+(D150, D158): the release ships Blender, 3D Slicer and the Security scanners as
+signed bundles in its catalog. An administrator installs one in **Extensions**
+inside the Manage Neuman workspace, enables its toolkits and chooses the roles
+allowed to use its tools under **Manage**. Enabling a toolkit downloads nothing
+and grants nothing; a role remains the grant, and disabling withdraws the tools
+from everyone at their next step.
 
-Enabling a toolkit downloads nothing and grants nothing. Add its tools to a role
-under **Roles**, as with any tool. Disabling it withdraws the tools from
-everyone at their next step and leaves the roles as they were.
+`neuman-admin extension install <bundle>` and `neuman-client extension install
+<bundle>` do the same from a terminal; each computer that will run the tools
+also installs the bundle from its own **Extensions** workspace when the
+appliance offers it. The signature is checked against a key the machine's own
+configuration trusts; the first install of a new key names its fingerprint.
+Extensions add toolkits, docs, tools and declarative workspace UIs — Security
+adds its workspace — and carry no code into the server or the browser page.
 
-A toolkit the release does not carry arrives as an **extension** (D150): a signed
-bundle installed on the server with `neuman-admin extension install <bundle>` and
-on each client that runs its tools with `neuman-client extension install
-<bundle>`, or from the window's Extensions workspace when the appliance offers
-it. The signature is checked against a key the machine's own configuration
-trusts; the first install of a new key names its fingerprint. Extensions add
-toolkits, docs and tools; a built-in workspace such as Security draws the
-reports they write (D155, D157). They carry no code into the server or the
-browser page.
-
-**Blender** is the first toolkit: the agent builds 3D models in a Blender that
+**Blender** is an example of an extension toolkit: the agent builds 3D models in a Blender that
 the person watches and can work in at the same time (D100). Linux only, for now.
 Each person who uses it installs Blender themselves — Neuman does not — and a
 machine without it is told so, with where to get it, the first time a Blender

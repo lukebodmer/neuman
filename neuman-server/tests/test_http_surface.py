@@ -2793,7 +2793,10 @@ def test_the_tool_list_carries_the_toolkit_a_tool_belongs_to(surface, client):
     """
 
     tools_dir = Path(__file__).resolve().parents[2] / "tools"
-    surface.services.registry = load_registry(tools_dir).installed(lambda: ["blender"])
+    extensions_dir = Path(__file__).resolve().parents[2] / "extensions"
+    surface.services.registry = load_registry(tools_dir, extensions_dir).installed(
+        lambda: ["blender"]
+    )
     surface.services.baseline = {
         "schema_version": 3,
         "defaults": {
@@ -2841,7 +2844,8 @@ def test_a_disabled_toolkit_is_not_a_chooser_row(surface, client):
     """
 
     tools_dir = Path(__file__).resolve().parents[2] / "tools"
-    surface.services.registry = load_registry(tools_dir).installed(lambda: [])
+    extensions_dir = Path(__file__).resolve().parents[2] / "extensions"
+    surface.services.registry = load_registry(tools_dir, extensions_dir).installed(lambda: [])
     surface.services.baseline = {
         "schema_version": 3,
         "defaults": {

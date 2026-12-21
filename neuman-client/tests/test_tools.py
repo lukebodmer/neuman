@@ -615,15 +615,19 @@ def test_a_built_in_tool_has_no_host(tmp_path):
     assert host.host_for("fs_read") is None
 
 
-def test_the_shipped_toolkits_load_on_the_client(tmp_path, monkeypatch):
-    """The client reads the same `tools/toolkits/` the server validates (D2, D3).
+def test_the_extension_toolkits_load_on_the_client(tmp_path, monkeypatch):
+    """The client reads the extension bundles the server validates (D2, D3, D158).
 
     With no Blender on the PATH, a Blender tool is refused by name — which is
     only possible if the client knows the tool is in the toolkit.
     """
 
     monkeypatch.setenv("PATH", str(tmp_path))
-    host = ToolHost(manifests_dir=REPO / "tools", bin_dir=REPO / "tools" / "bin")
+    host = ToolHost(
+        manifests_dir=REPO / "tools",
+        bin_dir=REPO / "tools" / "bin",
+        extensions_dir=REPO / "extensions",
+    )
 
     with pytest.raises(MissingProgram, match="Blender"):
         host.host_for("blender_view")

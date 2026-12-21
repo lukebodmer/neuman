@@ -351,20 +351,15 @@
             inherit neuman-registry neuman-tools;
           };
 
-          # The Security extension as a separate artifact (D150).
-          neuman-security-extension = pkgs.runCommand "neuman-security-extension" { } ''
-            mkdir -p $out
-            cp -r ${self}/extensions/security/. $out/
-            chmod +x $out/bin/*
-          '';
-
           # The extensions that ship with the release as installable options
-          # (D153). The server's administration page offers these from the
+          # (D153, D158). The server's administration page offers these from the
           # release's read-only store path; the installed copy lives in state.
           neuman-extension-catalog = pkgs.runCommand "neuman-extension-catalog" { } ''
             mkdir -p $out
+            cp -r ${self}/extensions/blender $out/blender
             cp -r ${self}/extensions/security $out/security
-            chmod +x $out/security/bin/*
+            cp -r ${self}/extensions/slicer $out/slicer
+            chmod +x $out/*/bin/*
           '';
 
           # The bootable image, as `nix build .#iso`. Not in `checks`: it is

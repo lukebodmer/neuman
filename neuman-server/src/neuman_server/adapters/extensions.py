@@ -38,7 +38,7 @@ __all__ = [
     "MAX_ARCHIVE_BYTES",
     "Extension",
     "ExtensionError",
-    "ExtensionPanel",
+    "ExtensionWorkspace",
     "UntrustedKey",
     "add_trusted_key",
     "bundle_digest",
@@ -89,15 +89,21 @@ class UntrustedKey(ExtensionError):
 
 
 @dataclass(frozen=True, slots=True)
-class ExtensionPanel:
-    """A view the client draws for this extension (D151)."""
+class ExtensionWorkspace:
+    """A workspace the client draws for this extension (D151, D157)."""
 
     id: str
     title: str
+    renderer: str
     toolkit: str
 
     def to_json(self) -> dict[str, str]:
-        return {"id": self.id, "title": self.title, "toolkit": self.toolkit}
+        return {
+            "id": self.id,
+            "title": self.title,
+            "renderer": self.renderer,
+            "toolkit": self.toolkit,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,7 +119,7 @@ class Extension:
     license: str
     homepage: str | None
     source: str | None
-    panel: ExtensionPanel | None
+    workspace: ExtensionWorkspace | None
     path: Path
     digest: str
     public_key: str
@@ -130,7 +136,7 @@ class Extension:
             "license": self.license,
             "homepage": self.homepage,
             "source": self.source,
-            "panel": self.panel.to_json() if self.panel is not None else None,
+            "workspace": (self.workspace.to_json() if self.workspace is not None else None),
             "digest": self.digest,
             "fingerprint": self.fingerprint,
         }
@@ -202,18 +208,21 @@ def read_manifest(root: str | Path) -> dict[str, Any]:
     section = document.get("extension")
     if not isinstance(section, dict):
         raise ExtensionError(f"{path}: no [extension] table")
-    panel = document.get("panel")
-    if panel is not None and not isinstance(panel, dict):
-        raise ExtensionError(f"{path}: [panel] must be a table")
+    workspace = document.get("workspace")
+    if workspace is not None and not isinstance(workspace, dict):
+        raise ExtensionError(f"{path}: [workspace] must be a table")
     return document
 
 
-def _manifest_panel(document: dict[str, Any]) -> ExtensionPanel | None:
-    panel = document.get("panel")
-    if not isinstance(panel, dict):
+def _manifest_workspace(document: dict[str, Any]) -> ExtensionWorkspace | None:
+    workspace = document.get("workspace")
+    if not isinstance(workspace, dict):
         return None
-    return ExtensionPanel(
-        id=str(panel["id"]), title=str(panel["title"]), toolkit=str(panel["toolkit"])
+    return ExtensionWorkspace(
+        id=str(workspace["id"]),
+        title=str(workspace["title"]),
+        renderer=str(workspace["renderer"]),
+        toolkit=str(workspace["toolkit"]),
     )
 
 
@@ -277,10 +286,14 @@ def load_extension(root: str | Path, *, expected_id: str | None = None) -> Exten
             f"{expected_id!r}"
         )
     public_key, key_fingerprint, digest = verify_bundle(base)
-    panel = _manifest_panel(document)
-    if panel is not None and not (base / "toolkits" / f"{panel.toolkit}.toml").is_file():
+    workspace = _manifest_workspace(document)
+    if (
+        workspace is not None
+        and not (base / "toolkits" / f"{workspace.toolkit}.toml").is_file()
+    ):
         raise ExtensionError(
-            f"{base}: panel names toolkit {panel.toolkit!r}, which the extension does not ship"
+            f"{base}: workspace names toolkit {workspace.toolkit!r}, "
+            "which the extension does not ship"
         )
     return Extension(
         id=extension_id,
@@ -292,7 +305,7 @@ def load_extension(root: str | Path, *, expected_id: str | None = None) -> Exten
         license=str(section["license"]),
         homepage=section.get("homepage"),
         source=section.get("source"),
-        panel=panel,
+        workspace=workspace,
         path=base,
         digest=digest,
         public_key=public_key,

@@ -33,7 +33,10 @@ from neuman_server.decision.harness.prompt import tool_schemas
 from neuman_server.decision.policy import gate
 from neuman_server.decision.policy.compose import EffectivePolicy
 
+sys.dont_write_bytecode = True
+
 TOOLS_DIR = Path(__file__).resolve().parents[2] / "tools"
+EXTENSIONS_DIR = Path(__file__).resolve().parents[2] / "extensions"
 
 # Handlers registered in composition/http/ws.py::_server_native_handlers.
 # Named here rather than imported because importing composition from a decision
@@ -49,6 +52,16 @@ def registry():
 @pytest.fixture(scope="module")
 def names(registry):
     return tuple(registry.names())
+
+
+@pytest.fixture(scope="module")
+def extension_registry(tmp_path_factory):
+    """Blender and Slicer live in extension bundles now (D158)."""
+
+    root = tmp_path_factory.mktemp("extensions")
+    for name in ("blender", "slicer"):
+        (root / name).symlink_to(EXTENSIONS_DIR / name, target_is_directory=True)
+    return load_registry(TOOLS_DIR, root)
 
 
 def policy(**overrides) -> EffectivePolicy:
@@ -1825,32 +1838,34 @@ SLICER_TOOLS = ("slicer", "slicer_scene", "slicer_view")
 TOOLKIT_TOOLS = BLENDER_TOOLS + SLICER_TOOLS
 
 
-def test_the_blender_tools_are_a_toolkit_that_needs_blender(registry):
+def test_the_blender_tools_are_a_toolkit_that_needs_blender(extension_registry):
     """Not built in: an appliance has them only once an operator enables them (D101).
 
     And Neuman never installs Blender — the toolkit names it and where to get
     it, and the client refuses a call on a machine without it.
     """
 
-    toolkit = registry.toolkit("blender")
+    toolkit = extension_registry.toolkit("blender")
     assert toolkit is not None
     assert set(toolkit.tools) == set(BLENDER_TOOLS)
-    assert all(registry.toolkit_of(name) == "blender" for name in BLENDER_TOOLS)
+    assert all(extension_registry.toolkit_of(name) == "blender" for name in BLENDER_TOOLS)
     assert toolkit.requires["program"] == "blender"
     assert toolkit.requires["url"].startswith("https://")
     assert toolkit.host == {"exec": "neuman-blender-host"}
-    for manifest in (registry.get(name) for name in BLENDER_TOOLS):
+    for manifest in (extension_registry.get(name) for name in BLENDER_TOOLS):
         assert manifest.exec != toolkit.host["exec"], "no dispatch may name the host"
 
 
-def test_only_the_named_tools_are_in_a_toolkit(registry):
+def test_only_the_named_tools_are_in_a_toolkit(extension_registry):
     """Everything else ships built in; a toolkit is a choice an operator makes."""
 
-    grouped = {name for name in registry.names() if registry.toolkit_of(name)}
+    grouped = {
+        name for name in extension_registry.names() if extension_registry.toolkit_of(name)
+    }
     assert grouped == set(TOOLKIT_TOOLS)
 
 
-def test_only_the_blender_tool_that_changes_the_scene_asks(registry):
+def test_only_the_blender_tool_that_changes_the_scene_asks(extension_registry):
     """Looking is free under `safe`; changing is not (D59, D100).
 
     Building a model is a loop of change, then look. If looking prompted, every
@@ -1859,15 +1874,15 @@ def test_only_the_blender_tool_that_changes_the_scene_asks(registry):
     as the user — would run unasked under the default policy.
     """
 
-    change = registry.get("blender")
+    change = extension_registry.get("blender")
     assert change.mutating and "write" in change.needs
     for name in ("blender_scene", "blender_view"):
-        manifest = registry.get(name)
+        manifest = extension_registry.get(name)
         assert not manifest.mutating, f"{name} only looks, and must not prompt under safe"
         assert manifest.needs == frozenset({"read"}), name
 
 
-def test_the_viewport_picture_is_lifted_as_an_image(registry):
+def test_the_viewport_picture_is_lifted_as_an_image(extension_registry):
     """A tool that returns a picture declares it, so the harness lifts it (D28).
 
     The harness once recognised `fs_image` by name; a second picture-producing
@@ -1876,20 +1891,20 @@ def test_the_viewport_picture_is_lifted_as_an_image(registry):
 
     viewing = {"fs_image", "blender_view", "slicer_view"}
     for name in viewing:
-        assert registry.get(name).returns_image, name
+        assert extension_registry.get(name).returns_image, name
     others = [
         name
-        for name in registry.names()
-        if registry.get(name).returns_image and name not in viewing
+        for name in extension_registry.names()
+        if extension_registry.get(name).returns_image and name not in viewing
     ]
     assert not others, f"tools claiming to return an image: {others}"
 
 
-def test_no_blender_tool_execs_a_file_called_blender(registry):
+def test_no_blender_tool_execs_a_file_called_blender(extension_registry):
     """A file called `blender` in the tool directory would shadow Blender on a PATH."""
 
     for name in BLENDER_TOOLS:
-        assert registry.get(name).exec != "blender", name
+        assert extension_registry.get(name).exec != "blender", name
 
 
 def test_every_host_link_needs_no_third_party_package():
@@ -1898,7 +1913,7 @@ def test_every_host_link_needs_no_third_party_package():
     import ast
     import sys
 
-    source = (TOOLS_DIR / "lib" / "host_link.py").read_text()
+    source = (EXTENSIONS_DIR / "blender" / "lib" / "host_link.py").read_text()
     imported = set()
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
@@ -1919,9 +1934,33 @@ def test_a_blender_tool_run_outside_the_client_says_so(name, monkeypatch):
 
     monkeypatch.delenv("NEUMAN_HOST_SOCKET", raising=False)
     args = {"action": "exec", "code": "pass"} if name == "blender" else {}
-    code, _out, err = _run_tool(name, args)
+    code, _out, err = _run_extension_tool("blender", name, args)
     assert code == 1
     assert "Neuman client" in err, err
+
+
+def _run_extension_tool(
+    extension_id: str, name: str, args: dict, env: dict | None = None
+) -> tuple[int, str, str]:
+    import json
+    import os
+    import subprocess
+    import sys
+
+    root = EXTENSIONS_DIR / extension_id
+    environment = dict(
+        os.environ,
+        PYTHONPATH=str(root / "lib"),
+        PYTHONDONTWRITEBYTECODE="1",
+        **(env or {}),
+    )
+    result = subprocess.run(
+        [sys.executable, str(root / "lib" / f"{name}.py"), json.dumps(args)],
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+    return result.returncode, result.stdout, result.stderr
 
 
 def _live_blender(tmp_path):
@@ -1947,8 +1986,8 @@ def _live_blender(tmp_path):
     # the host finds the add-on beside itself.
     installed = tmp_path / "lib"
     installed.mkdir()
-    shutil.copy(TOOLS_DIR / "bin" / "blender_host.py", installed)
-    shutil.copy(TOOLS_DIR / "lib" / "blender_addon.py", installed)
+    shutil.copy(EXTENSIONS_DIR / "blender" / "lib" / "blender_host.py", installed)
+    shutil.copy(EXTENSIONS_DIR / "blender" / "lib" / "blender_addon.py", installed)
     socket_path = tmp_path / "blender.sock"
     display = f":{90 + os.getpid() % 500}"
     screen = subprocess.Popen(
@@ -2001,7 +2040,8 @@ def test_the_blender_tools_build_look_at_and_undo_a_model(tmp_path):
         mode = (tmp_path / "blender.sock").stat().st_mode
         assert stat.S_IMODE(mode) == 0o600, "the socket runs Python as the user"
 
-        code, out, err = _run_tool(
+        code, out, err = _run_extension_tool(
+            "blender",
             "blender",
             {
                 "action": "exec",
@@ -2016,17 +2056,20 @@ def test_the_blender_tools_build_look_at_and_undo_a_model(tmp_path):
         assert code == 0, err
         assert "built Plinth" in out
 
-        code, out, err = _run_tool("blender_scene", {}, env)
+        code, out, err = _run_extension_tool("blender", "blender_scene", {}, env)
         assert code == 0, err
         assert "Plinth  MESH" in out
 
-        code, out, err = _run_tool("blender_view", {"view": "front", "size": 256}, env)
+        code, out, err = _run_extension_tool(
+            "blender", "blender_view", {"view": "front", "size": 256}, env
+        )
         assert code == 0, err
         media, _, data = out.strip().partition(" ")
         assert media == "image/png"
         assert base64.b64decode(data).startswith(b"\x89PNG")
 
-        code, out, err = _run_tool(
+        code, out, err = _run_extension_tool(
+            "blender",
             "blender",
             {
                 "action": "exec",
@@ -2045,7 +2088,8 @@ def test_the_blender_tools_build_look_at_and_undo_a_model(tmp_path):
         # it raised half way: each call is its own step. Without the add-on's
         # push, a data-API change makes no step at all and the undo would land
         # before both.
-        code, out, err = _run_tool(
+        code, out, err = _run_extension_tool(
+            "blender",
             "blender",
             {
                 "action": "exec",
@@ -2056,8 +2100,8 @@ def test_the_blender_tools_build_look_at_and_undo_a_model(tmp_path):
         assert code == 0, err
         assert "Plinth" in out and "Column" not in out, out
 
-        code, _out, err = _run_tool(
-            "blender", {"action": "export", "path": str(tmp_path / "model.glb")}, env
+        code, _out, err = _run_extension_tool(
+            "blender", "blender", {"action": "export", "path": str(tmp_path / "model.glb")}, env
         )
         assert code == 0, err
         assert (tmp_path / "model.glb").read_bytes()[:4] == b"glTF"
@@ -2068,25 +2112,25 @@ def test_the_blender_tools_build_look_at_and_undo_a_model(tmp_path):
 # -- slicer -------------------------------------------------------------------
 
 
-def test_the_slicer_tools_are_a_toolkit_that_needs_slicer(registry):
+def test_the_slicer_tools_are_a_toolkit_that_needs_slicer(extension_registry):
     """Not built in: an appliance has them only once an operator enables them (D101).
 
     And Neuman never installs Slicer — the toolkit names it and where to get
     it, and the client refuses a call on a machine without it.
     """
 
-    toolkit = registry.toolkit("slicer")
+    toolkit = extension_registry.toolkit("slicer")
     assert toolkit is not None
     assert set(toolkit.tools) == set(SLICER_TOOLS)
-    assert all(registry.toolkit_of(name) == "slicer" for name in SLICER_TOOLS)
+    assert all(extension_registry.toolkit_of(name) == "slicer" for name in SLICER_TOOLS)
     assert toolkit.requires["program"] == "Slicer"
     assert toolkit.requires["url"].startswith("https://")
     assert toolkit.host == {"exec": "neuman-slicer-host"}
-    for manifest in (registry.get(name) for name in SLICER_TOOLS):
+    for manifest in (extension_registry.get(name) for name in SLICER_TOOLS):
         assert manifest.exec != toolkit.host["exec"], "no dispatch may name the host"
 
 
-def test_only_the_slicer_tool_that_changes_the_scene_asks(registry):
+def test_only_the_slicer_tool_that_changes_the_scene_asks(extension_registry):
     """Looking is free under `safe`; changing is not (D59, D100).
 
     Reading an image is a loop of change, then look. If looking prompted, every
@@ -2094,15 +2138,15 @@ def test_only_the_slicer_tool_that_changes_the_scene_asks(registry):
     arbitrary Python as the user — would run unasked under the default policy.
     """
 
-    change = registry.get("slicer")
+    change = extension_registry.get("slicer")
     assert change.mutating and "write" in change.needs
     for name in ("slicer_scene", "slicer_view"):
-        manifest = registry.get(name)
+        manifest = extension_registry.get(name)
         assert not manifest.mutating, f"{name} only looks, and must not prompt under safe"
         assert manifest.needs == frozenset({"read"}), name
 
 
-def test_no_slicer_tool_execs_a_file_called_slicer(registry):
+def test_no_slicer_tool_execs_a_file_called_slicer(extension_registry):
     """A file called `slicer` would shadow `Slicer` where the filesystem folds case.
 
     macOS is that filesystem, and the client resolves `exec` by joining its own
@@ -2111,7 +2155,7 @@ def test_no_slicer_tool_execs_a_file_called_slicer(registry):
     """
 
     for name in SLICER_TOOLS:
-        assert registry.get(name).exec != "slicer", name
+        assert extension_registry.get(name).exec != "slicer", name
 
 
 @pytest.mark.parametrize("name", SLICER_TOOLS)
@@ -2124,7 +2168,7 @@ def test_a_slicer_tool_run_outside_the_client_says_so(name, monkeypatch):
 
     monkeypatch.delenv("NEUMAN_HOST_SOCKET", raising=False)
     args = {"action": "exec", "code": "pass"} if name == "slicer" else {}
-    code, _out, err = _run_tool(name, args)
+    code, _out, err = _run_extension_tool("slicer", name, args)
     assert code == 1
     assert "Neuman client" in err, err
 
@@ -2140,7 +2184,7 @@ def test_the_slicer_host_starts_slicer_with_its_startup_script():
     import importlib.util
 
     spec = importlib.util.spec_from_file_location(
-        "slicer_host", TOOLS_DIR / "bin" / "slicer_host.py"
+        "slicer_host", EXTENSIONS_DIR / "slicer" / "lib" / "slicer_host.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -2174,8 +2218,8 @@ def _live_slicer(tmp_path):
     # installs them: the host finds the script beside itself.
     installed = tmp_path / "lib"
     installed.mkdir()
-    shutil.copy(TOOLS_DIR / "bin" / "slicer_host.py", installed)
-    shutil.copy(TOOLS_DIR / "lib" / "slicer_startup.py", installed)
+    shutil.copy(EXTENSIONS_DIR / "slicer" / "lib" / "slicer_host.py", installed)
+    shutil.copy(EXTENSIONS_DIR / "slicer" / "lib" / "slicer_startup.py", installed)
     socket_path = tmp_path / "slicer.sock"
     # A different display range from the Blender test's, so a screen left behind
     # by one is not the other's "server already active".
@@ -2232,7 +2276,8 @@ def test_the_slicer_tools_load_look_at_and_undo_a_scene(tmp_path):
         mode = (tmp_path / "slicer.sock").stat().st_mode
         assert stat.S_IMODE(mode) == 0o600, "the socket runs Python as the user"
 
-        code, out, err = _run_tool(
+        code, out, err = _run_extension_tool(
+            "slicer",
             "slicer",
             {
                 "action": "exec",
@@ -2247,20 +2292,23 @@ def test_the_slicer_tools_load_look_at_and_undo_a_scene(tmp_path):
         assert code == 0, err
         assert "built Scan" in out
 
-        code, out, err = _run_tool("slicer_scene", {}, env)
+        code, out, err = _run_extension_tool("slicer", "slicer_scene", {}, env)
         assert code == 0, err
         assert "Scan  ScalarVolume" in out
         # A (4, 5, 6) numpy array is KJI, so the volume is 6 x 5 x 4. Getting
         # this backwards is the mistake the description warns about.
         assert "dims 6x5x4" in out
 
-        code, out, err = _run_tool("slicer_view", {"view": "layout", "size": 256}, env)
+        code, out, err = _run_extension_tool(
+            "slicer", "slicer_view", {"view": "layout", "size": 256}, env
+        )
         assert code == 0, err
         media, _, data = out.strip().partition(" ")
         assert media == "image/png"
         assert base64.b64decode(data).startswith(b"\x89PNG")
 
-        code, out, err = _run_tool(
+        code, out, err = _run_extension_tool(
+            "slicer",
             "slicer",
             {
                 "action": "exec",
@@ -2274,7 +2322,8 @@ def test_the_slicer_tools_load_look_at_and_undo_a_scene(tmp_path):
         # One undo takes back the second call and only the second, even though
         # it raised half way: each call is its own step. `undo: false` so that
         # undoing is not itself recorded as the step to undo.
-        code, out, err = _run_tool(
+        code, out, err = _run_extension_tool(
+            "slicer",
             "slicer",
             {
                 "action": "exec",
@@ -2289,8 +2338,8 @@ def test_the_slicer_tools_load_look_at_and_undo_a_scene(tmp_path):
         assert code == 0, err
         assert "Scan" in out and "Tmp" not in out, out
 
-        code, _out, err = _run_tool(
-            "slicer", {"action": "save", "path": str(tmp_path / "scene.mrb")}, env
+        code, _out, err = _run_extension_tool(
+            "slicer", "slicer", {"action": "save", "path": str(tmp_path / "scene.mrb")}, env
         )
         assert code == 0, err
         assert (tmp_path / "scene.mrb").stat().st_size > 0

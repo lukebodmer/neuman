@@ -73,17 +73,17 @@ file to find.
 - The package creates the `neuman` user and group, the directories and the
   Postgres role and database. If Postgres was not running at install time,
   `sudo dpkg-reconfigure neuman` repeats the provisioning.
-- **The administration page is the client's.** A server with no client
+- **The Manage Neuman workspace is the client's.** A server with no client
   connected is administered with `neuman-admin` over the socket; the page
   appears when a client connects.
 - Deployment settings — bind, port, TLS, the published name, paths — are in
   `/etc/neuman/server.env`, a conffile. `sudo neuman-setup` writes them from
   flags (`--public-name`, `--bind`, `--port`, `--allow`, `--self-signed`), or
-  an operator edits the file; the administration page's **Set this up** card
+  an operator edits the file; the Manage Neuman workspace's **Set this up** card
   generates the command from a form. Accounts, roles, providers, models and the
-  prompt are settings of the appliance, made in the administration page.
+  prompt are settings of the appliance, made in the Manage Neuman workspace.
 - The weights fetcher is in the package and runs as its own unit
-  (`neuman-fetch.service`), because the administration page downloads model
+  (`neuman-fetch.service`), because the Manage Neuman workspace downloads model
   files through it. The local-model host (`neuman-runtime.service`) is also in
   the package. From 0.3.0 the engine is a package too:
 
@@ -105,7 +105,7 @@ file to find.
   sampled GPU or a card below the package's Volta floor; the GPU sampler records
   the driver version and compute capability for that check.
 - GPU telemetry is a oneshot sampler on a 15-second timer
-  (`neuman-gpu-sample.timer`), so the administration page shows the cards
+  (`neuman-gpu-sample.timer`), so the Manage Neuman workspace shows the cards
   before a model is loaded; the runtime host also runs the sampler when a
   model loads or unloads. A machine with no NVIDIA device skips the service,
   and `smoke.sh` treats that as information rather than a failed install.

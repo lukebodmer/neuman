@@ -448,7 +448,6 @@ function tasksIsOpen() {
 function tasksShow() {
   if (tasksState.open) return;
   if (typeof extensionsIsOpen === "function" && extensionsIsOpen()) extensionsClose();
-  if (typeof securityIsOpen === "function" && securityIsOpen()) securityClose();
   tasksState.open = true;
   tasksState.filter = workspaceState.filters.tasks || "";
   workspaceActivate("tasks");

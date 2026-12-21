@@ -105,6 +105,8 @@
 .ext-card-meta { font-size: 10px; color: var(--dim); margin-top: 2px; }
 .ext-card-desc { margin: 7px 0 0; font-size: 11.5px; line-height: 1.5; color: var(--work); }
 .ext-card-adds { margin-top: 6px; font-size: 10px; color: var(--dim); }
+.ext-card-setup { margin-top: 5px; font-size: 10px; color: var(--warn); }
+.ext-card-setup a { color: inherit; }
 .ext-card-foot { display: flex; justify-content: flex-end; margin-top: 9px; }
 .ext-button {
   font: inherit;

@@ -102,15 +102,14 @@ attaches like any other (D102). Both take the same loopback cookie, and the two
 POSTs are Origin-checked here because these routes are in front of the core's
 middleware rather than behind it.
 
-**The administration page is the same origin.** `/admin.html` is a separate
-view served by the same client: accounts, groups, the runtime baseline and
-prompt, role grants, sessions, usage, the audit chain and operational events.
-It talks to `/api/admin/*`, which the client proxies with the session it already
-holds; the core re-checks the administrator group on every route. The link,
-**Manage Neuman**, is at the foot of the chat window's rail, drawn only when
-`/api/me` says the account is an administrator. A
-temporary password must be changed under **Settings → Account** before any
-other route answers.
+**Manage Neuman is a workspace in the same window.** It has the same rail and
+main frame as Chat, Tasks and Extensions and is shown only when `/api/me` says
+the account is an administrator: accounts, groups, the runtime baseline and
+prompt, role grants, extensions, sessions, usage, the audit chain and
+operational events. It talks to `/api/admin/*`, which the client proxies with
+the session it already holds; the core re-checks the administrator group on
+every route. The workspace entry is in the rail foot, and a temporary password
+must be changed under **Settings → Account** before any other route answers.
 
 ## The browser
 

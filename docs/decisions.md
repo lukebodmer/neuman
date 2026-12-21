@@ -2617,6 +2617,11 @@ Final until explicitly reversed here, with a new entry.
   administration page" the name of the page in prose and in `/api/admin`: the
   word was wrong as a button, not as a description of the group.
 
+  **Amended by D157, D158:** Manage Neuman is a workspace inside the chat
+  window now, opened from the shared workspace switcher and shown only when
+  `/api/me` says the account is an administrator. There is no separate
+  `/admin.html` document.
+
 - **D92 — A task is a standing approval, not a principal.** A task is a row an
   account owns: a workspace, inputs, an ordered list of steps and a schedule
   (D95). It runs as that account, on that account's client, under that
@@ -5226,10 +5231,11 @@ Final until explicitly reversed here, with a new entry.
   reports are whatever the extension's tools write to its data directory, not a
   queryable store.
 
-  **Amended by D157:** the client no longer opens `[panel]` entries. The field
-  stays in the shipped manifest contract for compatibility; extension UI is a
-  declarative workspace contribution when that contract is versioned, and the
-  Security workspace is built in.
+  **Amended by D157/D158:** the extension manifest's `[panel]` is replaced by
+  the declarative `[workspace]` contribution (id, title, renderer, gating
+  toolkit). The client renders it through a client-owned renderer and never
+  runs extension code; the Security workspace is the Security extension's
+  contribution. The break is accepted at this stage.
 
 
 - **D152 — Removing a model from the catalog removes its grants in the same
@@ -5308,9 +5314,9 @@ Final until explicitly reversed here, with a new entry.
   files per tool, the view shows the latest scan per tool rather than a
   history.
 
-  **Amended by D157:** the renderer now lives in the built-in Security
-  workspace rather than an extension panel; the data source and its costs are
-  unchanged.
+  **Amended by D157/D158:** the renderer is the client's `reports` workspace
+  renderer, used by the Security extension's contributed workspace; the data
+  source and its costs are unchanged.
 
 - **D156 — Extensions is a rail mode with the Tasks grammar.** Selecting
   Extensions keeps the Tasks footer entry and adds Sessions as the way back to
@@ -5324,32 +5330,44 @@ Final until explicitly reversed here, with a new entry.
 
   **Superseded by D157.**
 
-- **D157 — Workspaces are the top-level UI unit, and Extensions is one
-  library.** The client's top-level places are workspaces: Chat, Tasks,
-  Security and Extensions, with Manage Neuman leaving the window as the
-  administration page. The rail foot is a persistent workspace switcher with
-  the active workspace marked; each workspace owns a rail list and a main view
-  under one shared frame and head controls. Switching a workspace is
-  presentation only — it changes no tool, path, network, model or approval —
-  and each remembers its last section and filter. The Extensions workspace is
-  the single library for additions: it shows the extensions the appliance
-  offers this account (server-installed, toolkit enabled, a tool granted) plus
-  any already installed on this computer; an extension the operator did not
-  allow is simply absent. Cards carry a symbol, title, publisher, description,
-  what they add, and one button that is **Install** when available and
-  **Uninstall** when installed. Installed cards use the accent-tinted surface
-  and an Installed pill; available cards are neutral with an Available pill.
-  There is no separate installed-workspaces page and no state table:
-  installation is local and the button says which way it goes. The signed
-  extension bundle remains the install unit (D150); the manifest's `[panel]`
-  stays readable for compatibility but the client no longer opens panels. The
-  Security workspace is built in and renders the Security extension's reports
-  (D155); it stays in the UI when the scanner pack is absent and shows the
-  setup path. Extension-contributed workspaces are a declarative contribution
-  to be defined in a later contract version, never extension JavaScript
-  (D151). **Cost:** the client owns more built-in surfaces, extension authors
-  wait for that declarative contract, and a workspace whose scanner pack is
-  missing must say so instead of disappearing.
+- **D157 — Workspaces are the top-level UI unit.** The client's built-in
+  places are Chat, Tasks, Extensions and Manage Neuman. Extension-contributed
+  workspaces join them when their bundle is installed on this computer and
+  offered by the appliance (D158). The rail foot is a persistent workspace
+  switcher with the active workspace marked; each workspace owns a rail list
+  and a main view under one shared frame and head controls. Switching a
+  workspace is presentation only — it changes no tool, path, network, model or
+  approval — and each remembers its last filter. Manage Neuman has the same
+  rail and main frame as every other workspace; `/api/admin/*` still re-checks
+  the administrator group on every route, so hiding the entry is UX only.
+  **Cost:** the admin markup and CSS live in the client bundle, so its IDs and
+  script must stay scoped from the chat page (the N158 shape), and the admin
+  workspace is one more surface to keep tested.
+
+- **D158 — Core Neuman is fixed; everything optional is an extension, and the
+  admin Extensions tab is the marketplace.** Blender, 3D Slicer and the Security
+  scanners are signed extension bundles shipped in the release catalog
+  (D150, D153), not built-in toolkits. Their toolkits, tools, programs and
+  workspace contributions live in the bundle. An extension's UI contribution is
+  declarative: `[workspace]` names an id, title, client-owned `renderer` and
+  gating toolkit; it never ships JavaScript (D151). The Security workspace is
+  therefore the Security extension's workspace, rendered by the client's
+  `reports` renderer; it appears in the switcher only when the extension is
+  installed locally and offered by the appliance, and disappears with either.
+  The Extensions workspace is the single client library: it shows only what the
+  appliance offers this account plus what is installed here, with cards whose
+  one button is **Install** or **Uninstall** on this computer (D157). The
+  administration Extensions tab is the only place an administrator installs
+  appliance bundles, enables their toolkits and chooses the roles allowed their
+  tools; Administration's Tools tab is a read-only **Core tools** reference for
+  the built-in set. Installing or enabling grants nothing; roles remain the
+  grant. **Breaking change accepted at this stage:** the extension manifest
+  removes `[panel]` in favour of `[workspace]`, Blender and Slicer move out of
+  the core `tools/` tree, and existing installs reinstall the bundles. **Cost:**
+  every added capability travels through the catalog and extension machinery,
+  a workspace extension needs a client renderer, and admin setup is a few
+  explicit steps (install on appliance, enable toolkit, choose roles, install
+  on each computer).
 
 ## Platform ground truth
 

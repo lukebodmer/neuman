@@ -8,16 +8,6 @@
 // a scanner pack is uninstalled; the reports themselves are still the
 // extension's files, and no extension code runs in this page.
 
-const securityState = {
-  open: false,
-  files: [],
-  showAllFindings: false,
-  error: "",
-  filter: "",
-  netTargets: [],
-  vulnTargets: [],
-  request: 0,
-};
 
 const SEC_SEVERITY = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
 const SEC_RISKY_SERVICES = new Set([
@@ -113,7 +103,7 @@ function securityAskScan(tool, targets) {
   if (!input) return;
   const fallback = tool === "net_scan" ? "192.168.1.0/24" : "https://example.lan";
   const target = Array.isArray(targets) && targets.length ? targets[0] : fallback;
-  securityClose();
+  if (typeof workspaceSwitch === "function") workspaceSwitch("chat");
   input.value =
     tool === "net_scan"
       ? `Use net_scan to scan ${target}.`
@@ -224,7 +214,7 @@ function secRawFiles(files) {
   return details;
 }
 
-function secDashboard(net, vuln, files) {
+function secDashboard(net, vuln, files, state) {
   const nodes = [];
   const hosts = net && Array.isArray(net.hosts) ? net.hosts : [];
   const findings = vuln && Array.isArray(vuln.findings) ? vuln.findings : [];
@@ -305,20 +295,20 @@ function secDashboard(net, vuln, files) {
       .map((finding) => ({ finding, severity: secSeverity(finding) }))
       .sort((left, right) => SEC_SEVERITY[left.severity] - SEC_SEVERITY[right.severity]);
     const limit = 5;
-    const shown = secState.showAllFindings ? sorted : sorted.slice(0, limit);
+    const shown = state.showAllFindings ? sorted : sorted.slice(0, limit);
     for (const item of shown) list.append(secFindingRow(item.finding, vuln.generated_at));
     if (sorted.length > limit) {
       const more = el(
         "button",
         "ext-more",
-        secState.showAllFindings
+        state.showAllFindings
           ? "Show fewer"
           : `View all ${sorted.length} findings →`
       );
       more.type = "button";
       more.onclick = () => {
-        secState.showAllFindings = !secState.showAllFindings;
-        extPaint();
+        state.showAllFindings = !state.showAllFindings;
+        state.repaint();
       };
       list.append(more);
     }
@@ -450,51 +440,6 @@ function secDashboard(net, vuln, files) {
 }
 
 
-function securitySignedOut() {
-  securityState.files = [];
-  securityState.error = "";
-  securityState.filter = "";
-  securityState.netTargets = [];
-  securityState.vulnTargets = [];
-  securityState.request += 1;
-  securityClose();
-}
-
-function securitySignedIn() {
-  if (securityState.open) securityLoad();
-}
-
-function securityIsOpen() {
-  return securityState.open;
-}
-
-function securityShow() {
-  if (typeof tasksIsOpen === "function" && tasksIsOpen()) tasksClose();
-  if (typeof extensionsIsOpen === "function" && extensionsIsOpen()) extensionsClose();
-  if (!securityState.open) {
-    securityState.open = true;
-    workspaceActivate("security");
-    securityPaint();
-    securityLoad();
-  }
-}
-
-function securityClose() {
-  if (!securityState.open) return;
-  securityState.open = false;
-  workspaceActivate("chat");
-}
-
-function securityFilter(text) {
-  securityState.filter = text;
-  workspaceState.filters.security = text;
-  securityPaint();
-}
-
-function securityNew() {
-  securityAskScan("net_scan", securityState.netTargets);
-}
-
 function securityButton(label, onClick, className = "") {
   const button = el("button", className, label);
   button.type = "button";
@@ -502,62 +447,63 @@ function securityButton(label, onClick, className = "") {
   return button;
 }
 
-function securityPaintRail() {
-  const list = $("security-list");
-  if (!list) return;
-  list.replaceChildren();
+function securityPaintRail(ctx) {
+  ctx.list.replaceChildren();
   const row = el("div", "row ext-filter-row current");
   row.setAttribute("aria-current", "page");
   row.append(
     el("span", "dot"),
     el("span", "ext-filter-name", "Overview"),
-    el("span", "ext-filter-count", String(securityState.files.length))
+    el("span", "ext-filter-count", String(ctx.state.files.length))
   );
-  list.append(row);
+  ctx.list.append(row);
 }
 
-async function securityLoad() {
-  const request = ++securityState.request;
+async function securityLoad(ctx) {
+  const request = ++ctx.state.request;
   try {
-    const data = await api("GET", "/api/local/extensions/security/data");
-    if (request !== securityState.request) return;
-    securityState.files = (data && data.files) || [];
-    securityState.error = "";
+    const data = await api(
+      "GET",
+      `/api/local/extensions/${encodeURIComponent(ctx.id)}/data`
+    );
+    if (request !== ctx.state.request) return;
+    ctx.state.files = (data && data.files) || [];
+    ctx.state.error = "";
   } catch (error) {
-    if (request !== securityState.request) return;
-    securityState.files = [];
-    securityState.error = error.message;
+    if (request !== ctx.state.request) return;
+    ctx.state.files = [];
+    ctx.state.error = error.message;
   }
-  if (securityState.open) securityPaint();
+  if (workspaceCurrent() === ctx.id) securityPaint(ctx);
 }
 
-function securityPaint() {
-  if (!securityState.open) return;
-  securityPaintRail();
-  const content = $("security-content");
-  if (!content) return;
+function securityPaint(ctx) {
+  securityPaintRail(ctx);
+  const content = ctx.content;
   content.replaceChildren();
+  const state = ctx.state;
 
-  const parsed = securityState.files.map((file) => ({
-    file,
-    data: secJsonReport(file),
-  }));
-  const net = (parsed.find((entry) => entry.data && entry.data.tool === "net_scan") || {}).data || null;
-  const vuln = (parsed.find((entry) => entry.data && entry.data.tool === "vuln_scan") || {}).data || null;
-  securityState.netTargets = (net && net.targets) || [];
-  securityState.vulnTargets = (vuln && vuln.targets) || [];
-  const dashboard = Boolean(net || vuln) && !securityState.filter.trim();
-  $("security-view").classList.toggle("wide", dashboard);
+  const parsed = state.files.map((file) => ({ file, data: secJsonReport(file) }));
+  const net =
+    (parsed.find((entry) => entry.data && entry.data.tool === "net_scan") || {}).data ||
+    null;
+  const vuln =
+    (parsed.find((entry) => entry.data && entry.data.tool === "vuln_scan") || {}).data ||
+    null;
+  state.netTargets = (net && net.targets) || [];
+  state.vulnTargets = (vuln && vuln.targets) || [];
+  const dashboard = Boolean(net || vuln) && !state.filter.trim();
+  ctx.view.classList.toggle("wide", dashboard);
 
   const head = el("div", "tasks-head");
   const titleRow = el("div", "tasks-title-row");
-  titleRow.append(el("h1", "tasks-title", "Security"));
+  titleRow.append(el("h1", "tasks-title", ctx.title));
   titleRow.append(el("span", "tasks-spacer"));
   const actions = el("div", "panel-actions");
   actions.append(
-    securityButton("New scan", () => securityAskScan("net_scan", securityState.netTargets)),
-    securityButton("Scan URLs", () => securityAskScan("vuln_scan", securityState.vulnTargets)),
-    securityButton("Refresh", () => securityLoad())
+    securityButton("New scan", () => securityAskScan("net_scan", state.netTargets)),
+    securityButton("Scan URLs", () => securityAskScan("vuln_scan", state.vulnTargets)),
+    securityButton("Refresh", () => securityLoad(ctx))
   );
   titleRow.append(actions);
   head.append(titleRow);
@@ -579,7 +525,7 @@ function securityPaint() {
   }
   content.append(head);
 
-  if (securityState.error && !securityState.files.length) {
+  if (state.error && !state.files.length) {
     const empty = el("div", "ext-empty");
     const mark = el("div", "ext-empty-icon");
     mark.append(
@@ -590,21 +536,21 @@ function securityPaint() {
     );
     empty.append(
       mark,
-      el("p", null, "The Security extension is not installed on this machine."),
-      el("p", "ext-note", securityState.error)
+      el("p", null, "The Security extension is not available on this machine."),
+      el("p", "ext-note", state.error)
     );
     empty.append(securityButton("Open Extensions", () => extensionsShow(), "primary"));
     content.append(empty);
     return;
   }
 
-  const filter = securityState.filter.trim().toLowerCase();
+  const filter = state.filter.trim().toLowerCase();
   const files = filter
-    ? securityState.files.filter((file) => {
+    ? state.files.filter((file) => {
         const haystack = [file.name, file.media_type, file.text].join(" ").toLowerCase();
         return haystack.includes(filter);
       })
-    : securityState.files;
+    : state.files;
 
   if (!files.length) {
     const empty = el("div", "ext-empty");
@@ -617,14 +563,20 @@ function securityPaint() {
     );
     empty.append(
       mark,
-      el("p", null, filter ? "No report matches that search." : "No reports yet. Ask Neuman to scan your network or check a URL."),
+      el(
+        "p",
+        null,
+        filter
+          ? "No report matches that search."
+          : "No reports yet. Ask Neuman to scan your network or check a URL."
+      ),
       el("p", "ext-note", "The results will appear here after the scan completes.")
     );
     content.append(empty);
     return;
   }
   if (dashboard) {
-    for (const node of secDashboard(net, vuln, securityState.files)) content.append(node);
+    for (const node of secDashboard(net, vuln, state.files, state)) content.append(node);
     return;
   }
   for (const file of files) {
@@ -639,4 +591,31 @@ function securityPaint() {
     }
     content.append(report);
   }
+}
+
+window.workspaceRenderers.reports = {
+  init(ctx) {
+    ctx.state.repaint = () => securityPaint(ctx);
+  },
+  show(ctx) {
+    securityPaint(ctx);
+    securityLoad(ctx);
+  },
+  load(ctx) {
+    securityLoad(ctx);
+  },
+  paint(ctx) {
+    securityPaint(ctx);
+  },
+  filter(ctx, text) {
+    ctx.state.filter = text;
+    securityPaint(ctx);
+  },
+  new(ctx) {
+    securityAskScan("net_scan", ctx.state.netTargets);
+  },
+};
+
+if (typeof workspaceSyncExtensions === "function" && typeof extensionsEntries === "function") {
+  workspaceSyncExtensions(extensionsEntries());
 }

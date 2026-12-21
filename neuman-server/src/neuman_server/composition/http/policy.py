@@ -410,5 +410,10 @@ async def _my_extensions(request: Request) -> Response:
             continue
         item = extension.to_json()
         item["toolkits"] = offered_toolkits
+        item["requires"] = [
+            toolkit.requires
+            for toolkit in its
+            if toolkit.id in offered_toolkits and toolkit.requires is not None
+        ]
         offered.append(item)
     return JSONResponse({"extensions": offered})

@@ -1,0 +1,8 @@
+#!/usr/bin/env python3
+import runpy
+import sys
+from pathlib import Path
+
+root = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(root / "lib"))
+runpy.run_path(str(root / "lib" / "slicer_host.py"), run_name="__main__")

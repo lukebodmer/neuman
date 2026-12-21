@@ -56,7 +56,7 @@ stdenvNoCC.mkDerivation {
     }
 
     # The tools a manifest names with `exec`.
-    for tool in fs_read fs_write fs_edit fs_list fs_image fs_search shell web_fetch browse env_probe blender_scene blender_view slicer_scene slicer_view; do
+    for tool in fs_read fs_write fs_edit fs_list fs_image fs_search shell web_fetch browse env_probe; do
       cp "bin/$tool.py" "$out/lib/$tool.py"
       install_tool "$tool.py" "$tool"
     done
@@ -74,26 +74,6 @@ stdenvNoCC.mkDerivation {
     # bin directory with the name, so only that resolution needs this file.
     cp bin/python.py $out/lib/python.py
     install_tool python.py neuman-python
-
-    # `blender`, installed as `neuman-blender-tool` for the same reason: a file
-    # called `blender` would shadow Blender on any PATH this directory reaches.
-    cp bin/blender.py $out/lib/blender.py
-    install_tool blender.py neuman-blender-tool
-
-    # The Blender toolkit's host (D101). Named by the toolkit file, never by a
-    # manifest, so the client can start it and no dispatch can.
-    cp bin/blender_host.py $out/lib/blender_host.py
-    install_tool blender_host.py neuman-blender-host
-
-    # `slicer`, installed as `neuman-slicer-tool`: a file called `slicer` would
-    # shadow `Slicer` on a case-insensitive filesystem, which is what macOS has.
-    cp bin/slicer.py $out/lib/slicer.py
-    install_tool slicer.py neuman-slicer-tool
-
-    # The Slicer toolkit's host, and the `--python-script` it passes Slicer.
-    # Named by the toolkit file, never by a manifest (D101).
-    cp bin/slicer_host.py $out/lib/slicer_host.py
-    install_tool slicer_host.py neuman-slicer-host
 
     runHook postInstall
   '';
