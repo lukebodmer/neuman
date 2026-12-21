@@ -15,10 +15,16 @@ body.workspace-admin .hidden { display: none !important; }
 .admin-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .admin-check { color: var(--dim); display: flex; align-items: center; gap: 4px; }
 
-body.workspace-admin :is(#admin-view, #dialog, #tip) input,
-body.workspace-admin :is(#admin-view, #dialog, #tip) select,
-body.workspace-admin :is(#admin-view, #dialog, #tip) textarea,
-body.workspace-admin :is(#admin-view, #dialog) button {
+/* `:where()` rather than `:is()`: these are the baseline reset and must have
+   the weight of a bare `body.admin button`, as they did as a separate
+   document. `:is(#admin-view, ...)` adds the container's id to every selector
+   and outranks every specific control rule below — the row-name buttons grew
+   boxes, the model toggles lost their pressed state, and the segmented and
+   menu controls all drew as default buttons. */
+body.workspace-admin :where(#admin-view, #dialog, #tip) input,
+body.workspace-admin :where(#admin-view, #dialog, #tip) select,
+body.workspace-admin :where(#admin-view, #dialog, #tip) textarea,
+body.workspace-admin :where(#admin-view, #dialog) button {
   font: inherit;
   color: var(--text);
   background: var(--surface-inset);
@@ -26,28 +32,28 @@ body.workspace-admin :is(#admin-view, #dialog) button {
   border-radius: 6px;
   padding: 6px 8px;
 }
-body.workspace-admin :is(#admin-view, #dialog, #tip) button {
+body.workspace-admin :where(#admin-view, #dialog, #tip) button {
   cursor: pointer;
   background: var(--surface-raised);
 }
-body.workspace-admin :is(#admin-view, #dialog) button:hover:not(:disabled) { border-color: var(--accent); }
-body.workspace-admin :is(#admin-view, #dialog) button.primary { background: var(--accent); color: var(--ink-on-accent); border-color: var(--accent); }
+body.workspace-admin :where(#admin-view, #dialog) button:hover:not(:disabled) { border-color: var(--accent); }
+body.workspace-admin :where(#admin-view, #dialog) button.primary { background: var(--accent); color: var(--ink-on-accent); border-color: var(--accent); }
 /* A filled button needs its own hover: `button:hover` only moves a border, and
    this one's border is already the accent. Mixed toward `--lift`, the direction
    every surface in the palette moves, so the light palettes darken rather than
    glow. */
-body.workspace-admin :is(#admin-view, #dialog) button.primary:hover:not(:disabled) {
+body.workspace-admin :where(#admin-view, #dialog) button.primary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--accent) 86%, var(--lift));
   border-color: color-mix(in srgb, var(--accent) 86%, var(--lift));
 }
-body.workspace-admin :is(#admin-view, #dialog, #tip) button:disabled { opacity: 0.5; cursor: default; }
+body.workspace-admin :where(#admin-view, #dialog, #tip) button:disabled { opacity: 0.5; cursor: default; }
 /* A field drawn for reading rather than editing — a preset's facts — has to
    look it, or the form invites a change the server will refuse. */
-body.workspace-admin :is(#admin-view, #dialog) input:disabled,
-body.workspace-admin :is(#admin-view, #dialog) select:disabled { color: var(--dim); background: var(--panel); cursor: default; }
-body.workspace-admin :is(#admin-view, #dialog) input:focus,
-body.workspace-admin :is(#admin-view, #dialog) select:focus,
-body.workspace-admin :is(#admin-view, #dialog) textarea:focus { outline: none; border-color: var(--accent); }
+body.workspace-admin :where(#admin-view, #dialog) input:disabled,
+body.workspace-admin :where(#admin-view, #dialog) select:disabled { color: var(--dim); background: var(--panel); cursor: default; }
+body.workspace-admin :where(#admin-view, #dialog) input:focus,
+body.workspace-admin :where(#admin-view, #dialog) select:focus,
+body.workspace-admin :where(#admin-view, #dialog) textarea:focus { outline: none; border-color: var(--accent); }
 
 .admin-json {
   width: 100%;
@@ -77,33 +83,8 @@ body.workspace-admin .admin-login button.primary {
 }
 .admin-login .msg { color: var(--bad); font-size: 13px; min-height: 18px; }
 
-/* -- the shell --------------------------------------------------------------
-   A rail and a column. Eleven sections in one horizontal bar wrapped into two
-   ragged rows at an ordinary window and the rule under them belonged to no row
-   in particular; stacked, they never wrap, they cost no height in the content,
-   and a group label gives the eye somewhere to land before it reads words
-   (D80). The rail is as tall as the window and the nav scrolls on its own, so
-   the sections never move. */
-.admin-shell {
-  display: grid;
-  grid-template-columns: 252px minmax(0, 1fr);
-  min-height: 100vh;
-}
-
-.admin-rail {
-  position: sticky;
-  top: 0;
-  height: 100vh;
-  display: flex;
-  flex-direction: column;
-  padding: 14px 12px 12px;
-  background: var(--panel);
-  border-right: 1px solid var(--line);
-  /* Above the sticky page head, or it paints over the half of the grip that
-     overhangs this edge. */
-  z-index: 6;
-}
-
+/* The brand block in the workspace head. The navigation lives in the shared
+   workspace rail now (D157), so the old standalone admin shell is gone. */
 .admin-brand {
   display: flex;
   align-items: center;
@@ -141,37 +122,6 @@ body.workspace-admin .admin-login button.primary {
   background: var(--hover);
   outline: 1px solid var(--accent);
   outline-offset: 2px;
-}
-
-/* Collapsing is a real control, not decoration: a 252px column is a third of a
-   900px window, and only the operator knows whether they want the labels. The
-   chat window's grip, straddling the rail's edge at mid height, so one shape
-   means one thing in both documents. Absolute in the rail rather than fixed like
-   that grip, because this edge is the rail's own and has no drag to follow. */
-body.workspace-admin button.admin-rail-toggle {
-  position: absolute;
-  top: 50%;
-  right: -14px;
-  transform: translateY(-50%);
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  color: var(--dim);
-  background: var(--panel);
-  transition: color 0.16s ease, border-color 0.16s ease;
-}
-body.workspace-admin button.admin-rail-toggle:hover {
-  color: var(--accent);
-}
-.admin-rail-toggle svg {
-  width: 15px;
-  height: 15px;
-  fill: currentColor;
-  transition: transform 0.16s ease;
 }
 
 .admin-nav {
@@ -264,91 +214,12 @@ body.workspace-admin .admin-nav button[aria-current="page"]::before {
   border: 1px solid color-mix(in srgb, var(--bad) 45%, var(--line));
 }
 
-.admin-rail-foot {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-}
-.admin-who {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 4px 6px 6px;
-  min-width: 0;
-}
-.admin-avatar {
-  width: 26px;
-  height: 26px;
-  flex: none;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  border: 1px solid var(--line);
-  background: var(--surface-raised);
-  font-size: 11px;
-  font-weight: 600;
-}
-.admin-who-text { min-width: 0; line-height: 1.25; }
-.admin-who-text strong { display: block; font-size: 12.5px; font-weight: 600; }
-.admin-who-text span { font-size: 11px; color: var(--dim); }
-body.workspace-admin .admin-rail-link {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 6px 10px;
-  border-radius: 7px;
-  color: var(--dim);
-  font-size: 13px;
-  text-decoration: none;
-}
-body.workspace-admin .admin-rail-link:hover { background: var(--hover); color: var(--text); }
-
-/* Icons only. The group labels become hairlines, badges become dots, and every
-   control keeps its `title`. */
-:root[data-rail="compact"] .admin-shell { grid-template-columns: 66px minmax(0, 1fr); }
-:root[data-rail="compact"] .admin-brand {
-  flex-direction: column;
-  gap: 6px;
-  padding: 4px 0 12px;
-}
-:root[data-rail="compact"] .admin-brand-text,
-:root[data-rail="compact"] .admin-nav-label,
-:root[data-rail="compact"] .admin-who-text { display: none; }
-:root[data-rail="compact"] .admin-rail-toggle svg { transform: rotate(180deg); }
-:root[data-rail="compact"] .admin-nav button { justify-content: center; padding: 9px 0; }
-:root[data-rail="compact"] .admin-nav button[aria-current="page"]::before { height: 18px; }
-:root[data-rail="compact"] .admin-nav-group {
-  height: 1px;
-  margin: 10px 8px;
-  padding: 0;
-  overflow: hidden;
-  font-size: 0;
-  background: var(--line);
-}
-:root[data-rail="compact"] .admin-nav-badge {
-  position: absolute;
-  top: 7px;
-  right: 8px;
-  width: 7px;
-  height: 7px;
-  padding: 0;
-  overflow: hidden;
-  border: 0;
-  border-radius: 50%;
-  background: var(--warn);
-  color: transparent;
-  font-size: 0;
-}
-:root[data-rail="compact"] .admin-nav-badge.bad { background: var(--bad); }
-:root[data-rail="compact"] .admin-who { justify-content: center; padding: 6px 0; }
-:root[data-rail="compact"] .admin-rail-link { justify-content: center; padding: 8px 0; }
-
 /* The section's name, one line of what it is for, and whatever the section is
    for. Sticky, because a six-column roster is taller than a window and the
-   reader should not have to scroll back up to remember where they are. */
+   reader should not have to scroll back up to remember where they are. The
+   horizontal padding keeps the text on the same measure as the body below:
+   the transcript's 78ch column, centered, so the open session rail overlays
+   the margin rather than the page (D159). */
 .admin-page-head {
   position: sticky;
   top: 0;
@@ -357,7 +228,7 @@ body.workspace-admin .admin-rail-link:hover { background: var(--hover); color: v
   flex-wrap: wrap;
   align-items: center;
   gap: 10px 16px;
-  padding: 15px 32px 14px;
+  padding: 15px max(32px, calc((100% - 78ch) / 2)) 14px;
   border-bottom: 1px solid var(--line);
   background: color-mix(in srgb, var(--bg) 88%, transparent);
   backdrop-filter: blur(10px);
@@ -387,8 +258,9 @@ body.workspace-admin .admin-rail-link:hover { background: var(--hover); color: v
 }
 
 .admin-page-body {
-  max-width: 1240px;
-  padding: 24px 32px 80px;
+  /* No max-width: the padding is what centers the 78ch column, and a max-width
+     on the padded box would shrink the column itself on wide windows. */
+  padding: 24px max(32px, calc((100% - 78ch) / 2)) 80px;
 }
 
 .admin-msg { margin: 0; padding: 10px 32px 0; color: var(--dim); font-size: 13px; }
@@ -2014,7 +1886,9 @@ body.workspace-admin button.admin-attention-go {
    checks before enabling or removing it. The install dialog carries the
    fingerprint prompt; the page never draws a bundle before it verifies. */
 .ext-count { font-weight: 400; }
-.ext-hint { margin-bottom: 0; }
+/* Not `.ext-hint`: the security workspace sheet owns that name for its dashboard
+   card foot, and both sheets share this document (D157). */
+.admin-ext-hint { margin-bottom: 0; }
 .ext-card-list { display: flex; flex-direction: column; gap: 14px; }
 .ext-card {
   background: var(--surface-raised);
@@ -2204,13 +2078,12 @@ body.workspace-admin button.admin-attention-go {
 #admin-view .admin-view-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 16px;
-  padding: 18px 32px 0;
+  padding: 18px max(32px, calc((100% - 78ch) / 2)) 0;
 }
 #admin-view .admin-view-head .admin-brand { padding: 0; }
 #admin-view .admin-body { min-height: 0; }
-#admin-view .admin-msg { margin: 0; padding: 10px 32px 0; }
+#admin-view .admin-msg { margin: 0; padding: 10px max(32px, calc((100% - 78ch) / 2)) 0; }
 #admin-list {
   flex: 1;
   min-height: 0;

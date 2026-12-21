@@ -5726,3 +5726,36 @@ alternative on a machine with no third-party apt source is no browser at all.
   description of the tree and will drift unless derived or checked.
 - **The cost:** one small standard-library preflight script and a server test;
   Ubuntu builds still need a machine with `nfpm`/network for the full proof.
+
+### N234 — Admin controls lost their styling and extension cards laid out in a row after the document merge
+- **What:** in the Manage Neuman workspace, role names in the Roles table drew
+  as bordered buttons, toggling a model chip in a role or Defaults editor
+  changed nothing visible, segmented switches had no chosen segment, row
+  toggles and menus carried the generic button surface, and the admin
+  Extensions page laid each card's heading, description and facts out in one
+  horizontal line.
+- **Cause:** moving Manage Neuman into the chat document (D157) changed two
+  things the CSS cascade had relied on. The generic control reset became
+  `body.workspace-admin :is(#admin-view, #dialog) button`, and `:is()` takes
+  the specificity of its most specific argument (`#admin-view`) — outranking
+  every class-based control rule below it (`button.admin-row-toggle`,
+  `button.admin-model[aria-pressed="false"]`, `.admin-segmented
+  button[aria-pressed="true"]`, `.admin-menu button`), which as a separate
+  document had been `body.admin button`. Separately, `extensions.css` and
+  `admin.css` both define `.ext-card`; loaded together, the Extensions
+  workspace's `display:flex` and `gap` applied to the admin's stacked card
+  even though the admin sheet's padding and background won.
+- **Fix:** the generic reset uses `:where(#admin-view, #dialog, #tip)` so the
+  container adds no specificity (restoring the old `body.admin` weight); the
+  Extensions workspace's `.ext-card` layout rules are scoped to
+  `#extensions-view`; the admin hint class that collided with the Security
+  sheet is `admin-ext-hint`; and the admin head no longer repeats the account
+  badge the window already shows.
+- **The lesson:** merging two stylesheets into one document merges their
+  selectors and class names into one cascade. A reset selector must not carry
+  the ID it was only meant to scope against, and a workspace card class is not
+  namespaced until its sheet is scoped.
+- **The cost:** the generic admin reset relies on `:where()` contributing zero
+  specificity, so a control-specific rule must still name its class explicitly;
+  workspace card classes need their view prefix to stay clear of the admin
+  sheet.

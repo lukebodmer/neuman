@@ -8,7 +8,9 @@
   grid-area: log;
   min-height: 0;
   overflow-y: auto;
-  padding-inline: max(16px, calc((100% - 1060px) / 2));
+  /* The transcript's measure, so the library centers in the same column as
+     Tasks and the open session rail overlays the margin, not the cards (D159). */
+  padding-inline: max(16px, calc((100% - 78ch) / 2));
 }
 #extensions-content {
   display: flex;
@@ -46,7 +48,10 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 11px;
 }
-.ext-card {
+/* Scoped to the workspace: the admin Extensions page has its own `.ext-card`
+   (a stacked trust card in admin.css) and both sheets now load in one
+   document after D157. An unscoped flex here laid that card out in a row. */
+#extensions-view .ext-card {
   display: flex;
   align-items: flex-start;
   gap: 11px;
@@ -56,7 +61,7 @@
   background: var(--panel);
   min-width: 0;
 }
-.ext-card.installed {
+#extensions-view .ext-card.installed {
   background: color-mix(in srgb, var(--accent) 14%, var(--panel));
   border-color: color-mix(in srgb, var(--accent) 36%, var(--line));
 }
@@ -71,7 +76,7 @@
   background: var(--surface-inset);
   color: var(--dim);
 }
-.ext-card.installed .ext-card-mark {
+#extensions-view .ext-card.installed .ext-card-mark {
   color: var(--accent);
   border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
   background: color-mix(in srgb, var(--accent) 10%, var(--panel));

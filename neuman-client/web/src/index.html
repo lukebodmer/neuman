@@ -796,18 +796,16 @@
 <main id="admin-view" class="hidden" aria-label="Administration">
   <div class="admin-content">
     <div class="admin-view-head">
-  <div class="admin-brand">
-    <span class="admin-brand-mark" id="admin-brand-mark">N</span>
-    <span class="admin-brand-text">
-      <strong id="admin-brand-name" role="button" tabindex="0" title="Rename this appliance">Neuman</strong>
-      <span>manage</span>
-    </span>
-  </div>
-  <div class="admin-who">
-    <span class="admin-avatar" id="who-initials"></span>
-    <span class="admin-who-text"><strong id="who"></strong><span>administrator</span></span>
-  </div>
-</div>
+      <!-- The brand is the rename field (D82); identity is already the window's
+           account chip, so a second account badge here would duplicate it. -->
+      <div class="admin-brand">
+        <span class="admin-brand-mark" id="admin-brand-mark">N</span>
+        <span class="admin-brand-text">
+          <strong id="admin-brand-name" role="button" tabindex="0" title="Rename this appliance">Neuman</strong>
+          <span>manage</span>
+        </span>
+      </div>
+    </div>
     <div id="msg" class="admin-msg" role="status"></div>
     <div class="admin-body">
           <!-- A section opens with a sticky head: its name, one line of what it is
@@ -1280,14 +1278,14 @@
                   <h2>Available <span id="extension-available-count" class="dim ext-count"></span></h2>
                 </div>
                 <div id="extension-available" class="ext-card-list"></div>
-                <p class="dim admin-hint ext-hint">These bundles ship with this release. Install one, then open <strong>Manage</strong> to enable its toolkits and choose roles.</p>
+                <p class="dim admin-hint admin-ext-hint">These bundles ship with this release. Install one, then open <strong>Manage</strong> to enable its toolkits and choose roles.</p>
               </div>
               <div class="admin-card">
                 <div class="admin-card-head">
                   <h2>Installed <span id="extension-count" class="dim ext-count"></span></h2>
                 </div>
                 <div id="extension-list" class="ext-card-list"></div>
-                <p class="dim admin-hint ext-hint">Open <strong>Manage</strong> on an extension to enable its toolkits and choose the roles allowed to use its tools.</p>
+                <p class="dim admin-hint admin-ext-hint">Open <strong>Manage</strong> on an extension to enable its toolkits and choose the roles allowed to use its tools.</p>
               </div>
               <div class="ext-two">
                 <div class="admin-card">

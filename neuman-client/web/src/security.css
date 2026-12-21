@@ -5,19 +5,8 @@
    Extensions workspace, whose cards share the `.ext-` prefix for historical
    reasons but not these layouts. */
 
-.workspace-extension-view {
-  grid-area: log;
-  min-height: 0;
-  overflow-y: auto;
-  padding-inline: max(16px, calc((100% - 78ch) / 2));
-}
-.workspace-extension-content {
-  display: flex;
-  flex-direction: column;
-  gap: 26px;
-  padding-block: 56px 32px;
-  font-size: 14px;
-}
+/* The workspace frame is shared with every extension workspace in
+   workspaces.css; only the dashboard's wider measure is the Security view's own. */
 .workspace-extension-view.wide { padding-inline: max(16px, calc((100% - 1060px) / 2)); }
 
 .panel-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
@@ -45,7 +34,6 @@
    files: summary figures, findings ranked by severity, the hosts and ports
    Nmap found, and coverage of the latest scans. Unknown reports still fall
    back to the old text view, and the raw files stay one disclosure away. */
-.workspace-extension-view.wide { padding-inline: max(16px, calc((100% - 1060px) / 2)); }
 
 .ext-empty {
   display: flex; flex-direction: column; align-items: center; text-align: center;

@@ -55,12 +55,14 @@ body:not(.workspace-chat) #sessions-foot { margin-top: auto; }
   grid-area: log;
   min-height: 0;
   overflow-y: auto;
-  padding-inline: max(16px, calc((100% - 1060px) / 2));
+  /* The transcript's measure, like the built-in workspaces (D159); a dashboard
+     renderer opts into `.wide` when its figures need more room. */
+  padding-inline: max(16px, calc((100% - 78ch) / 2));
 }
 .workspace-extension-content {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 26px;
   padding-block: 56px 32px;
   font-size: 14px;
 }

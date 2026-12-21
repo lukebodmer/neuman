@@ -281,8 +281,6 @@ function start(me) {
   // (D53). No `PALETTES` list here: the column's CHECK bounds the value, and
   // this page has no picker to validate for.
   document.documentElement.dataset.palette = me.interface.palette;
-  $("who").textContent = me.account;
-  $("who-initials").textContent = me.account.slice(0, 2);
   if (me.must_change_password) {
     note("Change your temporary password in the chat window first.", true);
     return;
@@ -4482,7 +4480,7 @@ async function loadExtensions() {
   $("extension-count").textContent = extensions.length
     ? `${counted(extensions.length, "extension")} · ${counted(toolkits, "toolkit")} · ${counted(tools, "tool")}`
     : "";
-  const hint = list.parentElement.querySelector(".ext-hint");
+  const hint = list.parentElement.querySelector(".admin-ext-hint");
   if (hint) hint.classList.toggle("hidden", !extensions.length);
 }
 

@@ -5521,6 +5521,65 @@ def test_the_admin_workspace_uses_the_shared_rail():
     assert "body.workspace-admin #sessions-find" in styles
 
 
+def test_the_admin_control_reset_does_not_outrank_its_own_controls():
+    """The generic admin reset must contribute no ID specificity (N234).
+
+    With `:is(#admin-view, #dialog)` on the reset, it outranked every
+    class-based control rule in the admin sheet: row names grew button boxes,
+    model chips lost their pressed state, and segmented switches had no chosen
+    segment. `:where()` keeps the reset at the weight of the old separate
+    document's `body.admin button`.
+    """
+
+    styles = (WEB / "admin.css").read_text()
+    rules = re.sub(r"/\*.*?\*/", "", styles, flags=re.S)
+
+    assert ":is(#admin-view" not in rules, "the reset carries an ID again"
+    assert "body.workspace-admin :where(#admin-view, #dialog) button" in styles
+    assert "body.workspace-admin :where(#admin-view, #dialog, #tip) button" in styles
+    # These specific rules are now the ones that decide the look.
+    assert "body.workspace-admin button.admin-row-toggle" in styles
+    assert 'body.workspace-admin button.admin-model[aria-pressed="false"]' in styles
+    assert 'body.workspace-admin .admin-segmented button[aria-pressed="true"]' in styles
+
+
+def test_the_extensions_workspace_card_does_not_collide_with_the_admin_card():
+    """Both sheets define `.ext-card`; only the workspace's is a flex row (N234)."""
+
+    admin = (WEB / "admin.css").read_text()
+    extensions = (WEB / "extensions.css").read_text()
+
+    assert re.search(r"(?m)^\.ext-card\s*\{", admin), "the admin card is gone"
+    assert not re.search(r"(?m)^\.ext-card\s*\{", extensions), (
+        "the Extensions workspace card is unscoped again"
+    )
+    assert not re.search(r"(?m)^\.ext-card\.installed\s*\{", extensions)
+    assert "#extensions-view .ext-card {" in extensions
+    assert ".admin-ext-hint" in admin
+    section = re.search(
+        r'(?s)id="admin-tab-extensions".*?</section>', (WEB / "index.html").read_text()
+    ).group(0)
+    assert 'class="dim admin-hint ext-hint"' not in section
+    assert "admin-ext-hint" in section
+
+
+def test_workspace_views_center_on_the_transcript_measure():
+    """Tasks, Extensions and Manage Neuman share the centered 78ch column (D159)."""
+
+    tasks = (WEB / "tasks.css").read_text()
+    extensions = (WEB / "extensions.css").read_text()
+    admin = (WEB / "admin.css").read_text()
+
+    measure = "padding-inline: max(16px, calc((100% - 78ch) / 2));"
+    assert measure in tasks
+    assert measure in extensions
+    page_body = re.search(r"\.admin-page-body \{([^}]*)\}", admin)
+    assert page_body and "calc((100% - 78ch) / 2)" in page_body.group(1)
+    page_head = re.search(r"\.admin-page-head \{([^}]*)\}", admin)
+    assert page_head and "calc((100% - 78ch) / 2)" in page_head.group(1)
+    assert "max-width: 1240px" not in admin, "the old left-aligned width is back"
+
+
 def test_an_override_is_edited_on_purpose_and_can_be_abandoned():
     """Cancel restores the saved policy rather than only hiding the controls.
 

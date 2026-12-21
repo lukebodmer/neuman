@@ -5369,6 +5369,16 @@ Final until explicitly reversed here, with a new entry.
   explicit steps (install on appliance, enable toolkit, choose roles, install
   on each computer).
 
+- **D159 — A workspace main view keeps the transcript's measure, centered.**
+  Tasks, Extensions and Manage Neuman draw in the same 78ch column as the
+  conversation, centered in the window, so the session rail — an overlay that
+  keeps its width while open — covers only the margin and never the page.
+  Extension-contributed workspaces default to the same measure; the Security
+  dashboard opts into 1060px (`.wide`) because its health figures need the room.
+  **Cost:** a wide table in a workspace must wrap within the narrower column,
+  and on a window too narrow to hold both the column and the rail the overlay
+  still covers content when opened.
+
 ## Platform ground truth
 
 Facts about Linux, Postgres, Python, and Nix that the design must assume.

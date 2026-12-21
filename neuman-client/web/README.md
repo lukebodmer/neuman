@@ -111,6 +111,12 @@ still be escaped from. The key is versioned (`neuman.sessions.width.v2`) because
 the values the old drag ratcheted down were never widths, and reading them back
 would keep the fault alive in the one browser that held one (N136).
 
+**Every workspace main view centers on the transcript's measure.** Tasks,
+Extensions and Manage Neuman use the same 78ch column as the conversation, so
+the fixed overlay rail covers only the margin rather than the content (D159).
+Extension-contributed workspaces default to that column and opt into 1060px
+with `.wide` where a dashboard needs it.
+
 **The document never scrolls sideways.** `html` is `overflow-x: clip` and takes
 its height from `100%`, not `100vh`, and the transcript clips its own width. A
 wide row in flow otherwise gave the page a horizontal scrollbar; the scrollbar
