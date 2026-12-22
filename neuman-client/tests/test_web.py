@@ -9304,18 +9304,29 @@ def test_redrawing_the_model_panel_keeps_the_keyboard_row():
     assert chat and "dataset.model = model.name" in chat.group(0)
 
 
-def test_the_rail_middle_is_a_recessed_well_between_fixed_ends():
-    """The scrollable middle is visibly behind the fixed head and foot (D175).
+def test_the_rail_middle_is_a_recessed_well_in_every_workspace():
+    """Every workspace's scrolling middle shares the rail's recessed well (D175).
 
-    Two hairlines alone let a long list look as if it started and stopped at the
-    panel's controls. The middle now takes a darker inset surface and inner
-    shadows, and the fixed ends cast outward shadows over it.
+    The head and workspace switcher stay fixed across Chat, Tasks, Extensions,
+    extension workspaces and Manage Neuman; each list between them takes the
+    same darker inset surface and inner shadows, and the fixed ends cast outward
+    shadows over it.
     """
 
+    markup = (WEB / "index.html").read_text()
+    script = (WEB / "workspaces.js").read_text()
     styles = (WEB / "neuman.css").read_text()
 
-    middle = re.search(r"#sessions-list\s*\{([^}]*)\}", styles, re.S)
-    assert middle, "#sessions-list has no rule"
+    for ident in ("sessions-list", "tasks-list", "extensions-list", "admin-list"):
+        tag = re.search(rf'<div id="{ident}"[^>]*>', markup)
+        assert tag, f"{ident} is gone"
+        assert "rail-list" in tag.group(0), f"{ident} is not a shared rail list"
+    assert 'el("div", "hidden rail-list")' in script, (
+        "an extension-contributed workspace (Security, ...) has no shared rail middle"
+    )
+
+    middle = re.search(r"#sessions \.rail-list\s*\{([^}]*)\}", styles, re.S)
+    assert middle, "the shared rail-list rule is gone"
     rule = middle.group(1)
     assert "background: color-mix(in srgb, var(--surface-inset)" in rule, (
         "the scrolling middle has no recessed ground"
@@ -9333,16 +9344,22 @@ def test_the_rail_middle_is_a_recessed_well_between_fixed_ends():
         assert "box-shadow:" in head, f"{ident} casts no shadow onto the scrolling middle"
 
 
-def test_local_user_input_lifts_an_active_row_before_the_poll():
-    """Opening or sending moves the row at once; agent frames never do (D175).
+def test_only_a_sent_prompt_lifts_an_active_row_before_the_poll():
+    """Sending moves the row at once; opening it and agent frames never do (D175).
 
     The core's `last_input` is the authority, but the four-second poll would let
-    a click sit in the old order for a moment. The view stamps its own input and
-    the rail folds that stamp into the same order key; an agent frame updates the
-    state line in place and does not touch it.
+    a new prompt sit in the old order for a moment. The view stamps its own
+    prompt and the rail folds that stamp into the same order key; opening a view
+    (showView) touches only the memory lifetime, and an agent frame updates the
+    state line in place.
     """
 
     script = (WEB / "neuman.js").read_text()
+
+    make = re.search(r"function makeView\(session, branch\) \{.*?\n\}", script, re.S)
+    assert make and "lastInputAt: 0" in make.group(0), (
+        "a newly opened view starts with an order stamp instead of waiting for a prompt"
+    )
 
     note = re.search(r"function noteUserInput\(view\) \{.*?\n\}", script, re.S)
     assert note, "noteUserInput() is gone"
@@ -9356,15 +9373,20 @@ def test_local_user_input_lifts_an_active_row_before_the_poll():
     assert groups, "activeGroups() is gone"
     drawn = groups.group(0)
     assert "Date.parse(row.last_input ?? row.last_activity)" in drawn
+    assert "session.last_input ?? session.created_at" in drawn, (
+        "a local row falls back to agent activity instead of the prompt clock"
+    )
     assert "view.lastInputAt > group.lastInput" in drawn, (
-        "a local open or send is not folded into the core's order key"
+        "a local prompt is not folded into the core's order key"
     )
 
     started = re.search(r"function markTurnStarted\(view\) \{.*?\n\}", script, re.S)
     assert started and "noteUserInput(view)" in started.group(0)
     assert "liftActiveView(view)" in started.group(0)
     show = re.search(r"function showView\(view\) \{.*?\n\}", script, re.S)
-    assert show and "noteUserInput(view)" in show.group(0)
+    assert show, "showView() is gone"
+    assert "noteUserInput" not in show.group(0), "opening a view lifts its Active row"
+    assert "liftActiveView" not in show.group(0), "opening a view reorders Active"
     assert "noteUserInput(steering)" in script and "noteUserInput(view)" in script
 
     at = script.index("const signature = rows.map((row) =>")

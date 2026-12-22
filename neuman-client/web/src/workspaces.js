@@ -350,7 +350,9 @@ function addExtensionWorkspace(info) {
   const admin = $("admin-link")?.closest(".workspace-row") || null;
   if (foot) foot.insertBefore(row, admin);
 
-  const list = el("div", "hidden");
+  // Every workspace's scrolling middle shares the chat rail's recessed well
+  // and fixed-end shadows, including extension-contributed ones (D175).
+  const list = el("div", "hidden rail-list");
   list.id = def.list;
   const lists = $("extensions-list");
   if (lists && lists.parentElement) lists.parentElement.insertBefore(list, lists.nextSibling);

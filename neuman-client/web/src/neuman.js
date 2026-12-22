@@ -1721,10 +1721,11 @@ function makeView(session, branch) {
     inbox: [],
     draining: false,
     touchedAt: Date.now(),
-    // When the person last opened this session or sent a message in it. This is
-    // the Active row's order key; `touchedAt` is still the memory lifetime and
-    // moves when a view is parked or a turn is adopted (D63, D175).
-    lastInputAt: Date.now(),
+    // When the person last sent a prompt in this session. This is the Active
+    // row's order key; opening a view does not set it. `touchedAt` is still the
+    // memory lifetime and moves when a view is parked or a turn is adopted
+    // (D63, D175).
+    lastInputAt: 0,
     workingDir: branch.working_dir ?? null,
     // Which computer this conversation's tools run on (D112). Held on the view
     // because it is what the working directory, the file picker and the
@@ -1927,10 +1928,10 @@ function markTurnFailed(view) {
   paintGripBadge();
 }
 
-// A user action on a session — opening it, sending a message, steering a turn —
-// is the only thing that moves its Active row. Stamping `lastInputAt` locally
-// reorders the rail at once instead of waiting for the next four-second poll;
-// agent frames only change the row's state line in place (D175).
+// Sending a prompt or steering a turn is the only thing that moves a session's
+// Active row; opening a view does not. Stamping `lastInputAt` locally reorders
+// the rail at once instead of waiting for the next four-second poll; agent
+// frames only change the row's state line in place (D175).
 function noteUserInput(view) {
   const now = Date.now();
   view.touchedAt = now;
@@ -2166,10 +2167,6 @@ function focusViewEntry(view) {
 function showView(view) {
   if (!views.has(view.id)) return;
   if (currentView === view) {
-    // Choosing the row already on screen is still a person touching it: lift it
-    // to the top of Active if another window's input had moved it down.
-    noteUserInput(view);
-    liftActiveView(view);
     focusViewEntry(view);
     return;
   }
@@ -2192,7 +2189,7 @@ function showView(view) {
   $("log").classList.remove("hidden");
   leaveDraft();
   attachView(view);
-  noteUserInput(view);
+  view.touchedAt = Date.now();
   // On screen is read — by the account, which is what clears the badge in the
   // window that is not this one (D63).
   markRead(view.sessionId);
@@ -8120,10 +8117,11 @@ let activeGroupNote = null;
 // names it, so a background approval is never invisible.
 function activeGroups() {
   const bySession = new Map();
-  // The core's rows, in the core's order: the person's last input first — their
-  // newest message or opening (`last_input`) — never agent activity. A tool call
-  // or response changing another row's `last_activity` must not trade two rows'
-  // places while the reader is not doing anything (D63, amended by D175).
+  // The core's rows, in the core's order: the person's last prompt first — the
+  // newest `user_message` in the session (`last_input`) — never opening and
+  // never agent activity. A tool call or response changing another row's
+  // `last_activity` must not trade two rows' places while the reader is not
+  // doing anything (D63, amended by D175).
   for (const row of activeRows) {
     bySession.set(row.id, {
       sessionId: row.id,
@@ -8161,7 +8159,7 @@ function activeGroups() {
         machine: view.machine || null,
         lastInput: Math.max(
           view.lastInputAt || 0,
-          Date.parse(session.last_input ?? session.last_activity) || 0,
+          Date.parse(session.last_input ?? session.created_at) || 0,
         ) || view.touchedAt,
         idleUntil: 0,
       };
@@ -8169,9 +8167,10 @@ function activeGroups() {
     }
     group.views.push(view);
     group.session = view.session || group.session;
-    // A local open or send moves the row immediately, before the poll that will
-    // carry the same fact as `last_input`; a parked or adopted view carries
-    // only its old input, so background frames cannot reorder anything.
+    // A local send moves the row immediately, before the poll that will carry
+    // the same fact as `last_input`; a parked or adopted view carries only its
+    // old prompt time, so opening it or a background frame cannot reorder
+    // anything.
     if (view.lastInputAt && view.lastInputAt > group.lastInput) {
       group.lastInput = view.lastInputAt;
     }
@@ -8592,9 +8591,9 @@ async function loadActive() {
     }
   }
 
-  // `last_input` is in the signature because a row opening elsewhere changes
-  // the order without changing any state; omitting it would leave a window's
-  // rail in the old order until something else happened (D175).
+  // `last_input` is in the signature because a prompt sent in another window
+  // changes the order without changing any state; omitting it would leave this
+  // window's rail in the old order until something else happened (D175).
   const signature = rows.map((row) =>
     `${row.id}:${row.state}:${row.tool || ""}:${row.machine || ""}:${row.last_input || ""}`
   ).join("|");

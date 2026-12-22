@@ -1051,13 +1051,16 @@
   #sessions-sort-menu button[aria-checked="true"]::before {
     background: var(--accent); border-color: var(--accent);
   }
-  /* The rows scroll; the head does not. The middle is a well below the fixed
-     ends (`--surface-inset`, the same surface as an input), with inner shadows
-     from the head and foot cast over its edges so it reads as passing behind
-     them rather than stopping at two hairlines (D171, D175). The cost: the rail
-     now spends two surface levels instead of one, and a palette that retunes
-     `--surface-inset` also retunes the rail's ground. */
-  #sessions-list {
+  /* Every workspace's list is the same scrolling middle — Chat's sessions,
+     Tasks, Extensions, extension-contributed workspaces (Security, ...), and
+     Manage Neuman's navigation. It is a well below the fixed ends
+     (`--surface-inset`, the same surface as an input), with inner shadows from
+     the head and foot cast over its edges so it reads as passing behind them
+     rather than stopping at two hairlines (D171, D175). The cost: the rail
+     spends two surface levels instead of one, a palette that retunes
+     `--surface-inset` also retunes the rail's ground, and every generated
+     workspace list has to carry the `rail-list` class. */
+  #sessions .rail-list {
     flex: 1; min-height: 0; overflow-y: auto; padding: 4px 0;
     background: color-mix(in srgb, var(--surface-inset) 84%, var(--surface-sidebar));
     box-shadow:

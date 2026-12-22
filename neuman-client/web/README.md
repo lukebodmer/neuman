@@ -115,7 +115,10 @@ and a resize handle, the edge is a resize handle only. Because it floats it
 dismisses the way the popovers do — a press outside it, or Escape. The fixed
 head and workspace switcher cast shadows over the scrolling middle, which takes
 a darker `--surface-inset` ground and its own inner shadows, so the list reads as
-passing behind the controls rather than stopping at two hairlines (D171, D175).
+passing behind the controls rather than stopping at two hairlines. Every
+workspace's list (Chat, Tasks, Extensions, extension workspaces and Manage
+Neuman's navigation) shares that `.rail-list` treatment, so the side panel reads
+as one element across workspaces (D171, D175).
 
 **Its width is a constant, with the window as a ceiling.** `min(16rem,
 calc(100vw - var(--rail-strip)))`: the reading measure the rail carries, and only
@@ -1775,10 +1778,10 @@ clock when it ends. The core answers it (`GET /api/active`), so every window and
 every device draw the same rows in the same order; the only thing this window
 adds is the word `open` for the session it has on screen, and `idle` for the
 rest. That is the working set rather than an arrangement of history, so it comes
-first. **The order is the person's last input**: the newer of their newest
-message in the session and the last time they opened it. Opening an old session
-or sending in it lifts the row; tool calls, responses and turn ends never
-reorder rows, so background work cannot make two rows trade places. The row
+first. **The order is the person's last prompt**: the newest message sent in the
+session. Sending or steering lifts the row; opening a session only adds it to
+the working set, and tool calls, responses and turn ends never reorder rows, so
+neither a click nor background work makes two rows trade places. The row
 carries a second line under the title: a dot, a word and what the turn is on.
 An `idle` row also carries the time left before the account's window removes it,
 right-aligned as an `m:ss` countdown from the core's `idle_until`; `open`,

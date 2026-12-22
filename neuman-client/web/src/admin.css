@@ -2061,12 +2061,6 @@ body.workspace-admin button.admin-attention-go {
 #admin-view .admin-view-head .admin-brand { padding: 0; }
 #admin-view .admin-body { min-height: 0; }
 #admin-view .admin-msg { margin: 0; padding: 10px max(32px, calc((100% - 78ch) / 2)) 0; }
-#admin-list {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 4px 0;
-}
 #admin-list .admin-nav {
   flex: none;
   overflow: visible;

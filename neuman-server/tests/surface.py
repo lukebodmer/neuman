@@ -414,8 +414,8 @@ class FakeAgentSessions:
         Membership keeps a row whose last thing done (`last_activity`) or opening
         (`read_at`) is inside the window, plus any session with a live turn
         (`running`) whatever the window says. The order key is `last_input`: the
-        newest user message (`user_message_at`) or opening, so agent activity
-        does not reorder rows (D63, D175).
+        newest user message (`user_message_at`), so neither opening a session
+        nor agent activity reorders rows (D63, D175).
 
         `unread` is derived from the newest reply a test seeded (`replied_at`)
         rather than from a flag, because deriving it is what the real query
@@ -443,11 +443,7 @@ class FakeAgentSessions:
             )
             if activity < cutoff and row.id not in live:
                 continue
-            row.last_input = max(
-                row.created_at,
-                row.read_at or row.created_at,
-                row.user_message_at,
-            )
+            row.last_input = max(row.created_at, row.user_message_at)
             row.unread = row.replied_at is not None and (
                 row.read_at is None or row.replied_at > row.read_at
             )

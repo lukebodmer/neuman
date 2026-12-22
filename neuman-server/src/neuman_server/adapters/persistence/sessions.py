@@ -73,12 +73,12 @@ _LAST_EVENT = """
                     LIMIT 1
               ) last ON true"""
 
-# The last time the *person* acted on a session: the newest message they sent in
-# any branch, or opening it (`read_at`), whichever is later, with creation as the
-# floor for a session nobody has typed into. This is the active rail's order
-# key (D63, amended by D175). Agent activity — a tool call, a response, a
-# finished turn — deliberately does not move it; that is what made two working
-# sessions trade places while neither person did anything.
+# The last time the *person* put a prompt into a session: the newest message
+# they sent in any branch, with creation as the floor for a session nobody has
+# typed into yet. This is the active rail's order key (D63, amended by D175).
+# Opening a session does not lift it, and neither does agent activity — a tool
+# call, a response or a finished turn — because the row should sit where the
+# person's last prompt put it, not where a click or a background step did.
 #
 # The partial index `session_events_user_messages` (migration 0012) keeps this
 # one index probe even while a long turn has left thousands of tool rows behind
@@ -87,7 +87,7 @@ _LAST_USER_MESSAGE = (
     "coalesce((SELECT max(e.ts) FROM session_events e "
     "WHERE e.session_id = s.id AND e.kind = 'user_message'), s.created_at)"
 )
-_LAST_INPUT = f"greatest(s.created_at, coalesce(s.read_at, s.created_at), {_LAST_USER_MESSAGE})"
+_LAST_INPUT = f"greatest(s.created_at, {_LAST_USER_MESSAGE})"
 
 # The branch a session opens on: the one with the greatest activity, where a
 # branch's activity is its creation or its newest event. A fork is created now,
@@ -168,10 +168,10 @@ class AgentSessionRow:
     # which is why it is last and defaulted rather than a field every `SELECT *`
     # has to carry.
     last_activity: datetime | None = None
-    # Derived only by the working-set query: the newest user message or opening,
-    # which is the active rail's order key. Separate from `last_activity` because
-    # the order follows the person while membership's idle clock follows the
-    # conversation's own end (D63, D175).
+    # Derived where a listing or a single open needs it: the newest user
+    # message, which is the active rail's order key. Separate from
+    # `last_activity` because the order follows the person's prompts while
+    # membership's idle clock follows the conversation's own end (D63, D175).
     last_input: datetime | None = None
     # Derived: how many branches the session has, and which one opening it shows.
     # Both are computed by the listing's laterals; the branch's own settings are
@@ -504,11 +504,9 @@ class AgentSessionStore:
         """
 
         cursor = await self._conn.execute(
-            """
-            SELECT * FROM agent_sessions
-             WHERE id = %s AND account_id = %s AND removed_at IS NULL
-               AND task_run_id IS NULL
-            """,
+            f"SELECT s.*, {_LAST_INPUT} AS last_input FROM agent_sessions s "
+            "WHERE s.id = %s AND s.account_id = %s AND s.removed_at IS NULL "
+            "AND s.task_run_id IS NULL",
             (session_id, account_id),
         )
         row = await cursor.fetchone()
@@ -545,6 +543,7 @@ class AgentSessionStore:
             f"""
             SELECT s.*,
                    {_LAST_ACTIVITY} AS last_activity,
+                   {_LAST_INPUT} AS last_input,
                    {_BRANCH_COUNT} AS branch_count,
                    open_branch.id AS open_branch_id
               FROM agent_sessions s
@@ -595,12 +594,13 @@ class AgentSessionStore:
         query is what gives a live row the same derived `last_input` and ordering
         as every other row.
 
-        **The order is the person's last input, not the conversation's.
-        `_LAST_INPUT`** takes the newest `user_message` or `read_at`, so opening
-        a session or typing into it moves the row, while tool calls, responses
-        and turn ends leave it where the person put it (D63, amended by D175).
-        The idle clock in the WHERE clause remains `_LAST_ACTIVITY`; the two
-        clocks answer two questions and are deliberately not the same column.
+        **The order is the person's last prompt, not the conversation's.
+        `_LAST_INPUT`** takes the newest `user_message`, so typing into a session
+        moves the row, while opening it, tool calls, responses and turn ends
+        leave it where the person put it (D63, amended by D175). Opening still
+        keeps the session in the working set through `read_at` and the WHERE
+        clause; membership and order are deliberately different questions. The
+        idle clock in the WHERE clause remains `_LAST_ACTIVITY`.
 
         `unread` is derived here rather than stored: a reply is unseen when a
         `response_final` is newer than the watermark. Per session, because the

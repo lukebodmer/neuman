@@ -71,24 +71,26 @@ def test_activity_inside_the_window_keeps_a_session_in_the_set(surface, client):
     assert stale.id not in ids
 
 
-def test_opening_a_session_keeps_it_in_the_set_and_lifts_it(surface, client):
-    """Opening an old session keeps its row and puts it at the top.
+def test_opening_a_session_keeps_it_in_the_set_without_lifting_it(surface, client):
+    """Opening an old session adds it to the working set in place.
 
-    `read_at` is both a membership floor (you just looked at it) and user input
-    for the order (D63, amended by D175). A session you opened and did not type
-    into therefore does not vanish when the window turns over, and it is the row
-    you most recently touched.
+    `read_at` is a membership floor (you just looked at it) and the unread
+    watermark, but it is not input: only sending a prompt moves a row (D63,
+    amended by D175). An old conversation opened a minute ago therefore stays
+    below one whose prompt was sent more recently.
     """
 
     sign_in(surface, client)
     worked = seed(surface, age=timedelta(minutes=20))
     worked.user_message_at = datetime.now(UTC) - timedelta(minutes=20)
     old = seed(surface, age=timedelta(days=1), read=timedelta(minutes=1))
+    old.user_message_at = datetime.now(UTC) - timedelta(hours=3)
 
     rows = listed(client)
-    assert rows[0]["id"] == old.id, rows
+    assert [row["id"] for row in rows] == [worked.id, old.id], rows
     row = next(row for row in rows if row["id"] == old.id)
     assert row["state"] == "idle", row
+    assert row["last_input"] == old.user_message_at.isoformat()
 
 
 def test_the_order_follows_the_person_not_agent_activity(surface, client):

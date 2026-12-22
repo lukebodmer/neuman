@@ -185,12 +185,12 @@ tools run there (D168).
 
 `read_at` is what the account has looked at, and it does more than one job
 because they are one fact: a reply newer than it is **unread**, opening the
-session moves it, and it is both the floor of the idle window and the opening
-half of the active order key (D63, D175). The other half of the order key is
-the newest `user_message` in the session's log, which is what makes agent
-activity leave the row in place. It is a column rather than a browser flag
-because reading on one device has to clear the badge on another — and because
-the rail's membership, idle clock and order are the account's, not a window's.
+session moves it, and it is the floor of the idle window that keeps the row in
+the working set (D63, D175). The active order key is separate: the newest
+`user_message` in the session's log, so neither opening a session nor agent
+activity moves its row. It is a column rather than a browser flag because
+reading on one device has to clear the badge on another — and because the
+rail's membership, idle clock and order are the account's, not a window's.
 
 `removed_at` is the owner taking the conversation off the rail. There is no
 un-remove, and it is the predicate `session purge --removed` reads (D147): the

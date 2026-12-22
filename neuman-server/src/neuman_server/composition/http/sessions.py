@@ -126,6 +126,10 @@ def _session_json(row: Any, *, snippet: str = "") -> dict[str, Any]:
         # client does not compute it: the order and the date drawn beside a row
         # must be one fact, and the server is the only side that knows it.
         "last_activity": (row.last_activity or row.created_at).isoformat(),
+        # The newest prompt in the session, which is the active rail's order key
+        # (D63, D175). Additive beside `last_activity`: one is the person's last
+        # input, the other is everything said or done for the history dates.
+        "last_input": (getattr(row, "last_input", None) or row.created_at).isoformat(),
         # Null when not pinned. The client draws a pinned section from this
         # rather than from its own list of ids.
         "pinned_at": row.pinned_at.isoformat() if row.pinned_at else None,
@@ -280,10 +284,10 @@ async def _active(request: Request) -> Response:
     `idle`, `running`, `needs you` or `finished` — the same in every window
     (D63).
 
-    In this order: the person's last input — their newest message or opening the
-    session (`last_input`). Agent activity does not reorder rows, so two
-    sessions working in the background no longer trade places as each thinks or
-    calls a tool. The idle window still runs from the last thing done in the
+    In this order: the person's last input — their newest message in the
+    session (`last_input`), not opening it. Agent activity does not reorder
+    rows, so two sessions working in the background no longer trade places as
+    each thinks or calls a tool. The idle window still runs from the last thing done in the
     session (`last_activity`), which starts when a turn ends, not from the user
     message that began it (D175).
 

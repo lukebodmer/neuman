@@ -1603,17 +1603,18 @@ Final until explicitly reversed here, with a new entry.
   on the transcript. So the badge and the heading can differ, by exactly the
   session the reader is looking at.
 
-  **The order is the person's last input, not the conversation's progress.** A
-  row sits where the person last put it: the newer of their newest `user_message`
-  in it and `read_at`, which is opening it. Clicking an old session lifts it to
-  the top, and sending in it lifts it; a tool call, a response or a turn ending
-  never reorders rows, so two sessions working in the background keep the order
-  the person left them in. The clock that keeps a session *in* the set is
-  separate: it runs from the last thing done (`last_activity`) or opening
-  (`read_at`), so a long turn stays active while it runs and the idle window
-  starts when its final event lands. Two clocks, because they answer two
-  questions; collapsing them either let agent work reorder rows or started the
-  idle window at the last user message. *Amended by D175.*
+  **The order is the person's last prompt, not the conversation's progress nor
+  the opening.** A row sits where the newest `user_message` in it puts it.
+  Sending a prompt — or steering a turn — lifts the session to the top; clicking
+  an old session adds it to the working set without moving it, and a tool call,
+  a response or a turn ending never reorders rows. Two sessions working in the
+  background keep the order the person's prompts left them in. The clock that
+  keeps a session *in* the set is separate: it runs from the last thing done
+  (`last_activity`) or opening (`read_at`), so opening keeps a row in the set
+  and starts its idle window, while a long turn stays active until its final
+  event lands. Two clocks, because they answer two questions; collapsing them
+  either let agent work or a click reorder rows, or started the idle window at
+  the last prompt. *Amended by D175.*
 
   **Unread is the account's, like everything else here.** `read_at` is a
   watermark on the session row: a reply is unseen while a `response_final` in
@@ -5763,48 +5764,57 @@ Final until explicitly reversed here, with a new entry.
   rather than list movement, and a pointer-opened menu spends one arrow
   finding the current row.
 
-  **The scrolling rail is a recessed middle.** `#sessions-list` takes
-  `color-mix(var(--surface-inset), var(--surface-sidebar))` and inner shadows at
-  its top and bottom, while `#sessions-head` and `#sessions-foot` are positioned
-  above it and cast outward shadows; the list reads as passing behind the fixed
-  ends rather than stopping at two hairlines. **Why:** a long list with only
+  **Every workspace's scrolling rail is the same recessed middle.** Chat,
+  Tasks, Extensions, extension-contributed workspaces (Security, ...) and
+  Manage Neuman all share the rail's fixed head and workspace switcher; each
+  list between them carries the `rail-list` class and takes
+  `color-mix(var(--surface-inset), var(--surface-sidebar))` plus inner shadows
+  at its top and bottom, while `#sessions-head` and `#sessions-foot` are
+  positioned above it and cast outward shadows. The list reads as passing
+  behind the fixed ends rather than stopping at two hairlines, and the same
+  gesture works whichever workspace is showing. **Why:** a long list with only
   border-top and border-bottom looked like one surface with lines drawn across
-  it, and the middle — the only scrolling part — needs to say it moves beneath
-  the controls. **The cost:** the rail now spends two surface levels instead of
-  one, a palette retuning `--surface-inset` retunes the rail's ground, and three
-  shadow declarations on one panel have to stay in that order. **Rejected: a
-  tint only**, which is easy to miss in a low-contrast dark palette, and **a
-  shadow only**, which on a neutral dark surface is almost invisible.
+  it, and a rail whose middle changed character per workspace stopped reading
+  as one persistent side panel. **The cost:** the rail spends two surface levels
+  instead of one, a palette retuning `--surface-inset` retunes the rail's
+  ground, three shadow declarations on one panel have to stay in that order,
+  and a generated workspace list has to carry `rail-list`. **Rejected: a tint
+  only**, which is easy to miss in a low-contrast dark palette, and **a shadow
+  only**, which on a neutral dark surface is almost invisible.
 
-  **Active's order is the person's input; its idle clock starts at idle.** The
-  working set orders by `last_input` — the newer of the newest `user_message`
-  in any branch and `read_at` — so opening a session or sending into it lifts
-  the row, and background thinking, tool calls, responses and turn ends never
-  trade places. Membership keeps the separate clock it already had: a live
+  **Active's order is the person's prompts; its idle clock starts at idle.** The
+  working set orders by `last_input` — the newest `user_message` in any branch —
+  so sending into a session or steering it lifts the row, while opening it (a
+  `read_at` write), background thinking, tool calls, responses and turn ends
+  never move it. Membership keeps the separate clock it already had: a live
   turn (`running` ids handed to the same query, so it gets the same derived
   fields and works at a window of zero) or `last_activity`/`read_at` inside the
   account's window; because a turn's final event advances `last_activity`, the
-  idle window starts when it goes idle rather than at the user message that
-  began it. `GET /api/active` adds `last_input` and `idle_until` beside
-  `last_activity`; the client folds a local open/send stamp into the same order
-  key so the row moves before the next poll, and shows a quiet `m:ss` countdown
-  on `idle` rows only. Migration `0012` adds a partial index on
-  `session_events (session_id, ts DESC) WHERE kind = 'user_message'` so the
-  order key is one index probe after a long turn. **Why:** two sessions doing
-  background work used to swap places each time either took a step, which read
-  as the rail rearranging under the reader, and a timeout that already starts
-  when a turn ends should be visible as such. **The cost:** two clocks and two
-  derived fields instead of one; the extra write-side index; `read_at` now
-  expresses both "last looked at" and the floor of the idle window, so a session
-  left open for the whole window can expire sooner after leaving than one opened
-  and left immediately; and the countdown reverses D63's "no clock" rule. The
-  client's local stamp and the core's `read_at` can differ for one poll while a
-  switch is in flight, which is the safe direction (this window moves first).
-  **Rejected: sorting by `last_activity` and debouncing repaints.** The clock
-  would still move on every tool call and the row would still jump whenever the
-  debounce expired; the right answer is a different order key. **Rejected: a
-  timer derived only in the browser.** Two windows would show different figures
-  and a tab opened late would compute the wrong remaining time.
+  idle window starts when it goes idle rather than at the prompt that began it.
+  `GET /api/active` adds `last_input` and `idle_until` beside `last_activity`,
+  and the session list and detail carry `last_input` too so an opened view knows
+  where its row sits before the next poll. The client folds a local send stamp
+  into the same order key so a prompt moves the row immediately, and shows a
+  quiet `m:ss` countdown on `idle` rows only. Migration `0012` adds a partial
+  index on `session_events (session_id, ts DESC) WHERE kind = 'user_message'` so
+  the order key is one index probe after a long turn. **Why:** two sessions
+  doing background work used to swap places each time either took a step, which
+  read as the rail rearranging under the reader, and an idle timeout should be
+  visible as an idle timeout. Opening is a read, not a prompt: it adds a session
+  to the working set without claiming the person wants it first. **The cost:**
+  two clocks and two derived fields instead of one; the extra write-side index;
+  `read_at` expresses both "last looked at" and the floor of the idle window, so
+  a session left open for the whole window can expire sooner after leaving than
+  one opened and left immediately; and the countdown reverses D63's "no clock"
+  rule. **Rejected: sorting by `last_activity` and debouncing repaints.** The
+  clock would still move on every tool call and the row would still jump
+  whenever the debounce expired; the right answer is a different order key.
+  **Rejected: treating opening as input.** It made a click reorder the rail for
+  a session whose last prompt might be days old, and it made two windows that
+  merely looked at different rows disagree about which was "newest".
+  **Rejected: a timer derived only in the browser.** Two windows would show
+  different figures and a tab opened late would compute the wrong remaining
+  time.
 
 ## Platform ground truth
 

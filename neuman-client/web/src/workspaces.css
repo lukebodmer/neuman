@@ -28,11 +28,7 @@ body:not(.workspace-chat).drafting { grid-template-rows: minmax(0, 1fr) auto; pa
 body:not(.workspace-chat) #sessions-sort { display: none; }
 body:not(.workspace-chat) #sessions-foot { margin-top: auto; }
 
-#extensions-list,
-#security-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 0; }
-
-#sessions #extensions-list .ext-filter-row,
-#sessions #security-list .ext-filter-row {
+#sessions .rail-list .ext-filter-row {
   grid-template-columns: max-content minmax(0, 1fr) max-content;
   align-items: center;
 }
@@ -57,12 +53,10 @@ body:not(.workspace-chat) #sessions-foot { margin-top: auto; }
 
 #sessions-foot #chat-link.active,
 #sessions-foot #tasks-link.active,
-#sessions-foot #security-link.active,
 #sessions-foot #extensions-link.active { color: var(--accent); }
 #sessions-foot .workspace-extension-link.active { color: var(--accent); }
 #sessions-foot #admin-link.active { color: var(--accent); }
 
-#admin-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 0; }
 #admin-list .admin-nav { flex: none; overflow: visible; margin: 0; padding: 0; }
 
 .workspace-extension-view {
