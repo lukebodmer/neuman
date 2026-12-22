@@ -112,9 +112,7 @@ def test_a_workspace_chat_is_per_account(surface, client):
     assert [row["id"] for row in listed] == [bob.json()["id"]]
 
 
-@pytest.mark.parametrize(
-    "bad", ["", "chat", "tasks", "extensions", "admin", "Security", "bad id"]
-)
+@pytest.mark.parametrize("bad", ["", "chat", "extensions", "admin", "Security", "bad id"])
 def test_a_workspace_anchor_must_be_a_contributable_slug(surface, client, bad):
     csrf = sign_in(surface, client)
     response = client.post(
@@ -133,6 +131,28 @@ def test_a_session_is_anchored_to_a_task_or_a_workspace_not_both(surface, client
         headers={"x-csrf-token": csrf},
     )
     assert response.status_code == 400
+
+
+def test_the_tasks_overview_chat_is_a_workspace_session_with_the_tasks_tool(surface, client):
+    csrf = sign_in(surface, client)
+    created = client.post(
+        "/api/sessions",
+        json={"machine": "ernest", "workspace": "tasks"},
+        headers={"x-csrf-token": csrf},
+    )
+    assert created.status_code == 201, created.text
+    session = created.json()
+    assert session["workspace"] == "tasks"
+    assert session["title"] == "Tasks"
+    assert session["task_id"] is None
+    assert session["branch"]["tool_selection"] == ["tasks", "session_query"]
+    again = client.post(
+        "/api/sessions",
+        json={"machine": "ernest", "workspace": "tasks"},
+        headers={"x-csrf-token": csrf},
+    )
+    assert again.status_code == 200
+    assert again.json()["id"] == session["id"]
 
 
 def test_the_security_workspace_prompt_wraps_the_client_snapshot_as_data():
@@ -154,5 +174,13 @@ def test_the_security_workspace_prompt_wraps_the_client_snapshot_as_data():
 
     assert workspace_chat_prompt("other", "x") is None
     assert workspace_chat_title("home_lab") == "Home Lab"
+    assert workspace_chat_title("tasks") == "Tasks"
     assert workspace_chat_tools("security") == ("net_scan", "vuln_scan", "session_query")
+    assert workspace_chat_tools("tasks") == ("tasks", "session_query")
     assert workspace_chat_tools("other") is None
+
+    tasks_prompt = workspace_chat_prompt("tasks", None)
+    assert tasks_prompt is not None
+    assert "Tasks workspace chat on its overview" in tasks_prompt
+    assert "`tasks` tool" in tasks_prompt
+    assert "new: true" in tasks_prompt

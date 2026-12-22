@@ -95,6 +95,9 @@ function workspaceActivate(name) {
     if (typeof securityChatDetach === "function") securityChatDetach();
     else document.body.classList.remove("security-chat", "security-chat-folded");
   }
+  if (name !== "tasks" && name !== "security") {
+    if (typeof workspaceChatResizeHide === "function") workspaceChatResizeHide();
+  }
 
   for (const [id, item] of Object.entries(WORKSPACES)) {
     const list = $(item.list);
@@ -414,8 +417,174 @@ function workspaceSyncExtensions(entries) {
   }
 }
 
+// -- resizable workspace chat cards ------------------------------------------
+//
+// The Tasks and Security chats share the chat window's `#log` and `#context`
+// in a bottom card. That card starts at the width of the workspace content
+// above it, and can be resized vertically and horizontally; the size is a
+// browser preference like the rail width (D53, D174). The card stays centred,
+// so dragging a side edge moves both edges by half the width change.
+
+const WORKSPACE_CHAT_SIZE = "neuman.workspace.chat.size.v1";
+const workspaceChatResizeState = { id: null, handles: false, drag: null };
+
+function readWorkspaceChatSizes() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(WORKSPACE_CHAT_SIZE) || "{}");
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const sizes = {};
+    for (const [id, value] of Object.entries(parsed)) {
+      if (!value || typeof value !== "object") continue;
+      const width = Number(value.width);
+      const height = Number(value.height);
+      if (Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0) {
+        sizes[id] = { width, height };
+      }
+    }
+    return sizes;
+  } catch {
+    return {};
+  }
+}
+
+const workspaceChatSizes = readWorkspaceChatSizes();
+
+function saveWorkspaceChatSizes() {
+  try {
+    localStorage.setItem(WORKSPACE_CHAT_SIZE, JSON.stringify(workspaceChatSizes));
+  } catch {
+    // A browser that refuses storage still gets the size for this page.
+  }
+}
+
+function workspaceChatLimits() {
+  const maxW = Math.max(240, window.innerWidth - 32);
+  const maxH = Math.max(120, window.innerHeight - 96);
+  return {
+    minW: Math.min(360, maxW),
+    maxW,
+    minH: Math.min(150, maxH),
+    maxH,
+  };
+}
+
+function workspaceChatSurface() {
+  return $("chat-surface");
+}
+
+function workspaceChatApplySize() {
+  const id = workspaceChatResizeState.id;
+  const surface = workspaceChatSurface();
+  if (!id || !surface) return;
+  const saved = workspaceChatSizes[id];
+  if (!saved) {
+    for (const key of ["width", "height", "max-width", "max-height"]) {
+      surface.style.removeProperty(key);
+    }
+    return;
+  }
+  const { minW, maxW, minH, maxH } = workspaceChatLimits();
+  const width = Math.round(Math.min(maxW, Math.max(minW, saved.width)));
+  const height = Math.round(Math.min(maxH, Math.max(minH, saved.height)));
+  saved.width = width;
+  saved.height = height;
+  surface.style.width = `${width}px`;
+  surface.style.maxWidth = "none";
+  surface.style.height = `${height}px`;
+  surface.style.maxHeight = "none";
+}
+
+function workspaceChatEnsureHandles() {
+  if (workspaceChatResizeState.handles) return;
+  const surface = workspaceChatSurface();
+  if (!surface) return;
+  for (const dir of ["n", "w", "e", "nw", "ne"]) {
+    const handle = el("div", `chat-resize ${dir}`);
+    handle.dataset.dir = dir;
+    handle.setAttribute("aria-hidden", "true");
+    handle.addEventListener("pointerdown", startWorkspaceChatResize);
+    surface.append(handle);
+  }
+  workspaceChatResizeState.handles = true;
+}
+
+function startWorkspaceChatResize(event) {
+  const id = workspaceChatResizeState.id;
+  const surface = workspaceChatSurface();
+  if (!id || !surface || event.button !== 0) return;
+  const rect = surface.getBoundingClientRect();
+  workspaceChatResizeState.drag = {
+    id,
+    pointerId: event.pointerId,
+    dir: event.currentTarget.dataset.dir || "",
+    x: event.clientX,
+    y: event.clientY,
+    width: rect.width,
+    height: rect.height,
+  };
+  document.body.classList.add("chat-resizing");
+  event.preventDefault();
+  event.stopPropagation();
+}
+
+function workspaceChatResizeShow(id) {
+  workspaceChatEnsureHandles();
+  workspaceChatResizeState.id = id;
+  document.body.classList.add("chat-resizable");
+  workspaceChatApplySize();
+}
+
+function workspaceChatResizeHide() {
+  workspaceChatResizeState.drag = null;
+  workspaceChatResizeState.id = null;
+  document.body.classList.remove("chat-resizing", "chat-resizable");
+  const surface = workspaceChatSurface();
+  if (!surface) return;
+  for (const key of ["width", "height", "max-width", "max-height"]) {
+    surface.style.removeProperty(key);
+  }
+}
+
+window.addEventListener("pointermove", (event) => {
+  const drag = workspaceChatResizeState.drag;
+  if (!drag || event.pointerId !== drag.pointerId) return;
+  const surface = workspaceChatSurface();
+  if (!surface) return;
+  const dx = event.clientX - drag.x;
+  const dy = event.clientY - drag.y;
+  let width = drag.width;
+  let height = drag.height;
+  if (drag.dir.includes("e")) width = drag.width + 2 * dx;
+  if (drag.dir.includes("w")) width = drag.width - 2 * dx;
+  if (drag.dir.includes("n")) height = drag.height - dy;
+  const { minW, maxW, minH, maxH } = workspaceChatLimits();
+  width = Math.round(Math.min(maxW, Math.max(minW, width)));
+  height = Math.round(Math.min(maxH, Math.max(minH, height)));
+  workspaceChatSizes[drag.id] = { width, height };
+  surface.style.width = `${width}px`;
+  surface.style.maxWidth = "none";
+  surface.style.height = `${height}px`;
+  surface.style.maxHeight = "none";
+});
+
+function endWorkspaceChatResize(event) {
+  const drag = workspaceChatResizeState.drag;
+  if (!drag || event.pointerId !== drag.pointerId) return;
+  workspaceChatResizeState.drag = null;
+  document.body.classList.remove("chat-resizing");
+  saveWorkspaceChatSizes();
+}
+
+window.addEventListener("pointerup", endWorkspaceChatResize);
+window.addEventListener("pointercancel", endWorkspaceChatResize);
+window.addEventListener("resize", () => {
+  if (workspaceChatResizeState.id) workspaceChatApplySize();
+});
+
 window.workspaceRenderers = workspaceRenderers;
 window.workspaceSyncExtensions = workspaceSyncExtensions;
+window.workspaceChatResizeShow = workspaceChatResizeShow;
+window.workspaceChatResizeHide = workspaceChatResizeHide;
 
 workspaceEnsureRows();
 $("chat-link").addEventListener("click", () => workspaceSwitch("chat"));

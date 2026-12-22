@@ -5680,12 +5680,20 @@ def test_a_task_chat_reuses_the_chat_window_in_a_bottom_card():
 
     assert "body.workspace-tasks.task-chat #chat-surface" in css
     assert "body.workspace-tasks:not(.task-chat) #log" in spaces
-    assert 'api("POST", "/api/sessions", { task_id: task.id, machine })' in tasks
+    assert 'api("POST", "/api/sessions", body)' in tasks
+    assert 'workspace: "tasks"' in tasks, "the overview has no workspace chat anchor"
+    assert "function tasksChatKey()" in tasks
+    assert 'if (tasksState.view === "overview") return "overview";' in tasks
+    assert 'workspaceChatResizeShow("tasks")' in tasks
+    assert "workspaceChatResizeHide()" in tasks
     assert "tasksOpenProposal" in tasks
     assert "tasks: tasksOutput" in neuman
     assert "task_draft" in neuman
     assert "Runs on its schedule" not in tasks
     assert 'taskButton("primary tasks-run-now"' in tasks
+    assert "max-width: 78ch" in css, "the task chat does not start at the task column width"
+    assert "task-chat #status" not in css, "the task chat hides model/reasoning/approval/tools"
+    assert "task-chat #attach" in css
 
 
 def test_the_security_chat_reuses_the_chat_window_in_a_bottom_card():
@@ -5705,6 +5713,12 @@ def test_the_security_chat_reuses_the_chat_window_in_a_bottom_card():
     assert "body.workspace-security.security-chat #chat-surface" in styles
     assert "body.workspace-security:not(.security-chat) #log" in spaces
     assert "body.workspace-security.security-chat #attach" in styles
+    assert "max-width: 1060px" in styles, (
+        "the security chat does not start at the dashboard width"
+    )
+    assert "security-chat #status" not in styles, "the security chat hides its status controls"
+    assert 'workspaceChatResizeShow("security")' in script
+    assert "workspaceChatResizeHide()" in script
     assert "security-chat-folded" in styles
     assert "finding-detail" in styles and "ask-btn" in styles
 
@@ -5716,6 +5730,44 @@ def test_the_security_chat_reuses_the_chat_window_in_a_bottom_card():
     assert "function attachWorkspaceContext(" in neuman
     assert "securityTurnContext" not in markup
     assert 'id="security-chat-open"' in markup and 'id="security-chat-fold"' in markup
+
+
+def test_workspace_chat_cards_resize_and_keep_the_shared_status_line():
+    """D174: task and security chats resize in both axes and show bottom controls."""
+
+    markup = (WEB / "index.html").read_text()
+    workspaces = (WEB / "workspaces.js").read_text()
+    styles = (WEB / "workspaces.css").read_text()
+
+    assert 'const WORKSPACE_CHAT_SIZE = "neuman.workspace.chat.size.v1";' in workspaces
+    assert "function workspaceChatResizeShow(" in workspaces
+    assert "function workspaceChatResizeHide(" in workspaces
+    assert "function workspaceChatApplySize(" in workspaces
+    assert "function workspaceChatEnsureHandles(" in workspaces
+    assert "function startWorkspaceChatResize(" in workspaces
+    assert "drag.width + 2 * dx" in workspaces and "drag.width - 2 * dx" in workspaces
+    assert "height = drag.height - dy" in workspaces
+    assert "saveWorkspaceChatSizes()" in workspaces
+    assert 'body.classList.add("chat-resizable")' in workspaces
+    assert ".chat-resize { display: none; position: absolute;" in styles
+    assert "body.chat-resizable .chat-resize { display: block; }" in styles
+    assert ".chat-resize.n {" in styles and "cursor: ns-resize" in styles
+    assert ".chat-resize.w {" in styles and ".chat-resize.e {" in styles
+    assert "body.security-chat-folded .chat-resize" in styles
+    assert "model" in markup and "reasoning-chip" in markup and "approval-chip" in markup
+    assert "tools-chip" in markup
+
+
+def test_a_task_alert_can_be_acknowledged_and_cleared():
+    """D174: the rail badge clears when the latest failed run is addressed."""
+
+    tasks = (WEB / "tasks.js").read_text()
+    assert "!tasksState.acknowledged[task.id]" in tasks
+    assert "tasksState.acknowledged = (data && data.acknowledged) || {}" in tasks
+    assert "function tasksAcknowledge(" in tasks
+    assert 'api("POST", `/api/tasks/${task.id}/acknowledge`)' in tasks
+    assert "Mark as addressed" in tasks and "Mark addressed" in tasks
+    assert "tasksState.acknowledged," in tasks, "a poll repaints when the alert clears"
 
 
 def test_workspace_views_center_on_the_transcript_measure():

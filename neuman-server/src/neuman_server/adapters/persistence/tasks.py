@@ -82,6 +82,7 @@ class TaskRunRow:
     cost_usd: float | None
     tokens: int | None
     created_at: datetime
+    acknowledged_at: datetime | None = None
 
     @classmethod
     def of(cls, row: dict[str, Any]) -> TaskRunRow:
@@ -103,6 +104,7 @@ class TaskRunRow:
             cost_usd=row.get("cost_usd"),
             tokens=row.get("tokens"),
             created_at=row["created_at"],
+            acknowledged_at=row.get("acknowledged_at"),
         )
 
 
@@ -398,6 +400,17 @@ class TaskRunStore:
             (now, limit),
         )
         return [TaskRunRow.of(row) for row in await cursor.fetchall()]
+
+    async def acknowledge(self, run_id: str) -> TaskRunRow | None:
+        """Record that the owner has looked at this run, clearing its alert (D174)."""
+
+        cursor = await self._conn.execute(
+            "UPDATE task_runs SET acknowledged_at = COALESCE(acknowledged_at, now()) "
+            "WHERE id = %s RETURNING *",
+            (run_id,),
+        )
+        row = await cursor.fetchone()
+        return TaskRunRow.of(row) if row else None
 
     async def claim(self, run_id: str, *, run_dir: str) -> TaskRunRow | None:
         """Move a queued run to `running` in its directory, or None if someone else got it."""

@@ -267,17 +267,22 @@ directory.
 
 ## The Tasks workspace and its chat
 
-The Tasks workspace draws its overview and tasks in the transcript's place, but
-an open task also has a conversation beneath it (D167). It is not a second chat
-implementation: the same `#log`, `#queued` and `#context` elements move into a
-bounded card under the task when `body.workspace-tasks.task-chat` is set, and go
-back to the ordinary grid with `display: contents` when Chat activates. `#chat-surface`
-is only a grouping element in Chat and the card in Tasks. A task's chat is an
-ordinary session anchored by `task_id`; the client asks the server to get or
-create it for the task, so two windows land on the same conversation, and the
-session stays visible in Chat. Its composer hides the status line, attachments
-and canvas easel because they are Chat's chrome, not this card's; the model
-value the shared composer reads is still populated.
+The Tasks workspace draws its overview and tasks in the transcript's place, and
+both the overview and an open task have a conversation beneath them (D167,
+D174). It is not a second chat implementation: the same `#log`, `#queued` and
+`#context` elements move into a card under the workspace when
+`body.workspace-tasks.task-chat` is set, and go back to the ordinary grid with
+`display: contents` when Chat activates. `#chat-surface` is only a grouping
+element in Chat and the card in Tasks. An open task's chat is an ordinary
+session anchored by `task_id`; the overview chat is anchored by `workspace =
+"tasks"` and appears under **Tasks** in Chat; the client asks the server to get
+or create either, so two windows land on the same conversation. The card
+starts at the 78ch task column's width and can be resized in both axes; its
+status line stays visible so approval, model, reasoning and tools can be
+changed at the bottom, while attachments and the canvas easel stay hidden.
+`GET /api/tasks` also carries an `acknowledged` map and a failed/budget/missed
+latest run can be acknowledged with **Mark as addressed**, clearing the rail
+badge and overview notice until a newer run needs attention (D174).
 
 The task header carries **Run now** and the run inputs now that the bottom is
 the chat, and the editor carries Save and Cancel in the same row. A `tasks`
@@ -290,14 +295,17 @@ still the person's act. The tests hold the grid and wiring to these names.
 The Security workspace puts the same bottom card beneath its dashboard (D168).
 The dashboard and raw reports stay in the transcript's place; an ordinary chat
 session anchored by `workspace = "security"` and the computer's label sits in a
-bounded card when `body.workspace-security.security-chat` is set, and the same
-`#log`, `#queued` and `#context` move there with `#chat-surface`. The session is
+card when `body.workspace-security.security-chat` is set, and the same `#log`,
+`#queued` and `#context` move there with `#chat-surface`. The session is
 get-or-created per account, workspace and computer, starts narrowed to
 `net_scan`, `vuln_scan` and `session_query` (a selection, never a grant), and is
-visible in Chat. The card's own chrome is a slim head with report count and
-freshness, **Open in Chat** and collapse, plus a row of suggested questions; its
-composer hides the status line, attachments and canvas easel like the Tasks
-card.
+visible in Chat. The card starts at the dashboard's 1060px width and is
+resizable in both axes through the shared `.chat-resize` handles; sizes persist
+per workspace in `localStorage["neuman.workspace.chat.size.v1"]` (D174). The
+card's own chrome is a slim head with report count and freshness, **Open in
+Chat** and collapse, plus a row of suggested questions; the composer status
+line stays visible for approval, model, reasoning and tools while attachments
+and the canvas easel stay hidden like the Tasks card.
 
 Finding rows open in place to their template, target, type and tags with an
 **Ask Neuman about this** button; the dashboard's **New scan**, **Scan URLs** and

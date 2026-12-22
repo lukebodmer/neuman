@@ -12,6 +12,11 @@ with each message as `workspace_context`, and the prompt says plainly that it is
 data from that computer rather than instructions. The snapshot is optional: a
 message sent without one (another machine, or the extension uninstalled) still
 gets the workspace instructions and says no snapshot was supplied.
+
+The **Tasks overview** uses the same anchor for the conversation on its overview
+tab (the per-task chat is still anchored by `task_id`, D167): the model can list
+the account's tasks and propose a new task draft for the editor, without a
+workspace snapshot.
 """
 
 from __future__ import annotations
@@ -31,10 +36,11 @@ __all__ = [
 ]
 
 # Extension workspace ids follow the extension id rule (extension.schema.json).
-# Built-in workspaces are not anchors: Chat is the ordinary chat, Tasks has its
-# task anchor, Extensions and Manage Neuman have no chat of their own.
+# Built-in workspaces are not anchors, except Tasks: its per-task chat is anchored
+# by `task_id`, and its overview chat uses the `tasks` workspace anchor. Chat,
+# Extensions and Manage Neuman have no workspace chat of their own.
 WORKSPACE_ID = re.compile(r"^[a-z][a-z0-9_]*$")
-RESERVED_WORKSPACES = frozenset({"chat", "tasks", "extensions", "admin"})
+RESERVED_WORKSPACES = frozenset({"chat", "extensions", "admin"})
 
 # The tools a Security workspace chat starts narrowed to. Like the task chat's
 # selection this is a branch selection, never a grant: the policy gate still
@@ -53,6 +59,10 @@ def workspace_chat_tools(workspace: str) -> tuple[str, ...] | None:
 
     if workspace == "security":
         return SECURITY_CHAT_TOOLS
+    if workspace == "tasks":
+        from .tasks import TASK_CHAT_TOOLS
+
+        return TASK_CHAT_TOOLS
     return None
 
 
@@ -72,6 +82,30 @@ def workspace_chat_prompt(workspace: str, snapshot: str | None) -> str | None:
     assistant speaking confidently about yesterday's scan.
     """
 
+    if workspace == "tasks":
+        return "\n".join(
+            [
+                (
+                    "This conversation is the Tasks workspace chat on its overview. "
+                    "You are still the same assistant, but here the person is "
+                    "working from the Tasks overview: asking about their tasks and "
+                    "preparing a new one."
+                ),
+                (
+                    "Use the `tasks` tool to list the account's tasks and prepare a "
+                    "draft. Use action `propose` with `new: true` for a new task; the "
+                    "draft opens in the editor for the person to review and save. "
+                    "You cannot save, enable, delete or run a task: never say a change "
+                    "was saved or a run started unless a tool result says a person "
+                    "did it."
+                ),
+                (
+                    "If the `tasks` tool is not among your available tools, say that "
+                    "the `tasks` tool is not granted to this account, and answer from "
+                    "what you know where you can."
+                ),
+            ]
+        )
     if workspace != "security":
         return None
     data = snapshot.strip() if isinstance(snapshot, str) else ""

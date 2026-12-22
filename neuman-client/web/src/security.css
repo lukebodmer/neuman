@@ -255,8 +255,10 @@ body.workspace-security.security-chat #chat-surface {
   grid-area: chat;
   display: flex;
   flex-direction: column;
+  position: relative;
   width: calc(100% - 32px);
-  max-width: 78ch;
+  /* Starts at the dashboard's wide measure; resizing may widen or narrow it. */
+  max-width: 1060px;
   max-height: min(44vh, 390px);
   min-height: 0;
   margin: 0 auto 12px;
@@ -342,12 +344,11 @@ body.workspace-security.security-chat #composer-row {
   border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
 }
 body.workspace-security.security-chat #input { font-size: 13.5px; }
-/* A security chat is a conversation about the reports: the model/tool/cwd
-   status line, attachments and the canvas easel are Chat's chrome, not this
-   card's. The controls stay in the DOM because the shared composer reads its
-   model value from them; only presentation is narrower. */
+/* A security chat keeps the composer's status line so the model, reasoning,
+   approval level and tools can be seen and changed at the bottom of the card
+   (D174). Attachments and the canvas easel remain Chat's chrome; the controls
+   stay in the DOM because the shared composer reads its model value from them. */
 body.workspace-security.security-chat #attach,
-body.workspace-security.security-chat #status,
 body.workspace-security.security-chat #canvas-launcher { display: none !important; }
 /* Collapsing hides the transcript and suggestions, leaving a slim bar for
    another question — the dashboard gets the height back. */
@@ -355,7 +356,10 @@ body.workspace-security.security-chat.security-chat-folded #log,
 body.workspace-security.security-chat.security-chat-folded #security-prompts {
   display: none !important;
 }
-body.workspace-security.security-chat.security-chat-folded #chat-surface { max-height: none; }
+body.workspace-security.security-chat.security-chat-folded #chat-surface {
+  max-height: none !important;
+  height: auto !important;
+}
 body.workspace-security.security-chat.security-chat-folded .security-chat-fold svg {
   transform: rotate(180deg);
 }

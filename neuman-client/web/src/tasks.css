@@ -44,7 +44,9 @@ body.workspace-tasks.task-chat #chat-surface {
   grid-area: chat;
   display: flex;
   flex-direction: column;
+  position: relative;
   width: calc(100% - 32px);
+  /* Starts at the task column's measure; resizing may widen or narrow it. */
   max-width: 78ch;
   max-height: min(44vh, 390px);
   min-height: 0;
@@ -93,12 +95,11 @@ body.workspace-tasks.task-chat #composer-row {
   border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
 }
 body.workspace-tasks.task-chat #input { font-size: 13.5px; }
-/* A task chat is a conversation about tasks: the model/tool/cwd status line,
-   attachments and the canvas easel are Chat's chrome, not this card's. The
-   controls stay in the DOM because the shared composer reads its model value
-   from them; only presentation is narrower. */
+/* A task chat keeps the composer's status line so the model, reasoning,
+   approval level and tools can be seen and changed at the bottom of the card
+   (D174). Attachments and the canvas easel remain Chat's chrome; the controls
+   stay in the DOM because the shared composer reads its model value from them. */
 body.workspace-tasks.task-chat #attach,
-body.workspace-tasks.task-chat #status,
 body.workspace-tasks.task-chat #canvas-launcher { display: none !important; }
 
 /* -- the rail ----------------------------------------------------------------- */
@@ -322,8 +323,45 @@ button.small { font-size: 12px; padding: 3px 9px; }
 .tasks-notice:hover { border-color: var(--tone, var(--accent)); }
 .tasks-notice-title { font-weight: 500; min-width: 0; }
 .tasks-notice-title .dim { font-weight: 400; color: var(--dim); }
+.tasks-notice-actions { display: inline-flex; align-items: center; gap: 10px; justify-self: end; }
 .tasks-notice-go { color: var(--accent); font-size: 12px; }
+.tasks-notice-ack {
+  border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--panel) 80%, transparent);
+  color: var(--work);
+  font: inherit;
+  font-size: 11px;
+  padding: 2px 8px;
+}
+.tasks-notice-ack:hover { border-color: var(--accent); color: var(--accent); }
 .tasks-notice-why { grid-column: 2 / -1; color: var(--dim); font-size: 12.5px; overflow-wrap: anywhere; }
+
+/* The task view's own alert when the latest run needs attention (D174). */
+.tasks-look {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--bad) 38%, var(--line));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bad) 7%, var(--panel));
+  color: var(--work);
+  font-size: 13px;
+}
+.tasks-look-text strong { color: var(--text); font-weight: 600; }
+.tasks-ack {
+  flex: none;
+  border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--panel) 80%, transparent);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 10px;
+}
+.tasks-ack:hover { border-color: var(--accent); color: var(--accent); }
 
 .tasks-two { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 24px; }
 

@@ -1089,6 +1089,14 @@ class FakeTaskRunStore:
         ]
         return sorted(rows, key=lambda row: row.due_at)[:limit]
 
+    async def acknowledge(self, run_id: str) -> TaskRunRow | None:
+        row = self.rows.get(run_id)
+        if row is None:
+            return None
+        updated = replace(row, acknowledged_at=row.acknowledged_at or datetime.now(UTC))
+        self.rows[run_id] = updated
+        return updated
+
     async def claim(self, run_id: str, *, run_dir: str) -> TaskRunRow | None:
         row = self.rows.get(run_id)
         if row is None or row.status not in ("due", "waiting"):

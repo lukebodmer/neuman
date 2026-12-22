@@ -16,6 +16,7 @@ from jsonschema import ValidationError
 from ...decision.tasks import TaskValidationError
 from ..tasks import (
     TaskBusy,
+    acknowledge_task,
     create_task,
     delete_task,
     get_task,
@@ -50,6 +51,7 @@ def task_routes() -> list:
         Route("/api/tasks/{task_id}", _delete, methods=["DELETE"]),
         Route("/api/tasks/{task_id}/run", _run, methods=["POST"]),
         Route("/api/tasks/{task_id}/stop", _stop, methods=["POST"]),
+        Route("/api/tasks/{task_id}/acknowledge", _acknowledge, methods=["POST"]),
         Route(
             "/api/tasks/{task_id}/runs/{run_id}/steps/{index:int}",
             _step,
@@ -271,6 +273,27 @@ async def _stop(request: Request) -> Response:
     if payload is None:
         return JSONResponse({"error": "not_running"}, status_code=409)
     return JSONResponse({"run": payload})
+
+
+async def _acknowledge(request: Request) -> Response:
+    """Mark the task's latest run as looked at, clearing "Needs a look" (D174)."""
+
+    from starlette.responses import JSONResponse
+
+    services = services_of(request)
+    async with connection(request) as conn:
+        try:
+            principal = await require_principal(request, conn)
+            require_csrf(request, principal)
+        except Unauthorized as exc:
+            return JSONResponse({"error": exc.reason}, status_code=exc.status)
+
+    payload = await acknowledge_task(
+        services, account_id=principal.account_id, task_id=request.path_params["task_id"]
+    )
+    if payload is None:
+        return JSONResponse({"error": "not_found"}, status_code=404)
+    return JSONResponse(payload)
 
 
 async def _step(request: Request) -> Response:

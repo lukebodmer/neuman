@@ -689,6 +689,7 @@ function securityChatWanted() {
 function securityChatDetach() {
   securityChat.token += 1;
   document.body.classList.remove("security-chat", "security-chat-folded");
+  if (typeof workspaceChatResizeHide === "function") workspaceChatResizeHide();
   if (typeof paintComposerMode === "function") paintComposerMode();
 }
 
@@ -757,6 +758,7 @@ function securityChatReveal() {
   document.body.classList.add("security-chat");
   securitySetFolded(securityChat.folded);
   securityChatPaintChrome();
+  if (typeof workspaceChatResizeShow === "function") workspaceChatResizeShow("security");
   if (typeof paintComposerMode === "function") paintComposerMode();
 }
 

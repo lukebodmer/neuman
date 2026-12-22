@@ -31,7 +31,8 @@ Around the steps, a task has:
 | **Files a run leaves** | The files a run is expected to produce, so you can see at a glance whether it did |
 
 To make one, open **Tasks** at the foot of the left rail in the chat window and
-choose **New task**.
+choose **New task**, or ask in the chat beneath the Tasks overview — Neuman can
+prepare a new task draft there for you to review and save.
 
 ## Steps
 
@@ -126,8 +127,10 @@ without calling Neuman.
 A task opens in the chat window, with its steps laid out beside the run. Open a
 step to see what it did: a command's output, or the agent's full conversation.
 A scheduled task whose latest run failed, hit its step limit or was missed is
-listed under **Needs a look**. An agent step's conversation belongs to its run,
-so it never clutters your list of conversations.
+listed under **Needs a look**. Open the task and choose **Mark as addressed**
+(or use the same action on the overview notice) to clear the alert until a
+newer run needs attention. An agent step's conversation belongs to its run, so
+it never clutters your list of conversations.
 
 | Status | Meaning |
 |---|---|
@@ -144,18 +147,22 @@ never from the agent's own account of how it did. Whether the output is
 
 ## Talking to Neuman about a task
 
-An open task has a normal Neuman chat beneath it. Ask what it does, why its
-last run failed, what a step saw, or how to change it: the conversation is an
-ordinary chat session, anchored to that task, and can also be reopened from the
-Chat workspace. Its replies can call the `tasks` tool to read the task, its runs
-and an agent step's transcript.
+The Tasks overview and every open task have a normal Neuman chat beneath them.
+In the overview chat, ask what is running or describe a task you want created;
+in a task's chat, ask what it does, why its last run failed, what a step saw, or
+how to change it. Each conversation is an ordinary chat session — anchored to
+the task, or to the Tasks workspace for the overview — and can also be reopened
+from the Chat workspace. The chat card can be resized horizontally and
+vertically, and its bottom status line shows the model, reasoning, approval
+level and tools for the conversation. Its replies can call the `tasks` tool to
+read the task, its runs and an agent step's transcript.
 
-When you ask for a change, Neuman prepares a **draft** and shows an **Open in
-editor** card in the conversation. The draft has already been checked against
-your permissions and the task rules; opening it puts it in the task form, and
-nothing changes until you press **Save**. The chat cannot save, enable, delete
-or run a task by itself. **Run now** and its inputs live at the top of the task,
-beside the title.
+When you ask for a change — or for a new task in the overview chat — Neuman
+prepares a **draft** and shows an **Open in editor** card in the conversation.
+The draft has already been checked against your permissions and the task rules;
+opening it puts it in the task form, and nothing changes until you press
+**Save**. The chat cannot save, enable, delete or run a task by itself. **Run
+now** and its inputs live at the top of the task, beside the title.
 
 The `tasks` tool is server-native and non-mutating, but it is still a tool an
 account must be granted: add `tasks` to the account's role (and to `session_query`

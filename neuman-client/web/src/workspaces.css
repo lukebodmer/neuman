@@ -81,3 +81,33 @@ body:not(.workspace-chat) #sessions-foot { margin-top: auto; }
   font-size: 14px;
 }
 .workspace-extension-view.wide { padding-inline: max(16px, calc((100% - 1060px) / 2)); }
+
+/* The Tasks and Security chat cards are resizable from their top edge, side
+   edges and top corners (D174). The card is centered, so a side drag widens or
+   narrows both sides by half the drag; the top edge is its height because the
+   card sits at the foot of the workspace. The handles are appended to the
+   shared #chat-surface and only appear while a workspace card is active. */
+.chat-resize { display: none; position: absolute; z-index: 6; touch-action: none; }
+body.chat-resizable .chat-resize { display: block; }
+body.security-chat-folded .chat-resize { display: none !important; }
+.chat-resize.n { top: 0; left: 18px; right: 18px; height: 8px; cursor: ns-resize; }
+.chat-resize.w { left: 0; top: 16px; bottom: 16px; width: 8px; cursor: ew-resize; }
+.chat-resize.e { right: 0; top: 16px; bottom: 16px; width: 8px; cursor: ew-resize; }
+.chat-resize.nw { top: 0; left: 0; width: 18px; height: 18px; cursor: nwse-resize; }
+.chat-resize.ne { top: 0; right: 0; width: 18px; height: 18px; cursor: nesw-resize; }
+.chat-resize.n::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 38px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--line);
+  opacity: 0.7;
+  transition: opacity 120ms ease-out, background 120ms ease-out;
+}
+.chat-resize.n:hover::after { background: var(--accent); opacity: 1; }
+body.chat-resizing { user-select: none; }
+body.chat-resizing #chat-surface { transition: none; }

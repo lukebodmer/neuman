@@ -68,6 +68,7 @@ const tasksState = {
   open: false,
   tasks: [],
   latest: {},
+  acknowledged: {},
   recent: [],
   connected: false,
   view: "overview",
@@ -235,7 +236,12 @@ function taskActive(run) {
 
 function taskNeedsLook(task) {
   const run = taskLatest(task);
-  return task.enabled && Boolean(run) && ["failed", "budget", "missed"].includes(run.status);
+  return (
+    task.enabled &&
+    Boolean(run) &&
+    ["failed", "budget", "missed"].includes(run.status) &&
+    !tasksState.acknowledged[task.id]
+  );
 }
 
 function taskStatus(task) {
@@ -332,6 +338,7 @@ async function tasksLoad() {
   const data = await api("GET", "/api/tasks");
   tasksState.tasks = (data && data.tasks) || [];
   tasksState.latest = (data && data.latest) || {};
+  tasksState.acknowledged = (data && data.acknowledged) || {};
   tasksState.recent = (data && data.recent) || [];
   tasksState.connected = Boolean(data && data.connected);
 }
@@ -421,6 +428,7 @@ function tasksSignedOut() {
     started: false,
     tasks: [],
     latest: {},
+    acknowledged: {},
     recent: [],
     taskId: null,
     runs: [],
@@ -471,10 +479,10 @@ function tasksFilter(text) {
 }
 
 function tasksOverview() {
-  tasksChatDetach();
   Object.assign(tasksState, { view: "overview", taskId: null, draft: null, menu: false });
   tasksState.signature = "";
   tasksPaint();
+  tasksChatSync();
 }
 
 async function tasksOpen(id) {
@@ -518,47 +526,50 @@ async function tasksOpen(id) {
 
 // -- the task chat -------------------------------------------------------------------
 //
-// A task's chat is an ordinary session anchored to the task (D167). The task view
-// does not draw a second chat: it borrows the chat window's own `#log` and
-// `#context`, shown in the bottom card by `body.workspace-tasks.task-chat`. So
-// this file only finds or creates the task's session and makes sure the session
-// on screen is the one the card belongs to; framing, streaming, tool cards and
-// the composer stay the chat window's.
+// A task's chat is an ordinary session anchored to the task, and the Tasks
+// overview has an ordinary workspace chat of its own so a person can ask about
+// tasks or have Neuman prepare a new one (D167, D174). The view does not draw a
+// second chat: it borrows the chat window's own `#log` and `#context`, shown in
+// the bottom card by `body.workspace-tasks.task-chat`. This file only finds or
+// creates the session and makes sure the session on screen is the one the card
+// belongs to; framing, streaming, tool cards and the composer stay the chat
+// window's.
+
+function tasksChatKey() {
+  if (tasksState.draft && !tasksState.draft.id) return null;
+  if (tasksState.view === "overview") return "overview";
+  if (tasksState.view !== "task") return null;
+  const task = taskById(tasksState.taskId);
+  return task && task.id && task.id !== "new" ? task.id : null;
+}
 
 function tasksChatDetach() {
   tasksState.chatToken += 1;
   document.body.classList.remove("task-chat");
+  if (typeof workspaceChatResizeHide === "function") workspaceChatResizeHide();
 }
 
-function tasksChatWanted(task) {
-  return Boolean(
-    task &&
-    task.id &&
-    task.id !== "new" &&
-    !(tasksState.draft && !tasksState.draft.id)
-  );
-}
-
-function tasksChatReveal(task) {
-  if (!tasksChatWanted(task)) return;
+function tasksChatReveal(key) {
+  if (!key || tasksChatKey() !== key) return;
   if (!tasksState.open || workspaceState.current !== "tasks") return;
   if (!currentView || currentView.sessionId !== tasksState.chatSessionId) return;
   document.body.classList.add("task-chat");
+  if (typeof workspaceChatResizeShow === "function") workspaceChatResizeShow("tasks");
 }
 
 async function tasksChatSync() {
-  const task = tasksState.view === "task" ? taskById(tasksState.taskId) : null;
-  if (!tasksChatWanted(task)) {
+  const key = tasksChatKey();
+  if (!key) {
     tasksChatDetach();
     return;
   }
   const token = ++tasksState.chatToken;
-  const same = tasksState.chatTaskId === task.id && Boolean(tasksState.chatSessionId);
+  const same = tasksState.chatTaskId === key && Boolean(tasksState.chatSessionId);
   if (!same) document.body.classList.remove("task-chat");
   try {
     if (same) {
       if (currentView && currentView.sessionId === tasksState.chatSessionId) {
-        tasksChatReveal(task);
+        tasksChatReveal(key);
         if (token !== tasksState.chatToken) return;
         return;
       }
@@ -574,20 +585,24 @@ async function tasksChatSync() {
         note("This window has not heard which computer it is from yet. Try again in a moment.");
         return;
       }
-      // Get-or-create on the server: opening the same task on another window
-      // lands on this conversation rather than minting a second one.
-      const created = await api("POST", "/api/sessions", { task_id: task.id, machine });
+      // Get-or-create on the server: opening the same task or overview on
+      // another window lands on this conversation rather than minting a second
+      // one (D167, D168, D174).
+      const body = key === "overview"
+        ? { workspace: "tasks", machine, title: "Tasks" }
+        : { task_id: key, machine };
+      const created = await api("POST", "/api/sessions", body);
       if (token !== tasksState.chatToken) return;
-      tasksState.chatTaskId = task.id;
+      tasksState.chatTaskId = key;
       tasksState.chatSessionId = created.id;
       await openSession(created.id, created.branch ? created.branch.id : null);
     }
     if (token !== tasksState.chatToken) return;
     if (!tasksState.open || workspaceState.current !== "tasks") return;
-    if (tasksState.view !== "task" || tasksState.taskId !== task.id) return;
-    if (!tasksChatWanted(task)) return;
+    if (tasksChatKey() !== key) return;
     if (!currentView || currentView.sessionId !== tasksState.chatSessionId) return;
     document.body.classList.add("task-chat");
+    if (typeof workspaceChatResizeShow === "function") workspaceChatResizeShow("tasks");
   } catch (error) {
     if (token !== tasksState.chatToken) return;
     note(`Could not open the task chat: ${error.message}`);
@@ -668,6 +683,7 @@ function tasksPaint() {
     tasksState.taskId,
     tasksState.tasks,
     tasksState.latest,
+    tasksState.acknowledged,
     tasksState.recent,
     tasksState.connected,
     tasksState.runs,
@@ -862,7 +878,7 @@ function tasksOverviewView() {
         "Needs a look",
         needs.map((task) =>
           tasksNotice(task, TASK_WORD[taskLatest(task).status], taskWhen(taskLatest(task).created_at),
-            taskReason(task, taskLatest(task)), "Open")
+            taskReason(task, taskLatest(task)), "Open", () => tasksAcknowledge(task))
         )
       )
     );
@@ -901,14 +917,23 @@ function tasksSection(label, children, aside) {
   return section;
 }
 
-function tasksNotice(task, word, when, why, go) {
+function tasksNotice(task, word, when, why, go, onAck) {
   const item = taskPressable(
     el("div", `tasks-notice tone-${taskTone(taskLatest(task).status)}`),
     () => tasksOpen(task.id)
   );
   const title = el("span", "tasks-notice-title", task.name);
   title.append(el("span", "dim", ` ${word} · ${when}`));
-  item.append(el("span", "dot"), title, el("span", "tasks-notice-go", go));
+  const actions = el("span", "tasks-notice-actions");
+  actions.append(el("span", "tasks-notice-go", go));
+  if (onAck) {
+    actions.append(
+      taskButton("tasks-notice-ack", "Mark addressed", onAck, {
+        title: "Clear this alert until the task needs attention again",
+      })
+    );
+  }
+  item.append(el("span", "dot"), title, actions);
   if (why) item.append(el("span", "tasks-notice-why", why));
   return item;
 }
@@ -1075,6 +1100,23 @@ function tasksTaskView(task) {
     head.append(el("div", "tasks-inline-error", tasksState.message));
   }
   nodes.push(head);
+
+  const latest = taskLatest(task);
+  if (taskNeedsLook(task) && latest) {
+    const look = el("div", "tasks-look");
+    const copy = el("span", "tasks-look-text");
+    copy.append(
+      el("strong", null, `${TASK_WORD[latest.status]} · `),
+      taskReason(task, latest)
+    );
+    look.append(
+      copy,
+      taskButton("tasks-ack", "Mark as addressed", () => tasksAcknowledge(task), {
+        title: "Clear this alert until the task needs attention again",
+      })
+    );
+    nodes.push(look);
+  }
 
   const aside = el("span", "tasks-aside");
   if (run) {
@@ -1454,6 +1496,14 @@ function tasksSetEnabled(task) {
   });
 }
 
+function tasksAcknowledge(task) {
+  tasksAct(async () => {
+    await api("POST", `/api/tasks/${task.id}/acknowledge`);
+    await tasksLoad();
+    await tasksLoadOpen();
+  });
+}
+
 function tasksRun(task) {
   const inputs = {};
   for (const control of $("tasks-view").querySelectorAll("[data-input]")) {
@@ -1487,6 +1537,7 @@ function tasksDelete(task) {
     }
     Object.assign(tasksState, { view: "overview", taskId: null, menu: false, confirmDelete: false });
     tasksChatDetach();
+    tasksChatSync();
   });
 }
 

@@ -204,6 +204,52 @@ def test_create_list_and_open_a_task(surface, client):
     assert opened["runs"] == []
 
 
+async def test_acknowledging_a_failed_run_clears_needs_a_look(surface, client):
+    """D174: the alert is per run, so a newer failure asks for attention again."""
+
+    task = create(surface, client, draft()).json()
+    csrf = sign_in(surface, client)
+    run = await surface.task_runs.create(
+        task_id=task["id"],
+        account_id="acct-alice",
+        trigger="schedule",
+        due_at=datetime.now(UTC),
+        inputs={},
+        steps=[{"name": "prepare", "kind": "run", "status": "failed"}],
+        status="failed",
+    )
+    assert client.get("/api/tasks").json()["acknowledged"] == {task["id"]: False}
+
+    response = client.post(
+        f"/api/tasks/{task['id']}/acknowledge", headers={"x-csrf-token": csrf}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["run_id"] == run.id
+    assert surface.task_runs.rows[run.id].acknowledged_at is not None
+    assert client.get("/api/tasks").json()["acknowledged"][task["id"]] is True
+
+    newer = await surface.task_runs.create(
+        task_id=task["id"],
+        account_id="acct-alice",
+        trigger="schedule",
+        due_at=datetime.now(UTC),
+        inputs={},
+        steps=[{"name": "prepare", "kind": "run", "status": "failed"}],
+        status="failed",
+    )
+    surface.task_runs.rows[newer.id] = replace(
+        surface.task_runs.rows[newer.id],
+        created_at=surface.task_runs.rows[run.id].created_at + timedelta(seconds=1),
+    )
+    assert client.get("/api/tasks").json()["acknowledged"][task["id"]] is False
+
+    other = sign_in(surface, client, "bob")
+    refused = client.post(
+        f"/api/tasks/{task['id']}/acknowledge", headers={"x-csrf-token": other}
+    )
+    assert refused.status_code == 404
+
+
 def test_a_draft_outside_the_owners_policy_is_refused(surface, client):
     step = research(envelope={**research()["envelope"], "files_read": ["$RUN_DIR", "/etc"]})
     response = create(surface, client, draft(steps=[step]))

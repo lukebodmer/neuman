@@ -5509,8 +5509,11 @@ Final until explicitly reversed here, with a new entry.
   no per-person icon theme — choosing a set is a product/brand decision, unlike
   a palette (D53).
 
-- **D167 — A task's chat is an ordinary session anchored to the task.** The
-  Tasks workspace puts a normal Neuman chat beneath the open task. It is not a
+- **D167 — A task's chat is an ordinary session anchored to the task.**
+  *Amended by D174:* the Tasks overview also has a workspace chat, the task
+  chat card is resizable and keeps the composer status line, and a failed run
+  can be acknowledged to clear its "Needs a look" alert. The Tasks workspace
+  puts a normal Neuman chat beneath the open task. It is not a
   separate assistant or a second transcript implementation: the server creates
   or returns one ordinary session per task, anchored by nullable
   `agent_sessions.task_id` (a foreign key with `ON DELETE SET NULL`, because a
@@ -5541,7 +5544,9 @@ Final until explicitly reversed here, with a new entry.
   a uniqueness constraint.
 
 - **D168 — A workspace chat is an ordinary session anchored to a client
-  workspace.** The Security workspace puts the real chat beneath its dashboard
+  workspace.** *Amended by D174:* the Security chat card is resizable, starts at
+  the dashboard's 1060px measure, and keeps the composer status line. The
+  Security workspace puts the real chat beneath its dashboard
   the way Tasks does beneath a task (D167): the client borrows `#log`, `#queued`
   and `#context` in a bounded card when `body.workspace-security.security-chat`
   is set. The server creates or returns one ordinary session per account,
@@ -5693,6 +5698,37 @@ Final until explicitly reversed here, with a new entry.
   the drag-to-dock threshold is a fixed 40px, and a wide viewport whose existing
   right margin exceeds the canvas width leaves the extra space between the chat
   and the anchored canvas.
+
+- **D174 — Workspace chat cards resize, keep the composer status line, give
+  Tasks an overview chat, and let a task alert be acknowledged.** *Amends D167
+  and D168.* The Tasks and Security chat cards start at the width of the
+  workspace content above them (78ch for Tasks, 1060px for Security) and are
+  resizable vertically from the top edge and horizontally from the side edges
+  and top corners, staying centred; the size persists per workspace in
+  `localStorage["neuman.workspace.chat.size.v1"]` like rail width and canvas
+  geometry (D53), clamped to 360px minimum width and `viewport - 32px`, and to
+  `viewport - 96px` height. The composer status line stays visible in both
+  cards so approval level, model, reasoning and tools can be seen and changed
+  at the bottom; attachments and the canvas easel remain hidden. The Tasks
+  overview gets its own workspace chat anchored by `workspace = "tasks"` (a
+  built-in workspace anchor alongside extension ids; task chats remain
+  `task_id` anchored), narrowed to `tasks` and `session_query`, whose prompt
+  tells the model it may list tasks and propose a new task draft with `new:
+  true` for the editor. A task's "Needs a look" alert can be acknowledged:
+  migration 0011 adds `task_runs.acknowledged_at`; `POST
+  /api/tasks/{id}/acknowledge` marks the latest failed/budget/missed run;
+  `GET /api/tasks` carries an `acknowledged` map per task; and the rail badge,
+  overview count and list clear until a newer run needs attention. The task
+  view and overview notice offer **Mark as addressed**. **Why:** the chat
+  cards were fixed at a narrow measure and hid the controls that change how
+  the next turn runs, the tasks overview had no conversational way to create a
+  task, and a failure alert stayed forever unless a later run happened to
+  succeed even after the person had dealt with it. **Cost:** the card size is
+  per browser, not per account; a centered card resizes both sides from one
+  edge; acknowledging silences the alert for that run rather than deleting the
+  run; the tasks overview session is visible in Chat like any workspace chat,
+  and concurrent opens can race the find-before-create; and `task-runs` gains
+  an internal column that is not part of the published `task-run` contract.
 
 ## Platform ground truth
 

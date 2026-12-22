@@ -85,6 +85,7 @@ from ..foundation import get_logger
 __all__ = [
     "TASK_CHAT_TOOLS",
     "TaskBusy",
+    "acknowledge_task",
     "create_task",
     "delete_task",
     "get_task",
@@ -337,9 +338,36 @@ async def list_tasks(services: Any, *, account_id: str, account: str) -> dict[st
             for task_id, run in runs.items()
             if run is not None
         },
+        "acknowledged": {
+            task_id: run.acknowledged_at is not None
+            for task_id, run in runs.items()
+            if run is not None
+        },
         "recent": [run_json(run, account=account) for run in recent],
         "connected": any(services.execution.connected(account, row.machine) for row in rows),
     }
+
+
+async def acknowledge_task(
+    services: Any, *, account_id: str, task_id: str
+) -> dict[str, Any] | None:
+    """Mark the latest run as looked at so the task leaves "Needs a look".
+
+    Only a run that actually needs attention is marked. A newer run starts
+    unacknowledged, so the task asks for attention again if it fails later.
+    """
+
+    async with services.database.connection() as conn:
+        row = await TaskStore(conn).get_for_account(task_id, account_id)
+        if row is None:
+            return None
+        runs = TaskRunStore(conn)
+        latest = await runs.latest_for_task(task_id)
+        if latest is not None and latest.status in ("failed", "budget", "missed"):
+            if latest.acknowledged_at is None:
+                await runs.acknowledge(latest.id)
+            return {"ok": True, "run_id": latest.id}
+        return {"ok": True, "run_id": None}
 
 
 async def get_task(
