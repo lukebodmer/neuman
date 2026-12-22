@@ -1017,9 +1017,26 @@
   /* An administrator's way out to the appliance (D91). Dim until hovered, as
      Back to chat is at the other end of the trip: it is a door, not an act on
      the list, and it should not compete with the rows above it. */
-  #sessions-foot { padding: 6px 8px; border-top: 1px solid var(--line); }
+  #sessions-foot { padding: 6px 8px; border-top: 1px solid var(--line);
+    display: flex; flex-direction: column; gap: 2px; }
+  /* A workspace row is a drag grip and the switch itself. The grip is always
+     visible, quiet until hovered or focused, so a person can grab the row
+     without hunting for a hidden handle (D163). */
+  .workspace-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
+  .workspace-grip {
+    flex: none; display: flex; align-items: center; justify-content: center;
+    width: 16px; height: 28px; padding: 0; border: 0; border-radius: 5px;
+    background: none; color: var(--dim); opacity: 0.55; cursor: grab; }
+  .workspace-grip:hover, .workspace-grip:focus-visible,
+  .workspace-row.dragging .workspace-grip { opacity: 1; color: var(--text); }
+  .workspace-grip:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+  .workspace-grip svg { width: 10px; height: 16px; flex: none; }
+  .workspace-row.dragging { background: var(--hover); border-radius: 6px; }
+  .workspace-row.dragging .workspace-grip { cursor: grabbing; }
+  body.workspace-reordering { user-select: none; }
+  body.workspace-reordering #sessions-foot .workspace-grip { cursor: grabbing; }
   #admin-link, #chat-link, #tasks-link, #extensions-link, .workspace-extension-link {
-    display: flex; align-items: center; gap: 8px; width: 100%; box-sizing: border-box;
+    display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; box-sizing: border-box;
     padding: 6px 8px; border: 0; border-radius: 6px; background: none;
     color: var(--dim); font: inherit; text-align: left; text-decoration: none;
     cursor: pointer; }
@@ -1129,6 +1146,7 @@
     align-items: baseline; gap: 8px; padding: 6px 14px; cursor: pointer;
     border-left: 2px solid transparent; }
   #sessions .row:hover { background: var(--hover); }
+  #sessions .row:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
   /* The selected session. A 2px edge at the far left of a 16rem column is a
      border more than a state: it was the only thing saying which row the
      transcript belongs to, and that is the one fact the rail exists to answer.

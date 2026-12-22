@@ -7148,6 +7148,55 @@ def test_the_administration_page_is_reached_from_the_rail():
     assert "AdminWorkspace" in admin_script
 
 
+def test_workspace_rows_lead_with_chat_and_carry_a_drag_grip():
+    """Chat, Tasks, Extensions, contributed workspaces, then Manage (D163)."""
+
+    markup = (WEB / "index.html").read_text()
+    script = (WEB / "workspaces.js").read_text()
+    styles = (WEB / "neuman.css").read_text()
+
+    rail = re.search(r'<div id="sessions-foot".*?\n  </div>', markup, re.S).group(0)
+    positions = [
+        rail.index(f'id="{ident}"')
+        for ident in ("chat-link", "tasks-link", "extensions-link", "admin-link")
+    ]
+    assert positions == sorted(positions), "the default workspace order moved"
+    assert 'const WORKSPACE_ORDER_STORAGE = "neuman.workspaces.order.v1"' in script
+    assert '["chat", "tasks", "extensions", ...extensionIds, "admin"]' in script
+    assert "function workspaceRow(" in script
+    assert 'el("button", "workspace-grip")' in script
+    assert "startWorkspaceDrag" in script
+    assert "workspaceSaveOrder" in script
+    assert "foot.insertBefore(row, admin)" in script, (
+        "a contributed workspace is not inserted before Manage Neuman"
+    )
+    assert "ArrowUp" in script and "ArrowDown" in script
+    assert ".workspace-grip" in styles and ".workspace-row" in styles
+
+
+def test_alt_s_focuses_the_top_rail_row_and_arrows_walk_the_rail():
+    """Alt+S starts at the first row, then Up/Down walks the side window (D164)."""
+
+    script = (WEB / "neuman.js").read_text()
+    styles = (WEB / "neuman.css").read_text()
+
+    assert "focus: focusRailList," in script, "the Sessions shortcut still focuses the filter"
+    assert "function focusRailList(" in script
+    assert "function railNavItems(" in script
+    assert 'add($("new"))' in script, "New chat is not in the arrow walk"
+    assert "workspace-row" in _function(script, "railNavItems")
+    assert "focusRailItem(items[next])" in script
+    assert 'event.key !== "ArrowUp" && event.key !== "ArrowDown"' in script
+    assert "takesText(event.target)" in script, "arrows in the filter must keep editing text"
+
+    for name in ("sessionRow", "activeRow"):
+        body = _function(script, name)
+        assert "row.tabIndex = 0;" in body, f"{name} row cannot take keyboard focus"
+        assert 'row.setAttribute("role", "button")' in body
+        assert 'event.key === "Enter"' in body, f"{name} row does not activate by keyboard"
+    assert "#sessions .row:focus-visible" in styles
+
+
 def test_the_prompt_tab_shows_the_composed_prompt():
     """The tab edits the free text and shows the result, in that order.
 

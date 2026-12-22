@@ -111,6 +111,16 @@ still be escaped from. The key is versioned (`neuman.sessions.width.v2`) because
 the values the old drag ratcheted down were never widths, and reading them back
 would keep the fault alive in the one browser that held one (N136).
 
+**The workspace switcher is a list of rows, not a flat set of links.** Its
+  default order is Chat, Tasks, Extensions, extension-contributed workspaces and
+  Manage Neuman. Each row has a six-dot grip on the left; dragging it, or
+  pressing Up/Down on the focused grip, reorders the rows and remembers the
+  order in `localStorage` for this browser (D163). The switch itself keeps the
+  rail's link style; the grip is the affordance that says the row can be
+  arranged. Up and Down while focus is anywhere else in the rail walk New chat,
+  the visible workspace list rows and the switcher (D164); Alt+S opens the rail
+  and puts focus on the first list row.
+
 **Every workspace main view centers on the transcript's measure.** Tasks,
 Extensions and Manage Neuman use the same 78ch column as the conversation, so
 the fixed overlay rail covers only the margin rather than the content (D159).

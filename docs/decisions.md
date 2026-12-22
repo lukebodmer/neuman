@@ -5418,6 +5418,28 @@ Final until explicitly reversed here, with a new entry.
   extension id, and a browser that cannot load the asset falls back to the
   drawn symbol; the admin Extensions page keeps the full trust facts.
 
+- **D163 — The workspace switcher is ordered per browser and reorderable by
+  hand.** Its default order is Chat, Tasks, Extensions, extension-contributed
+  workspaces and Manage Neuman; a contributed workspace appearing later slots
+  before Manage Neuman without disturbing an existing arrangement. Every row
+  carries a visible six-dot grip on its left; dragging it (or pressing Up/Down
+  on the focused grip) reorders the rows and stores the order in
+  `localStorage` beside the rail's width, because it describes one browser's
+  layout rather than a fact about the account (D53). **Cost:** the order does
+  not follow the person to another browser, and a removed extension leaves its
+  id in the stored list until the next order is read and filtered.
+
+- **D164 — Alt+S lands on the top rail row and the arrows walk the side
+  window.** The Sessions shortcut opens the rail and focuses its first row
+  (the top active session, or the first history row) rather than the search
+  field; Up and Down then move through New chat, the active workspace's list
+  rows and the workspace switcher, while leaving the text caret alone when a
+  real field is focused. Session rows are keyboard-focusable buttons so the
+  walk can land on them and Enter/Space opens the row. **Cost:** the filter is
+  no longer the immediate focus target of the shortcut (it is one Tab away),
+  and the arrow walk only runs on the open rail, so a composer or transcript
+  arrow keeps its own meaning.
+
 ## Platform ground truth
 
 Facts about Linux, Postgres, Python, and Nix that the design must assume.

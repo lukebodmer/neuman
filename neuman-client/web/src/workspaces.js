@@ -59,6 +59,11 @@ const workspaceState = {
 const workspaceRenderers = {};
 const workspaceExtensionSpaces = new Map();
 
+// The switcher's order is a browser preference, like the rail's width: it
+// describes how this person arranged their own side window, not a fact about
+// the account, and another browser should not be rewritten by it (D53, D163).
+const WORKSPACE_ORDER_STORAGE = "neuman.workspaces.order.v1";
+
 function workspaceCurrent() {
   return workspaceState.current;
 }
@@ -165,6 +170,160 @@ function workspaceNew() {
   return true;
 }
 
+function workspaceGripIcon() {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 10 16");
+  svg.setAttribute("aria-hidden", "true");
+  for (const [cx, cy] of [[3, 3], [7, 3], [3, 8], [7, 8], [3, 13], [7, 13]]) {
+    const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    dot.setAttribute("cx", String(cx));
+    dot.setAttribute("cy", String(cy));
+    dot.setAttribute("r", "1.2");
+    dot.setAttribute("fill", "currentColor");
+    svg.append(dot);
+  }
+  return svg;
+}
+
+function workspaceSaveOrder() {
+  const foot = $("sessions-foot");
+  if (!foot) return;
+  const ids = [...foot.querySelectorAll(".workspace-row")]
+    .map((row) => row.dataset.workspace)
+    .filter(Boolean);
+  try {
+    localStorage.setItem(WORKSPACE_ORDER_STORAGE, JSON.stringify(ids));
+  } catch {
+    // A browser that refuses storage still keeps the order for this page.
+  }
+}
+
+function workspaceOrderIds() {
+  const extensionIds = [...workspaceExtensionSpaces.keys()].sort((left, right) =>
+    String(WORKSPACES[left]?.label || left).localeCompare(
+      String(WORKSPACES[right]?.label || right)
+    )
+  );
+  const defaults = ["chat", "tasks", "extensions", ...extensionIds, "admin"];
+  const known = new Set(defaults);
+  let saved = [];
+  try {
+    const parsed = JSON.parse(localStorage.getItem(WORKSPACE_ORDER_STORAGE) || "[]");
+    if (Array.isArray(parsed)) saved = parsed;
+  } catch {
+    saved = [];
+  }
+  const order = [];
+  for (const id of saved) {
+    if (known.has(id) && !order.includes(id)) order.push(id);
+  }
+  for (const id of defaults) {
+    if (order.includes(id)) continue;
+    const admin = order.indexOf("admin");
+    if (admin >= 0 && !["chat", "tasks", "extensions"].includes(id)) {
+      // A workspace contributed later joins before Manage Neuman by default,
+      // leaving a person's existing arrangement alone.
+      order.splice(admin, 0, id);
+    } else {
+      order.push(id);
+    }
+  }
+  return order;
+}
+
+function workspaceApplyOrder() {
+  const foot = $("sessions-foot");
+  if (!foot) return;
+  for (const id of workspaceOrderIds()) {
+    const def = WORKSPACES[id];
+    if (!def) continue;
+    const link = $(def.link);
+    const row = link && link.closest(".workspace-row");
+    if (row) foot.append(row);
+  }
+}
+
+function startWorkspaceDrag(event, row) {
+  if (event.pointerType === "mouse" && event.button !== 0) return;
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  event.preventDefault();
+  const foot = row.parentElement;
+  if (!foot) return;
+  const startY = event.clientY;
+  let moved = false;
+  row.classList.add("dragging");
+  document.body.classList.add("workspace-reordering");
+  const move = (moveEvent) => {
+    if (!moved && Math.abs(moveEvent.clientY - startY) < 3) return;
+    moved = true;
+    const others = [...foot.querySelectorAll(".workspace-row")]
+      .filter((other) => other !== row);
+    let before = null;
+    for (const other of others) {
+      const rect = other.getBoundingClientRect();
+      if (rect.height && moveEvent.clientY < rect.top + rect.height / 2) {
+        before = other;
+        break;
+      }
+    }
+    if (before) foot.insertBefore(row, before);
+    else foot.append(row);
+  };
+  const end = () => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", end);
+    window.removeEventListener("pointercancel", end);
+    row.classList.remove("dragging");
+    document.body.classList.remove("workspace-reordering");
+    if (moved) workspaceSaveOrder();
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", end);
+  window.addEventListener("pointercancel", end);
+}
+
+function workspaceRow(button, id) {
+  const row = el("div", "workspace-row");
+  row.dataset.workspace = id;
+  const label = (WORKSPACES[id] && WORKSPACES[id].label) || id;
+  const grip = el("button", "workspace-grip");
+  grip.type = "button";
+  grip.title = `Reorder ${label}`;
+  grip.setAttribute("aria-label", `Reorder ${label}`);
+  grip.append(workspaceGripIcon());
+  grip.addEventListener("pointerdown", (event) => startWorkspaceDrag(event, row));
+  grip.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    event.preventDefault();
+    const foot = row.parentElement;
+    if (!foot) return;
+    const rows = [...foot.querySelectorAll(".workspace-row")];
+    const index = rows.indexOf(row);
+    const target = event.key === "ArrowUp" ? index - 1 : index + 1;
+    if (target < 0 || target >= rows.length) return;
+    if (event.key === "ArrowUp") foot.insertBefore(row, rows[target]);
+    else foot.insertBefore(row, rows[target].nextSibling);
+    workspaceSaveOrder();
+    grip.focus({ preventScroll: true });
+  });
+  row.append(grip);
+  if (button.parentNode) {
+    button.parentNode.insertBefore(row, button);
+    row.append(button);
+  } else {
+    row.append(button);
+  }
+  return row;
+}
+
+function workspaceEnsureRows() {
+  for (const id of ["chat", "tasks", "extensions", "admin"]) {
+    const button = $(WORKSPACES[id].link);
+    if (!button || button.closest(".workspace-row")) continue;
+    workspaceRow(button, id);
+  }
+}
+
 function extensionWorkspaceButton(def) {
   const button = el("button", "workspace-extension-link");
   button.type = "button";
@@ -202,9 +361,10 @@ function addExtensionWorkspace(info) {
   workspaceState.filters[id] = workspaceState.filters[id] || "";
 
   const button = extensionWorkspaceButton(def);
+  const row = workspaceRow(button, id);
   const foot = $("sessions-foot");
-  const before = $("extensions-link");
-  if (foot) foot.insertBefore(button, before || null);
+  const admin = $("admin-link")?.closest(".workspace-row") || null;
+  if (foot) foot.insertBefore(row, admin);
 
   const list = el("div", "hidden");
   list.id = def.list;
@@ -236,6 +396,7 @@ function addExtensionWorkspace(info) {
   };
   if (!ctx.renderer) return; // declared renderer not in this client
   workspaceExtensionSpaces.set(id, ctx);
+  workspaceApplyOrder();
   if (ctx.renderer.init) ctx.renderer.init(ctx);
 }
 
@@ -244,7 +405,9 @@ function removeExtensionWorkspace(id) {
   if (!ctx) return;
   if (workspaceState.current === id) workspaceSwitch("chat");
   delete WORKSPACES[id];
-  $(ctx.def.link)?.remove();
+  const row = $(ctx.def.link)?.closest(".workspace-row");
+  if (row) row.remove();
+  else $(ctx.def.link)?.remove();
   ctx.list.remove();
   ctx.view.remove();
   workspaceExtensionSpaces.delete(id);
@@ -273,6 +436,7 @@ function workspaceSyncExtensions(entries) {
 window.workspaceRenderers = workspaceRenderers;
 window.workspaceSyncExtensions = workspaceSyncExtensions;
 
+workspaceEnsureRows();
 $("chat-link").addEventListener("click", () => workspaceSwitch("chat"));
 $("tasks-link").addEventListener("click", () => workspaceSwitch("tasks"));
 $("extensions-link").addEventListener("click", () => workspaceSwitch("extensions"));
@@ -280,5 +444,6 @@ $("admin-link").addEventListener("click", (event) => {
   event.preventDefault();
   workspaceSwitch("admin");
 });
+workspaceApplyOrder();
 
 workspaceActivate("chat");

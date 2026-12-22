@@ -135,9 +135,10 @@
      reads top-down as the brand, the way to start a session, and the list.
 
      It holds whichever workspace's list is open. The foot is the workspace
-     switcher — Chat, Tasks, Security and Extensions — and each workspace's
-     list and main view replace the previous one while keeping the brand, New
-     and the search box where they are (D99, D157). -->
+     switcher — Chat, Tasks, Extensions, extension-contributed workspaces and
+     Manage Neuman — and each workspace's list and main view replace the
+     previous one while keeping the brand, New and the search box where they
+     are (D99, D157, D163). -->
 <aside id="sessions" class="hidden">
   <!-- The brand and the three controls that act on the list: start a session,
        search it, and order it. The wordmark lives here because this is the one
@@ -297,11 +298,23 @@
        this window; the workspace entries are buttons because they change what
        this window shows. -->
   <div id="sessions-foot" class="hidden">
-    <!-- Tasks is every account's own work, so this row is not gated on
+    <!-- The workspace switcher. Chat leads, then the client's own workspaces,
+         then extension-contributed workspaces, with Manage Neuman last by
+         default. Each row is wrapped with a drag grip by `workspaces.js`; a
+         person's own order is kept per browser (D163).
+
+         Tasks is every account's own work, so this row is not gated on
          authority the way Manage is: a person can schedule their own agent
          without being an operator. A button, not a link: it changes what this
          window shows rather than leaving it, and the count beside it is how a
          run that needs a look reaches someone in a conversation (D99). -->
+    <button id="chat-link" type="button">
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M3 3.5h10v7H7l-3 2.5v-2.5H3z" fill="none" stroke="currentColor"
+              stroke-width="1.5" stroke-linejoin="round" />
+      </svg>
+      Chat
+    </button>
     <button id="tasks-link" type="button">
       <svg viewBox="0 0 16 16" aria-hidden="true">
         <circle cx="8" cy="8" r="5.2" fill="none" stroke="currentColor"
@@ -318,13 +331,6 @@
               stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
       </svg>
       Extensions
-    </button>
-    <button id="chat-link" type="button">
-      <svg viewBox="0 0 16 16" aria-hidden="true">
-        <path d="M3 3.5h10v7H7l-3 2.5v-2.5H3z" fill="none" stroke="currentColor"
-              stroke-width="1.5" stroke-linejoin="round" />
-      </svg>
-      Chat
     </button>
     <button id="admin-link" type="button" class="hidden">
       <svg viewBox="0 0 16 16" aria-hidden="true">

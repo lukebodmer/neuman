@@ -2740,7 +2740,7 @@ const SHORTCUTS = [
     defaultChord: "Alt+S",
     openers: ["sessions-grip"],
     open: toggleSessionsRail,
-    focus: () => $("sessions-filter").focus({ preventScroll: true }),
+    focus: focusRailList,
     visible: () => !$("sessions").classList.contains("hidden"),
     isOpen: () => !document.body.classList.contains("rail-collapsed"),
   },
@@ -7678,7 +7678,17 @@ function sessionRow(session) {
   };
   row.appendChild(more);
 
-  row.onclick = () => resumeSession(session.id);
+  row.tabIndex = 0;
+  row.setAttribute("role", "button");
+  const open = () => resumeSession(session.id);
+  row.onclick = open;
+  row.onkeydown = (event) => {
+    if (event.target !== row) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      open();
+    }
+  };
   return row;
 }
 
@@ -7908,12 +7918,22 @@ function activeRow(group) {
   line.appendChild(el("span", "state-detail"));
   row.appendChild(line);
 
-  row.onclick = () => {
+  row.tabIndex = 0;
+  row.setAttribute("role", "button");
+  const open = () => {
     if (group.sessionId === currentView?.sessionId) {
       $("input").focus({ preventScroll: true });
       return;
     }
     openSession(group.sessionId, group.stateView.id);
+  };
+  row.onclick = open;
+  row.onkeydown = (event) => {
+    if (event.target !== row) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      open();
+    }
   };
   activeRowEls.set(group.sessionId, row);
   paintActiveRow(group.sessionId);
@@ -13175,6 +13195,70 @@ document.addEventListener("keydown", (event) => {
     }
     return;
   }
+});
+
+// The rail's own keyboard walk: when the rail is open and focus is already on
+// one of its rows or workspace links, Up and Down move through the visible
+// side window — New chat, the active workspace's list rows, then the workspace
+// switcher — without touching a search field's caret (D164).
+function railListRows() {
+  if (typeof workspaceCurrent !== "function" || typeof WORKSPACES !== "object") return [];
+  const def = WORKSPACES[workspaceCurrent()];
+  const list = def && $(def.list);
+  if (!list || list.classList.contains("hidden")) return [];
+  return [...list.querySelectorAll(".row, #admin-tabs button")].filter(
+    (item) => !item.classList.contains("hidden") && item.getClientRects().length > 0
+  );
+}
+
+function railNavItems() {
+  const items = [];
+  const add = (node) => {
+    if (!node || node.closest(".hidden") || !node.getClientRects().length) return;
+    if (!items.includes(node)) items.push(node);
+  };
+  add($("new"));
+  for (const row of railListRows()) add(row);
+  const foot = $("sessions-foot");
+  if (foot && !foot.classList.contains("hidden")) {
+    for (const row of foot.querySelectorAll(".workspace-row")) {
+      add(row.querySelector("button:not(.workspace-grip)"));
+    }
+  }
+  return items;
+}
+
+function focusRailItem(node) {
+  if (!node) return;
+  node.focus({ preventScroll: true });
+  node.scrollIntoView({ block: "nearest" });
+}
+
+function focusRailList() {
+  if ($("sessions").classList.contains("hidden")) return;
+  const rows = railListRows();
+  const firstRow = rows.find((row) => row.classList.contains("row"));
+  focusRailItem(firstRow || railNavItems()[0] || $("new"));
+}
+
+document.addEventListener("keydown", (event) => {
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+  if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (document.body.classList.contains("rail-collapsed")) return;
+  const rail = $("sessions");
+  if (rail.classList.contains("hidden") || !rail.contains(document.activeElement)) return;
+  if (!$("sessions-sort-menu").classList.contains("hidden")) return;
+  if (takesText(event.target)) return;
+  const items = railNavItems();
+  const index = items.findIndex(
+    (item) => item === document.activeElement || item.contains(document.activeElement)
+  );
+  if (index < 0) return;
+  const next = event.key === "ArrowDown" ? index + 1 : index - 1;
+  if (next < 0 || next >= items.length) return;
+  event.preventDefault();
+  focusRailItem(items[next]);
 });
 
 // The local fork menu's rows form one focus group: arrow keys move between
