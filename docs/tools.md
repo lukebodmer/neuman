@@ -147,16 +147,23 @@ goes to the client's `hosts/<id>.log`. The host and the toolkit's tools are told
 the socket in one variable, `NEUMAN_HOST_SOCKET`, and the host is told the
 program the client found in `NEUMAN_HOST_PROGRAM`.
 
-**A toolkit is a card in the tool chooser.** The composer's chooser groups
-enabled toolkits by their mark: the toolkit's header switches all of its granted
-tools, and the tools themselves are toggle buttons beneath it, so
-`blender_view` can stay on while `blender` is off. Built-in tools remain one
-checkbox each, and a tool in a disabled toolkit is absent because it is not in
-the registry. Settings › Tools draws the same catalog with the same painter and
-writes the account's default for a new conversation (D120): `NULL` is every
-granted tool and `[]` is none. The default is staged by the client as the new
-branch's `tool_selection` and intersected by the branch PATCH, so it is a
-narrowing like any other and never a grant.
+**The composer chooser draws toolkits as compact switches.** Each enabled
+toolkit is one button with its real mark from `logos/<toolkit-id>.svg` or
+`.png` (Blender, 3D Slicer, and the Security extension's two toolkit marks
+included; a monogram is the fallback), the title, a six-dot grip and On/Off.
+Pressing it toggles every granted tool in the toolkit; holding the tile and
+dragging — or arrow keys on the focused tile — reorders the grid, remembered
+per browser. Built-in tools remain one checkbox each, and a tool in a disabled
+toolkit is absent because it is not in the registry. A partial selection from
+Settings or an older branch reads `on/total` and the next press turns the
+rest on (D169). **Settings › Tools keeps the per-tool split:** a toolkit is a
+card whose header switches all of its granted tools and whose tools are toggle
+buttons beneath it, so `blender_view` can stay on while `blender` is off in the
+account's default for a new conversation (D120, D100). Settings writes that
+default: `NULL` is every granted tool and `[]` is none. The default is staged
+by the client as the new branch's `tool_selection` and intersected by the
+branch PATCH, so it is a narrowing like any other and never a grant. Both
+surfaces share the catalog grouping and toolkit marks.
 
 ## Extensions
 
@@ -229,7 +236,8 @@ Slicer) and **Workspaces** (extensions that add a client workspace). A card is
 a logo, its title with an Installed/Available pill, and one button that is
 **Install** when available and **Uninstall** when installed; the logo comes
 from the client's `logos/<extension-id>.svg` or `.png` (Blender and 3D Slicer
-have one), falling back to the drawn symbol, and the summary and required
+have one; the Security extension's toolkit marks are `security_net.svg` and
+`security_web.svg`), falling back to the drawn symbol, and the summary and required
 programs are on the hover title rather than a paragraph on the card (D162).
 Installed cards are accent-tinted; available cards are neutral. There is no
 separate installed-workspaces page and no state table.

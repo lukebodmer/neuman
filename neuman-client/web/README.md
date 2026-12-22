@@ -237,16 +237,19 @@ in `OFF_LEVELS` and a test holds that list to the server's.
 
 **The tool chip narrows what the model is told it has.** The third per-turn
 scope choice on the status line, and the last mark on it: it sits at the very
-right, past the context gauge, because the gauge is a reading and the chip is a
-control. What the chip protects is the same budget the gauge measures — every
-advertised tool is schema in the window whether it is called or not. It shares a
-right-hand group with the token count, and the group carries the auto margin
-rather than either child: the chip is hidden for an account granted fewer than
-two tools, permanently rather than until a request lands, so a margin on the chip
-would leave the count unpinned for that whole account. Its panel lists the
-registry from `/api/tools` — granted tools as
+right, past the context gauge and the canvas easel, because the gauge is a
+reading and the chip is a control. What the chip protects is the same budget the
+gauge measures — every advertised tool is schema in the window whether it is
+called or not. It shares a right-hand group with the token count, and the group
+carries the auto margin rather than either child: the chip is hidden for an
+account granted fewer than two tools, permanently rather than until a request
+lands, so a margin on the chip would leave the count unpinned for that whole
+account. Its panel lists the registry from `/api/tools` — toolkits as one
+compact switch each (mark, title, six-dot grip, On/Off; click flips all granted
+tools, hold-and-drag reorders the browser-local grid), built-in tools as
 checkboxes, ungranted ones struck through with the reason, because a tool that
 is simply missing reads as a broken feature rather than an ungranted one.
+Settings › Tools keeps the per-tool detail cards over the same catalog (D169).
 
 Unchecking means the tool is **absent** from the next turn: no schema, and no
 mention in the system prompt. It is not advertised-and-forbidden, because that
@@ -599,21 +602,23 @@ double-clicking the header fits it to the viewport and restores it, and Escape
 or the one minimize button (`−`, no close button) collapses it. A fitted window
 sets the lane to zero because it deliberately covers the chat.
 
-**The launcher is always present, with or without a canvas.** A 52px easel on
-the composer card's top-right corner (`#canvas-launcher`) sits 10px above the
-composer, aligned to its right edge on every width and in the draft. A tint
-and the tooltip name the current Show; a dot marks a revision that arrived
-while minimized. Pressing it with no canvas opens the empty surface — "Nothing
-being shown right now" with three example prompts that stage text in the
-composer — so the canvas is a permanent part of the interface rather than a
-button that exists only after the model uses it. The easel symbol (`#icon-easel`)
-is reused by the launcher, the window mark and the empty state; the first
-drawing read as a train and was redrawn as a framed picture on a tray and legs
-(D166).
+**The launcher is always present, with or without a canvas.** A quiet easel
+chip (`#canvas-launcher`) sits in the composer footer's `#status-end` between
+the context gauge and the tools chip, on every width and in the draft. It stays
+visible while the window is open; pressing it opens an empty canvas if the
+branch has no Show, and minimizes the open window the same way its minus button
+does (D165, D170). A tint and the tooltip name the current Show; a dot marks a
+revision that arrived while minimized. Pressing it with no canvas opens the
+empty surface — "Nothing being shown right now" with three example prompts
+that stage text in the composer — so the canvas is a permanent part of the
+interface rather than a button that exists only after the model uses it. The
+easel symbol (`#icon-easel`) is reused by the launcher, the window mark and the
+empty state; the first drawing read as a train and was redrawn as a framed
+picture on a tray and legs (D166).
 
 **On a small window the same window is a sheet.** Eight pixels in from the
-edges, 24px corners, over a scrim; minimize returns it to the same launcher
-above the composer. It is a static glyph, not a live thumbnail, so a closed
+edges, 24px corners, over a scrim; minimize returns it to the same easel chip
+in the composer footer. It is a static glyph, not a live thumbnail, so a closed
 canvas runs no scripts and plays no audio.
 
 **The header and footer are host chrome, outside the iframe.** The header is

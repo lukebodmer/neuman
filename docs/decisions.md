@@ -3936,7 +3936,10 @@ Final until explicitly reversed here, with a new entry.
   it is not in the registry otherwise — and an ungranted tool stays visible and
   disabled with its reason, as in the built-in list. The same painter draws the
   composer's popup and Settings › Tools, so the two cannot disagree about what a
-  package holds.
+  package holds. *Amended by D169:* the composer's popup now draws enabled
+  toolkits as one compact switch each; Settings › Tools keeps the per-tool
+  split, and the two share the catalog grouping and logos rather than one DOM
+  painter.
 
   **A default is a starting point, not a rewrite.** Changing it does not touch
   an open branch, and a draft the person has already changed by hand keeps the
@@ -5459,7 +5462,10 @@ Final until explicitly reversed here, with a new entry.
   same window is an inset sheet with a scrim. Geometry, open state and whether
   the reader explicitly minimized are kept per browser in
   `localStorage["neuman.canvas.window.v1"]` as `{rect, open, dismissed}`;
-  `present=false` minimizes without setting `dismissed` so a later `present=true`
+  *Amended by D170:* the launcher is a quiet status-line chip in the composer
+  footer, not a floating square above it, and stays present while the window is
+  open as a toggle. `present=false` minimizes without setting `dismissed` so a
+  later `present=true`
   can reopen, while a reader's minimize keeps new revisions to an unseen dot on
   the launcher. Replay remembers a tool message's `canvas` metadata eagerly
   because result bodies are deferred until a card opens. The transcript verb
@@ -5560,6 +5566,52 @@ Final until explicitly reversed here, with a new entry.
   extra empty session that the newest-row lookup then hides. There is one chat
   per account, workspace and computer only by convention, not a uniqueness
   constraint.
+
+- **D169 — The composer's tool chooser is compact toolkit switches; Settings
+  keeps the per-tool split.** *Amends D120.* In the Tools popup on the composer
+  status line, each enabled toolkit is one button: its real mark from `logos/`
+  (SVG first, PNG fallback), the title, a six-dot grip and On/Off. Clicking
+  toggles every granted tool in the toolkit; holding for 180ms and dragging (or
+  arrow keys on the focused tile) reorders the grid, stored per browser in
+  `localStorage["neuman.toolkits.order.v1"]` like rail width and canvas
+  geometry (D53). Built-in tools remain checkbox rows. A partial selection
+  created in Settings or carried by an older branch reads `on/total` and the
+  next press turns the toolkit on; no per-tool control is drawn in the popup.
+  Toolkits ship real marks where they exist — Blender, 3D Slicer, and the new
+  `security_net.svg` and `security_web.svg` — with the monogram fallback only
+  for a toolkit without one. **Why:** the composer chooser is a quick
+  per-conversation switch for capabilities, and one named tile per toolkit is
+  compact and legible where a nested matrix of tool names is not. **Cost:** a
+  person who wants `blender_view` without `blender` in one conversation must
+  set that in Settings and start from it, or accept the whole-toolkit toggle;
+  the two surfaces no longer share one painter, only grouping and marks, so a
+  future control must be added deliberately in both; a partial legacy
+  selection needs one press to become binary; and the order is per browser,
+  not per account. **Rejected: removing the per-tool split from Settings too.**
+  That is the one surface where a read-only/asking default is chosen (D100),
+  and D120's reason for keeping it still holds. **Rejected: a dedicated grip
+  button beside the toggle.** A second focusable control per tile makes the row
+  no longer a single button, while the visible six dots and the hold gesture
+  already name the drag affordance.
+
+- **D170 — The canvas easel is a status-line chip in the composer, not a
+  floating launcher.** *Amends D165.* The 52px square above the composer's
+  top-right corner is gone; `#canvas-launcher` is a quiet chip inside
+  `#status-end` between the context gauge and the tools chip, matching the
+  other status-line controls. It is present in a draft, in a session and while
+  the canvas is open; `has-content` gives it the accent tint, `unseen` carries
+  the dot for a revision that arrived while minimized, and `aria-expanded` plus
+  a filled state marks the open window. Pressing it opens an empty or
+  remembered canvas when closed and minimizes the window when open, the same
+  reader dismissal as the window's minus button. The tooltip is the native
+  `title`, not a bespoke hover card. **Why:** the composer already has one row
+  of controls; a floating tile duplicated that chrome and sat above the box as
+  a separate object. **Cost:** the canvas affordance is quieter and shares a
+  row on narrow widths where chips wrap; its full name is only a tooltip; and
+  the chip remains visible while the window is open instead of disappearing, so
+  the action is a toggle rather than a one-way opener. **Rejected: keeping the
+  floating launcher and adding a second chip.** Two ways to open one surface is
+  worse than one clear switch.
 
 ## Platform ground truth
 

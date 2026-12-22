@@ -5939,17 +5939,13 @@ def test_the_model_pane_rides_with_the_identity_and_saves_on_a_press():
     assert '$("pref-instructions-save").onclick = saveInstructions;' in script
 
 
-def test_the_tool_chooser_draws_toolkits_as_buttons_and_built_ins_as_rows():
-    """The Tools page's shape, in the composer's chooser (D101, D120).
+def test_the_composer_tool_chooser_draws_compact_toolkit_switches():
+    """D169: one compact button per toolkit, real marks, press or hold-drag.
 
-    A toolkit is a card with its mark and its tools as toggle buttons; a
-    built-in tool stays one checkbox. Both are painted by one function, because
-    two renderings of the same catalog is how a toolkit's tools come to be
-    grouped one way in the popup and another way in Settings.
-
-    The per-tool buttons are not decoration: `blender_view` without `blender`
-    is the read-only/asking split the toolkit was built around (D100), so a
-    single toolkit-level switch would take a real choice away.
+    The composer popup is a quick per-conversation switch for capabilities, so
+    each enabled toolkit is one tile carrying its mark, title, six-dot grip and
+    On/Off. A press toggles every granted tool in it; a hold reorders the grid.
+    Built-in tools keep their checkbox rows.
     """
 
     markup = (WEB / "index.html").read_text()
@@ -5957,19 +5953,60 @@ def test_the_tool_chooser_draws_toolkits_as_buttons_and_built_ins_as_rows():
     css = (WEB / "neuman.css").read_text()
 
     assert 'id="tools-rows"' in markup
-    assert "function paintToolChooser(" in script, "the shared chooser painter is gone"
-    assert 'paintToolChooser($("tools-rows"' in script, "the popup does not use it"
-    assert "paintToolChooser(host" in script, "Settings does not use the same painter"
+    assert 'paintToolkitSwitches($("tools-rows"' in script, (
+        "the composer popup does not use the compact toolkit switches"
+    )
+    popup = _function(script, "paintToolkitSwitches")
+    assert "toolkitSwitch(" in popup and "toolRow(tool, active, change.toggle)" in popup
+    assert "toolkitCard" not in popup and "toolkitButton" not in popup, (
+        "the composer popup still draws per-tool controls"
+    )
+    assert "wireToolkitReorder(grid)" in popup
 
-    # A toolkit's tool is a button whose state is `aria-pressed`, not an input.
+    tile = _function(script, "toolkitSwitch")
+    assert 'el("button", "tool-toolkit tool-toolkit-switch")' in tile
+    assert 'button.setAttribute("aria-pressed"' in tile
+    assert "change.toolkit(toolkit.id, !allOn)" in tile
+    assert 'icon("grip")' in tile and "toolkitLogo(toolkit)" in tile
+    assert ".tool-toolkit-grid.compact" in css
+    assert ".tool-toolkit-switch.added" in css and ".tool-toolkit-switch.dragging" in css
+
+    # Drag-and-hold reorder is browser-local like rail width and canvas geometry.
+    assert 'const TOOLKIT_ORDER_STORAGE = "neuman.toolkits.order.v1";' in script
+    assert "function wireToolkitReorder(" in script
+    assert "function beginToolkitPress(" in script
+    assert "function reorderToolkitFromKey(" in script
+    assert "function saveToolkitOrder(" in script
+    assert "localStorage.setItem(TOOLKIT_ORDER_STORAGE" in script
+
+    # Blender is a PNG tried after SVG; the security toolkits ship real marks too.
+    for stem in ("blender.png", "slicer.png", "security_net.svg", "security_web.svg"):
+        assert (WEB / "logos" / stem).is_file(), f"the {stem} mark is missing"
+    assert "logos/${toolkit.id}.${types[attempt]}" in script
+
+
+def test_settings_tools_keeps_the_per_tool_split():
+    """D120, D169: Settings › Tools still chooses individual tools.
+
+    `blender_view` without `blender` is the read-only/asking split the toolkit
+    was built around (D100); Settings keeps the detailed card and per-tool
+    buttons while the composer popup stays a compact whole-toolkit switch.
+    """
+
+    script = (WEB / "neuman.js").read_text()
+    css = (WEB / "neuman.css").read_text()
+
+    assert "function paintToolChooser(" in script, "the Settings chooser painter is gone"
+    assert "paintToolChooser(host" in script, "Settings does not use the detailed chooser"
+    settings = _function(script, "paintToolChooser")
+    assert "toolkitCard(" in settings and "toolkitButton(" in script
     assert 'el("button", "tool-toggle")' in script
     assert 'button.setAttribute("aria-pressed"' in script
-    assert '.tool-toggle[aria-pressed="true"]' in css, "a switch has no on state"
-
-    # The supplied Blender mark is a PNG, tried after the SVG extension so a
-    # future package can ship either without a second lookup table.
-    assert (WEB / "logos" / "blender.png").is_file(), "the Blender mark is missing"
-    assert "logos/${toolkit.id}.${types[attempt]}" in script
+    assert '.tool-toggle[aria-pressed="true"]' in css, "a tool switch has no on state"
+    assert "toolChooserGroups()" in settings
+    assert "toolChooserGroups()" in _function(script, "paintToolkitSwitches"), (
+        "both chooser surfaces must read one catalog grouping"
+    )
 
 
 def test_the_tools_pane_sets_the_default_for_new_conversations():
@@ -7093,8 +7130,8 @@ def test_a_catalog_write_forgets_every_cached_view_of_it():
     assert "baselineUI.document = data.baseline" in body
 
 
-def test_every_shipped_logo_is_named_by_a_preset():
-    """A logo no preset names is a file nobody can see; a preset without one gets a
+def test_every_shipped_logo_is_named_by_a_preset_or_toolkit():
+    """A logo nothing names is a file nobody can see; a missing one gets a
     monogram, which is the fallback and not an error.
     """
 
@@ -7106,10 +7143,19 @@ def test_every_shipped_logo_is_named_by_a_preset():
         for path in presets.glob("*/*.json")
         if "logo" in json.loads(path.read_text())
     }
+    toolkits = WEB.parents[2] / "extensions"
+    toolkit_ids = {
+        match.group(1)
+        for path in toolkits.glob("*/toolkits/*.toml")
+        if (match := re.search(r'^id\s*=\s*"([^"]+)"', path.read_text(), re.M))
+    }
     shipped = {path.stem for path in (WEB / "logos").glob("*.svg")}
 
     assert named, "no preset names a logo; this test would pass vacuously"
-    assert shipped <= named, f"logos no preset names: {sorted(shipped - named)}"
+    assert {"security_net", "security_web"} <= toolkit_ids
+    assert shipped <= named | toolkit_ids, (
+        f"logos no preset or toolkit names: {sorted(shipped - named - toolkit_ids)}"
+    )
     for path in (WEB / "logos").glob("*.svg"):
         text = path.read_text()
         assert "<script" not in text and "href=" not in text, f"{path.name} is not inert"
@@ -8628,12 +8674,12 @@ def test_the_canvas_tool_card_never_draws_the_document():
 
 
 def test_the_canvas_floats_with_a_persistent_easel_launcher():
-    """D165: a floating window, one minimize, and an easel that is always there.
+    """D165, D170: a floating window, one minimize, and an easel that is always there.
 
     The canvas is a permanent part of the interface, not a button that appears
     only after the model has already used it. The window has no close button and
-    no grid column; the launcher lives on the composer card and opens an empty
-    state with examples when the branch has no Show.
+    no grid column; the launcher is a status-line chip in the composer footer
+    and opens an empty state with examples when the branch has no Show.
     """
 
     markup = (WEB / "index.html").read_text()
@@ -8646,9 +8692,22 @@ def test_the_canvas_floats_with_a_persistent_easel_launcher():
         "the launcher, window mark and empty state must share the one easel symbol"
     )
     context = markup[markup.index('<div id="context"') : markup.index('id="jump-live"')]
-    assert 'id="canvas-launcher"' in context, (
-        "the launcher must belong to the composer card so it tracks its right edge"
+    assert 'id="canvas-launcher"' not in context, (
+        "the canvas launcher still floats above the composer"
     )
+    status_end = markup[
+        markup.index('<span id="status-end">') : markup.index('<div id="branch-menu"')
+    ]
+    assert 'id="canvas-launcher"' in status_end, (
+        "the easel must be a status-line chip in the composer footer"
+    )
+    assert (
+        status_end.index('id="context-chip"')
+        < status_end.index('id="canvas-launcher"')
+        < status_end.index('id="tools-chip"')
+    ), "the easel sits between the context gauge and the tools chip"
+    assert 'aria-controls="canvas-panel"' in status_end
+    assert "canvas-launcher-tip" not in markup, "the bespoke hover card is gone"
     for gone in (
         "canvas-collapse",
         "canvas-grip",
@@ -8676,14 +8735,23 @@ def test_the_canvas_floats_with_a_persistent_easel_launcher():
         "the canvas is a floating window again, not a second column"
     )
     launcher = re.search(r"\n  #canvas-launcher\s*\{([^}]*)\}", styles)
-    assert launcher and "bottom: calc(100% + 10px);" in launcher.group(1)
-    assert "right: 0;" in launcher.group(1), (
-        "the launcher does not align to the composer's edge"
+    assert launcher, "#canvas-launcher has no rule"
+    assert "position: absolute" not in launcher.group(1)
+    assert "bottom: calc(100% + 10px)" not in launcher.group(1), (
+        "the launcher still sits above the composer instead of in its status line"
     )
-    assert "left: 0;" not in launcher.group(1), (
-        "right: 0 is what pins it to the composer's right edge"
-    )
+    assert "border-radius: 999px" in launcher.group(1)
+    assert '#canvas-launcher[aria-expanded="true"]' in styles
+    assert "canvas-launcher-tip" not in styles
     assert "#canvas-grip" not in styles and "#canvas-fab" not in styles
+
+    paint_launcher = _function(script, "paintCanvasLauncher")
+    assert 'classList.remove("hidden")' in paint_launcher
+    assert 'setAttribute("aria-expanded", String(open))' in paint_launcher
+    assert "if (canvasPanelOpen()) minimizeCanvas(true);" in script, (
+        "the easel chip does not toggle the open window"
+    )
+    assert "easel above the message box" not in markup + script
 
     assert "body:not(.workspace-chat) #canvas-panel" in workspaces, (
         "the floating window would stay over the other workspaces"

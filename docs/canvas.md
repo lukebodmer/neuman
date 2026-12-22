@@ -175,16 +175,20 @@ beside it without becoming a second grid column. The header drags the window;
 all eight resize handles (edges and corners) resize it; double-clicking the
 header fits it to the viewport and restores it; Escape or the one minimize
 button collapses it. There is no close button: the canvas is a persistent
-surface, and minimizing returns it to the easel launcher above the composer.
+surface, and minimizing returns it to the easel chip in the composer's status
+line.
 
-**The launcher is always there.** A 52px easel sits on the composer card's
-top-right corner, 10px above the composer, on wide and small windows and in the
-draft. It opens an empty canvas when the branch has no Show — "Nothing being
-shown right now" with three example prompts — so the surface does not depend on
-the model having used it first. It is a static glyph, not a live thumbnail, so a
-minimized canvas runs no scripts and plays no audio. A dot marks a revision that
-arrived while minimized. The icon is one SVG symbol reused by the launcher, the
-window mark and the empty state.
+**The launcher is always there.** The easel is a quiet status-line chip
+(`#canvas-launcher`) in the composer footer, between the context gauge and the
+tools chip, on wide and small windows and in the draft. It stays visible while
+the window is open, where pressing it minimizes with the same reader dismissal
+as the window's minus button; when closed it opens an empty canvas if the
+branch has no Show — "Nothing being shown right now" with three example
+prompts — so the surface does not depend on the model having used it first. It
+is a static glyph, not a live thumbnail, so a minimized canvas runs no scripts
+and plays no audio. The accent tint and a dot mark a revision that arrived
+while minimized. The icon is one SVG symbol reused by the launcher, the window
+mark and the empty state (D165, D170).
 
 **Small:** the same window as a sheet, inset 8px on every side with a scrim;
 minimize returns it to the same launcher. The header and footer stay host chrome

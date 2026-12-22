@@ -2053,8 +2053,9 @@
     font-size: 11px; color: var(--dim);
     font-family: ui-monospace, monospace;
     display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-  /* The far end of the line: the last turn's numbers and the tools chip, in one
-     group so the auto margin below belongs to something that is always there.
+  /* The far end of the line: the context gauge, the canvas easel and the tools
+     chip, in one group so the auto margin below belongs to something that is
+     always there.
      The chip is hidden for an account granted fewer than two tools — not just
      until the registry loads, but permanently — so a margin on the chip would
      leave the count unpinned for that whole account and end the footer in empty
@@ -2383,15 +2384,12 @@
   .tool-row.ungranted .tool-name { color: var(--dim);
     text-decoration: line-through; text-decoration-color: var(--line); }
 
-  /* The toolkits above the built-in list, drawn like the Tools page's tiles: a
-     mark, a name, what the selection is doing, and a row of switches for the
-     toolkit's own tools. Built-ins stay checkboxes because they are one
-     undifferentiated list; a toolkit is a capability with a name and a mark.
-
-     The header is the whole-toolkit switch and the buttons beneath are the
-     per-tool ones. Both are needed: a toolkit says "this is one capability",
-     while `blender_view` without `blender` is the read-only/asking split D100
-     gave the Blender toolkit. */
+  /* The toolkits above the built-in list. Settings › Tools draws a toolkit as
+     a card with its mark and its tools as buttons, because `blender_view`
+     without `blender` is the read-only/asking split D100 gave Blender. The
+     composer popup uses the compact switch below instead: one tile per
+     toolkit, click toggles all of its granted tools, hold and drag reorders
+     the grid (D120, D169). Built-ins stay checkboxes in both. */
   .tool-section-head { display: flex; align-items: center; gap: 8px;
     margin: 4px 8px 6px; color: var(--dim); font-size: 10.5px;
     font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em;
@@ -2440,6 +2438,52 @@
     background: color-mix(in srgb, var(--accent) 10%, transparent); }
   .tool-toggle:disabled { opacity: 0.45; cursor: default;
     text-decoration: line-through; text-decoration-color: var(--line); }
+
+  /* The composer's compact toolkit grid: six dots, the real mark, the name and
+     On/Off on one button. The grip is always visible and quiet until hovered
+     or dragged, like the workspace rail (D163). `touch-action: none` is what
+     lets a held touch become a drag instead of a scroll; the cost is that a
+     swipe beginning on a tile pans nothing, so the panel edge and the built-in
+     rows remain the scroll surface on a touch screen. */
+  .tool-toolkit-grid.compact { gap: 7px;
+    grid-template-columns: repeat(auto-fit, minmax(176px, 1fr)); }
+  .tool-toolkit-switch { display: flex; align-items: center; gap: 7px; width: 100%;
+    height: 42px; min-width: 0; padding: 0 8px 0 5px; border: 1px solid var(--line);
+    border-radius: 10px; background: var(--surface-raised); color: var(--text);
+    text-align: left; cursor: pointer; user-select: none; touch-action: none; }
+  .tool-toolkit-switch:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+  .tool-toolkit-switch:focus-visible { outline: 1px solid var(--accent);
+    outline-offset: -1px; }
+  .tool-toolkit-switch.added { border-color: color-mix(in srgb, var(--accent) 58%, var(--line));
+    background: color-mix(in srgb, var(--accent) 10%, var(--surface-raised)); }
+  .tool-toolkit-switch.partial {
+    border-color: color-mix(in srgb, var(--accent) 42%, var(--line)); }
+  .tool-toolkit-switch.partial .tool-toolkit-state { color: var(--accent); }
+  .tool-toolkit-switch.ungranted { background: var(--panel); opacity: 0.62;
+    cursor: default; }
+  .tool-toolkit-switch.dragging { opacity: 0.55; border-style: dashed;
+    border-color: var(--accent); cursor: grabbing; }
+  .tool-toolkit-grip { display: inline-flex; align-items: center; justify-content: center;
+    width: 11px; height: 16px; flex: none; color: var(--dim); opacity: 0.45; }
+  .tool-toolkit-switch:hover .tool-toolkit-grip,
+  .tool-toolkit-switch:focus-visible .tool-toolkit-grip,
+  .tool-toolkit-switch.dragging .tool-toolkit-grip { opacity: 0.9; }
+  .tool-toolkit-grip .icon { width: 11px; height: 16px; }
+  .tool-toolkit-switch .tool-toolkit-logo, .tool-toolkit-switch .tool-toolkit-mono {
+    width: 26px; height: 26px; }
+  .tool-toolkit-switch .tool-toolkit-mono { font-size: 12px; }
+  .tool-toolkit-switch .tool-toolkit-text { flex: 1; min-width: 0; flex-direction: row;
+    align-items: center; gap: 4px; }
+  .tool-toolkit-switch .tool-toolkit-title { min-width: 0; flex: 0 1 auto;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    overflow-wrap: normal; font-size: 12px; }
+  .tool-toolkit-switch .tool-toolkit-badge { align-self: center; margin-top: 0;
+    padding: 0 2px; font-size: 9px; flex: none; }
+  .tool-toolkit-switch .tool-toolkit-state { margin-left: auto; flex: none;
+    color: var(--dim); font-size: 10px; white-space: nowrap; }
+  body.toolkit-reordering { user-select: none; }
+  body.toolkit-reordering .tool-toolkit-switch.dragging { cursor: grabbing; }
 
   /* Settings › Tools: the chooser in a preference block, so it takes the body's
      width rather than shrinking to its widest card. */
@@ -3224,7 +3268,7 @@
      never leaves the composer (D165). The window and the composer share the
      floating-surface tokens above, so the two elevated things in the window
      have one radius, one edge and one elevation. */
-  .win-mark svg, .canvas-empty-art svg, #canvas-launcher svg {
+  .win-mark svg, .canvas-empty-art svg {
     width: 100%; height: 100%; stroke-width: 1.65;
   }
   #canvas-panel {
@@ -3520,81 +3564,52 @@
   .canvas-resize.se { bottom: 0; right: 0; width: 22px; height: 22px; cursor: nwse-resize; }
   .canvas-resize.sw { bottom: 0; left: 0; width: 20px; height: 20px; cursor: nesw-resize; }
 
-  /* The persistent launcher: a rounded square on the composer's top-right corner
-     rather than a fixed button on the window edge, so it lines up with the
-     composer at every width and in the draft. It is present with or without a
-     canvas; a tint and an unseen dot say when it is holding something. */
+  /* The persistent launcher: a quiet status-line chip beside the context gauge
+     and the tools chip rather than a floating square above the composer (D165,
+     D170). It is present with or without a canvas; a tint and an unseen dot say
+     when it is holding something, and `aria-expanded` marks an open window. */
   #canvas-launcher {
-    position: absolute;
-    right: 0;
-    bottom: calc(100% + 10px);
-    z-index: 6;
-    width: 52px;
-    height: 52px;
-    padding: 12px;
-    border-radius: 16px;
-    display: grid;
-    place-items: center;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 25px;
+    padding: 1px 0;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: none;
     color: var(--dim);
-    background: color-mix(in srgb, var(--panel) 92%, transparent);
-    border: 1px solid var(--float-edge);
-    backdrop-filter: blur(16px) saturate(1.2);
-    box-shadow: 0 14px 34px rgb(var(--shadow) / 0.4),
-      0 2px 6px rgb(var(--shadow) / 0.26),
-      inset 0 1px 0 color-mix(in srgb, var(--lift) 8%, transparent);
-    transition: opacity 0.18s ease, transform 0.18s ease, border-color 0.15s ease,
-      color 0.15s ease, box-shadow 0.15s ease;
+    cursor: pointer;
   }
-  #canvas-launcher:hover, #canvas-launcher:focus-visible {
+  #canvas-launcher svg { width: 13px; height: 13px; stroke-width: 1.65; }
+  #canvas-launcher:hover, #canvas-launcher:focus-visible,
+  #canvas-launcher[aria-expanded="true"] {
+    border-color: var(--line);
     color: var(--text);
-    border-color: var(--accent);
-    transform: translateY(-2px);
-    box-shadow: 0 18px 40px rgb(var(--shadow) / 0.46),
-      0 4px 10px rgb(var(--shadow) / 0.28),
-      inset 0 1px 0 color-mix(in srgb, var(--lift) 10%, transparent);
+    background: var(--hover);
   }
-  #canvas-launcher:active { transform: translateY(0) scale(0.97); }
   #canvas-launcher.has-content {
-    color: color-mix(in srgb, var(--accent) 70%, var(--text));
+    color: color-mix(in srgb, var(--accent) 62%, var(--text));
     border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
-    background: color-mix(in srgb, var(--accent) 7%,
-      color-mix(in srgb, var(--panel) 92%, transparent));
+    background: color-mix(in srgb, var(--accent) 9%, transparent);
+  }
+  #canvas-launcher[aria-expanded="true"] {
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
   }
   .canvas-unseen {
     display: none;
     position: absolute;
-    top: 8px;
-    right: 8px;
-    width: 9px;
-    height: 9px;
+    top: 0;
+    right: 2px;
+    width: 7px;
+    height: 7px;
     border-radius: 50%;
     background: var(--accent);
-    box-shadow: 0 0 0 2.5px var(--panel);
+    box-shadow: 0 0 0 2px var(--panel);
   }
   #canvas-launcher.unseen .canvas-unseen { display: block; }
-  .canvas-launcher-tip {
-    position: absolute;
-    right: calc(100% + 11px);
-    top: 50%;
-    max-width: 260px;
-    padding: 7px 10px;
-    border: 1px solid var(--line);
-    border-radius: 9px;
-    background: var(--panel);
-    box-shadow: 0 10px 26px rgb(var(--shadow) / 0.4);
-    color: var(--text);
-    font-size: 11.5px;
-    line-height: 1.3;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    opacity: 0;
-    pointer-events: none;
-    transform: translate(5px, -50%);
-    transition: opacity 0.15s ease, transform 0.15s ease;
-  }
-  #canvas-launcher:hover .canvas-launcher-tip,
-  #canvas-launcher:focus-visible .canvas-launcher-tip { opacity: 1; transform: translate(0, -50%); }
   .canvas-card { display: flex; align-items: center; gap: 10px; padding: 11px 12px; }
   .canvas-card .canvas-card-text { min-width: 0; flex: 1; }
   .canvas-card .canvas-card-title { font-weight: 600; overflow: hidden;
@@ -3615,8 +3630,6 @@
     .canvas-grip, .canvas-resize { display: none; }
     .canvas-empty { padding: 24px 20px 28px; }
     .canvas-empty h2 { font-size: 20px; }
-    #canvas-launcher { width: 50px; height: 50px; padding: 11px; border-radius: 15px; }
-    .canvas-launcher-tip { display: none; }
   }
   @media (min-width: 900px) {
     #canvas-scrim { display: none !important; }

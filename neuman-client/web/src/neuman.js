@@ -6930,7 +6930,7 @@ function paintTools() {
   }
 
   paintToolAll($("tools-all"), active, saveToolSelection);
-  paintToolChooser($("tools-rows"), active, {
+  paintToolkitSwitches($("tools-rows"), active, {
     toggle: toggleTool,
     toolkit: toggleToolkit,
   });
@@ -6955,21 +6955,52 @@ function selectionValue(next) {
   return next.size === granted.length ? null : granted.filter((name) => next.has(name));
 }
 
-// The chooser, in both places it appears: the composer's popup, where it
-// narrows this conversation, and Settings › Tools, where it decides what a new
-// one starts with. One painter because two renderings of one catalog is how the
-// two come to disagree about which tools a toolkit holds (D50, D120).
-//
-// Built-in tools stay one checkbox each. A toolkit is a card with its mark and
-// its tools as buttons, mirroring the Tools page in the administration panel;
-// `change.toolkit` switches the whole toolkit, `change.toggle` one tool.
-function paintToolChooser(host, active, change) {
-  host.replaceChildren();
-
+// The catalog split both tool surfaces draw: enabled toolkits in the person's
+// saved order, then built-in tools — including a tool whose toolkit the server
+// did not describe, because a tool that can run must stay reachable (D50,
+// D169). The two surfaces share this grouping and the logos; the row controls
+// differ.
+function toolChooserGroups() {
   const described = new Set(toolkits.map((toolkit) => toolkit.id));
-  const grouped = toolkits
+  const grouped = orderedToolkits()
     .map((toolkit) => ({ toolkit, tools: toolkitTools(toolkit.id) }))
     .filter((entry) => entry.tools.length);
+  const builtins = toolCatalog.filter(
+    (tool) => !tool.toolkit || !described.has(tool.toolkit));
+  return { grouped, builtins };
+}
+
+// The composer's popup: one compact switch per toolkit, carrying its real mark
+// and a six-dot grip. A press flips every granted tool in the toolkit; holding
+// and dragging reorders the grid, a browser-local preference like the rail and
+// canvas geometry (D53, D169). Per-tool granularity stays in Settings › Tools,
+// where the read-only/asking default split is chosen (D100, D120).
+function paintToolkitSwitches(host, active, change) {
+  host.replaceChildren();
+  const { grouped, builtins } = toolChooserGroups();
+  if (grouped.length) {
+    host.appendChild(el("div", "tool-section-head", "Toolkits"));
+    const grid = el("div", "tool-toolkit-grid compact");
+    for (const entry of grouped) {
+      grid.appendChild(toolkitSwitch(entry.toolkit, entry.tools, active, change));
+    }
+    wireToolkitReorder(grid);
+    host.appendChild(grid);
+  }
+  if (builtins.length) {
+    host.appendChild(el("div", "tool-section-head", "Built in"));
+    for (const tool of builtins) {
+      host.appendChild(toolRow(tool, active, change.toggle));
+    }
+  }
+}
+
+// Settings › Tools: the detailed chooser over the account's default. A toolkit
+// is a card with its mark and its tools as buttons, mirroring the Tools page,
+// because `blender_view` without `blender` is a real default (D100, D120).
+function paintToolChooser(host, active, change) {
+  host.replaceChildren();
+  const { grouped, builtins } = toolChooserGroups();
   if (grouped.length) {
     host.appendChild(el("div", "tool-section-head", "Toolkits"));
     const grid = el("div", "tool-toolkit-grid");
@@ -6978,12 +7009,6 @@ function paintToolChooser(host, active, change) {
     }
     host.appendChild(grid);
   }
-
-  // A tool whose toolkit the server did not describe is still a tool that can
-  // run; it falls back to the built-in list rather than disappearing from a
-  // chooser whose job is to show the whole surface.
-  const builtins = toolCatalog.filter(
-    (tool) => !tool.toolkit || !described.has(tool.toolkit));
   if (builtins.length) {
     host.appendChild(el("div", "tool-section-head", "Built in"));
     for (const tool of builtins) {
@@ -6994,6 +7019,209 @@ function paintToolChooser(host, active, change) {
 
 function toolkitTools(toolkitId) {
   return toolCatalog.filter((tool) => tool.toolkit === toolkitId);
+}
+
+// Toolkit order is a browser preference, not account state: it describes this
+// screen's layout like the rail width and canvas geometry (D53, D169). The
+// cost is that another client keeps the catalog order until it is dragged too.
+const TOOLKIT_ORDER_STORAGE = "neuman.toolkits.order.v1";
+const TOOLKIT_HOLD_MS = 180;
+let toolkitPress = null;
+let suppressToolkitClick = false;
+
+function savedToolkitOrder() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(TOOLKIT_ORDER_STORAGE) || "[]");
+    return Array.isArray(raw) ? raw.filter((id) => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function orderedToolkits() {
+  const byId = new Map(toolkits.map((toolkit) => [toolkit.id, toolkit]));
+  const order = [];
+  const seen = new Set();
+  const candidates = [...savedToolkitOrder(), ...toolkits.map((toolkit) => toolkit.id)];
+  for (const id of candidates) {
+    if (seen.has(id) || !byId.has(id)) continue;
+    seen.add(id);
+    order.push(byId.get(id));
+  }
+  return order;
+}
+
+function saveToolkitOrder(grid) {
+  const ids = [...grid.querySelectorAll(".tool-toolkit-switch")]
+    .map((tile) => tile.dataset.toolkit)
+    .filter(Boolean);
+  try {
+    localStorage.setItem(TOOLKIT_ORDER_STORAGE, JSON.stringify(ids));
+  } catch {
+    // Reordering is a browser convenience; a refused store keeps it for the
+    // open panel and loses it on reload, never an error the person must answer.
+  }
+}
+
+// One toolkit as a single button in the composer's popup: the real mark, the
+// name, the six-dot drag grip, and On/Off. A partial selection can only come
+// from Settings or an older branch; it reads as `1/3` and the next press turns
+// the rest on, rather than offering per-tool controls here (D169).
+function toolkitSwitch(toolkit, tools, active, change) {
+  const button = el("button", "tool-toolkit tool-toolkit-switch");
+  button.type = "button";
+  button.dataset.toolkit = toolkit.id;
+  const granted = tools.filter((tool) => tool.allowed);
+  const on = granted.filter((tool) => active.has(tool.name));
+  const allOn = granted.length > 0 && on.length === granted.length;
+  const partial = on.length > 0 && !allOn;
+  button.classList.toggle("added", allOn);
+  button.classList.toggle("partial", partial);
+  button.classList.toggle("ungranted", granted.length === 0);
+  button.disabled = granted.length === 0;
+  button.setAttribute("aria-pressed", partial ? "mixed" : String(allOn));
+  button.title = granted.length
+    ? `${allOn ? "Turn all off" : "Turn all on"}\n${toolkitTitle(toolkit, tools)}`
+    : toolkitTitle(toolkit, tools);
+
+  const grip = el("span", "tool-toolkit-grip");
+  grip.setAttribute("aria-hidden", "true");
+  grip.appendChild(icon("grip"));
+  button.appendChild(grip);
+  button.appendChild(toolkitLogo(toolkit));
+  const text = el("span", "tool-toolkit-text");
+  text.appendChild(el("span", "tool-toolkit-title", toolkit.title));
+  if (toolkit.publisher === "community") {
+    text.appendChild(el("span", "tool-toolkit-badge", "community"));
+  }
+  button.appendChild(text);
+  button.appendChild(
+    el("span", "tool-toolkit-state", toolkitSwitchState(granted.length, on.length)));
+  if (granted.length) {
+    button.onclick = () => {
+      if (suppressToolkitClick) return;
+      change.toolkit(toolkit.id, !allOn);
+    };
+    button.onkeydown = (event) => reorderToolkitFromKey(event, button);
+  }
+  return button;
+}
+
+// "On", "Off", "Not granted", or a compact `1/3` for a legacy/Settings partial
+// selection. The figure is selection, not toolkit health.
+function toolkitSwitchState(total, on) {
+  if (!total) return "Not granted";
+  if (!on) return "Off";
+  if (on === total) return "On";
+  return `${on}/${total}`;
+}
+
+function wireToolkitReorder(grid) {
+  grid.addEventListener("pointerdown", (event) => beginToolkitPress(event, grid));
+}
+
+// A press shorter than the hold threshold is the browser's click and toggles the
+// toolkit; a held pointer becomes a drag and inserts the tile before or after
+// the tile under it. The threshold is what lets one button carry both gestures
+// without turning every click into a two-pixel reorder (D169).
+function beginToolkitPress(event, grid) {
+  if (toolkitPress) return;
+  const tile = event.target.closest ? event.target.closest(".tool-toolkit-switch") : null;
+  if (!tile || tile.disabled || !grid.contains(tile)) return;
+  if (event.pointerType === "mouse" && event.button !== 0) return;
+  const pointerId = event.pointerId;
+  const press = {
+    tile, grid, pointerId, startX: event.clientX, startY: event.clientY,
+    dragging: false, moved: false, timer: 0,
+  };
+  press.timer = setTimeout(() => {
+    press.dragging = true;
+    press.timer = 0;
+    tile.classList.add("dragging");
+    document.body.classList.add("toolkit-reordering");
+    try { tile.setPointerCapture(pointerId); } catch { /* capture is optional */ }
+  }, TOOLKIT_HOLD_MS);
+  toolkitPress = press;
+
+  const move = (moveEvent) => {
+    if (moveEvent.pointerId !== pointerId) return;
+    if (!press.dragging) {
+      if (Math.hypot(moveEvent.clientX - press.startX, moveEvent.clientY - press.startY) > 7) {
+        press.moved = true;
+        if (press.timer) { clearTimeout(press.timer); press.timer = 0; }
+      }
+      return;
+    }
+    moveEvent.preventDefault();
+    const hit = document.elementFromPoint(moveEvent.clientX, moveEvent.clientY);
+    const over = hit && hit.closest ? hit.closest(".tool-toolkit-switch") : null;
+    if (!over || over === tile || !grid.contains(over)) return;
+    const rect = over.getBoundingClientRect();
+    const midX = rect.left + rect.width / 2;
+    const midY = rect.top + rect.height / 2;
+    const before = Math.abs(moveEvent.clientY - midY) > rect.height * 0.22
+      ? moveEvent.clientY < midY
+      : moveEvent.clientX < midX;
+    grid.insertBefore(tile, before ? over : over.nextSibling);
+  };
+
+  const end = (endEvent) => {
+    if (endEvent && endEvent.pointerId !== pointerId) return;
+    if (press.timer) { clearTimeout(press.timer); press.timer = 0; }
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", end);
+    window.removeEventListener("pointercancel", end);
+    if (press.dragging) {
+      tile.classList.remove("dragging");
+      document.body.classList.remove("toolkit-reordering");
+      saveToolkitOrder(grid);
+    }
+    if (press.dragging || press.moved) {
+      // A hold that dragged must not also count as the click that toggles.
+      suppressToolkitClick = true;
+      setTimeout(() => { suppressToolkitClick = false; }, 0);
+    }
+    toolkitPress = null;
+  };
+
+  window.addEventListener("pointermove", move, { passive: false });
+  window.addEventListener("pointerup", end);
+  window.addEventListener("pointercancel", end);
+}
+
+// Keyboard reorder: arrows move the focused tile around the same grid the
+// pointer drags it in, then focus follows the tile so a second press continues
+// from its new place.
+function reorderToolkitFromKey(event, tile) {
+  const vectors = {
+    ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
+  };
+  const vector = vectors[event.key];
+  if (!vector || !tile.parentElement) return;
+  const grid = tile.parentElement;
+  const tiles = [...grid.querySelectorAll(".tool-toolkit-switch")];
+  const index = tiles.indexOf(tile);
+  if (index < 0) return;
+  const step = vector[0] ? vector[0] : vector[1] * toolkitGridColumns(tiles);
+  const targetIndex = index + step;
+  if (targetIndex < 0 || targetIndex >= tiles.length) return;
+  event.preventDefault();
+  const target = tiles[targetIndex];
+  if (targetIndex < index) grid.insertBefore(tile, target);
+  else grid.insertBefore(tile, target.nextSibling);
+  saveToolkitOrder(grid);
+  tile.focus({ preventScroll: true });
+}
+
+function toolkitGridColumns(tiles) {
+  if (tiles.length < 2) return 1;
+  const firstRow = tiles[0].offsetTop;
+  let columns = 0;
+  for (const tile of tiles) {
+    if (Math.abs(tile.offsetTop - firstRow) > 1) break;
+    columns += 1;
+  }
+  return Math.max(1, columns);
 }
 
 // One toolkit, drawn like a Tools-page tile that kept its tools: the mark and
@@ -7121,10 +7349,11 @@ function toolkitLogo(toolkit, fallback) {
   return image;
 }
 
-// Settings › Tools: the same chooser over the account's default rather than
-// this conversation's selection (D120). The two are painted from one function
-// so a toolkit's tools cannot be grouped one way in the popup and another way
-// in Settings.
+// Settings › Tools: the same catalog over the account's default rather than
+// this conversation's selection (D120), kept as per-tool cards so a read-only
+// default stays possible (D169). The popup and Settings share toolChooserGroups
+// and toolkitLogo, so they cannot disagree about membership or marks even
+// though the row controls differ.
 function defaultActiveTools() {
   const granted = grantedTools();
   if (accountDefaults.tools === null) return new Set(granted);
@@ -7281,9 +7510,10 @@ function toggleTool(name, on) {
   saveToolSelection(selectionValue(next));
 }
 
-// A toolkit's header switches all of its granted tools at once. The ungranted
-// ones are ignored: a selection is a narrowing of the grant, so there is no
-// state in which one of them could be "on" here.
+// A whole-toolkit switch — the composer's compact tile or Settings' card
+// header — flips all of its granted tools at once. The ungranted ones are
+// ignored: a selection is a narrowing of the grant, so there is no state in
+// which one of them could be "on" here.
 function toggleToolkit(toolkitId, on) {
   const next = activeTools();
   for (const tool of toolkitTools(toolkitId)) {
@@ -11899,7 +12129,7 @@ function paintCanvasChrome() {
   $("canvas-foot-text").textContent = has
     ? `Neuman is showing generated HTML · ${state.interactive ? "interactive" : "static"}` +
       ` · revision ${state.revision}`
-    : "Canvas ready · the easel above the message box opens it";
+    : "Canvas ready · the easel on the composer opens it";
   const source = $("canvas-source");
   source.disabled = !has;
   $("canvas-reload").disabled = !has;
@@ -11915,20 +12145,22 @@ function paintCanvasChrome() {
 function paintCanvasLauncher() {
   const view = currentView;
   const launcher = $("canvas-launcher");
-  const open = document.body.classList.contains("canvas-open");
+  const open = canvasPanelOpen();
   const has = Boolean(view && view.canvas);
   // Present in a draft too: #context is hidden on the login and non-chat
-  // workspaces, which is the right visibility rule for the launcher.
-  launcher.classList.toggle("hidden", open);
+  // workspaces, which is the right visibility rule for the status-line chip.
+  // The chip stays visible while the window is open, where pressing it
+  // minimizes the same way the window's minus does (D165, D170).
+  launcher.classList.remove("hidden");
   launcher.classList.toggle("has-content", has);
   launcher.classList.toggle("unseen", Boolean(has && view.canvas.unseen && !open));
   const title = has ? ((view.canvas.meta && view.canvas.meta.title) || "Canvas") : "";
-  $("canvas-launcher-tip").textContent = has
-    ? `Canvas · ${title}`
-    : "Canvas · nothing being shown yet";
+  launcher.setAttribute("aria-expanded", String(open));
+  launcher.title = open ? "Minimize canvas" : has ? `Canvas · ${title}` : "Canvas";
   launcher.setAttribute(
     "aria-label",
-    has ? `Open canvas: ${title}` : "Open canvas — nothing being shown yet",
+    open ? "Minimize canvas"
+      : has ? `Open canvas: ${title}` : "Open canvas — nothing being shown yet",
   );
 }
 
@@ -12189,7 +12421,7 @@ function presentCanvas(view, result) {
   view.canvas.unseen = true;
   paintCanvasLauncher();
   if (result.canvas.present && !canvasPrefs.dismissed) {
-    note("Canvas updated. Open it from the easel above the message box.");
+    note("Canvas updated. Open it from the easel on the composer.");
   }
 }
 
@@ -12489,7 +12721,10 @@ window.addEventListener("message", canvasMessage);
 $("canvas-minimize").onclick = () => minimizeCanvas(true);
 $("canvas-source").onclick = showCanvasSource;
 $("canvas-reload").onclick = reloadCanvasFrame;
-$("canvas-launcher").onclick = reopenCanvas;
+$("canvas-launcher").onclick = () => {
+  if (canvasPanelOpen()) minimizeCanvas(true);
+  else reopenCanvas();
+};
 $("canvas-scrim").onclick = () => minimizeCanvas(true);
 $("canvas-empty").querySelectorAll(".canvas-prompt").forEach((button) => {
   button.onclick = () => useCanvasPrompt(button.dataset.prompt || "");
@@ -13603,7 +13838,8 @@ document.addEventListener("keydown", (event) => {
     return;
   }
   // The canvas window is a work surface, not a modal; Escape minimizes it before
-  // the rail behind it, and the easel above the composer remains the way back in.
+  // the rail behind it, and the easel on the composer status line remains the
+  // way back in.
   if (canvasPanelOpen()) {
     minimizeCanvas(true);
     return;

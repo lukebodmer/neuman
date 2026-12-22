@@ -619,9 +619,10 @@
 
       <!-- Tools: the account's default for new conversations. The
            per-conversation choice stays on the composer's chip (D50); this is
-           the value a new draft starts from (D120). The chooser is painted by
-           `paintToolChooser`, the same painter as the popup, so the two cannot
-           disagree about which package holds which tool. -->
+           the value a new draft starts from (D120). Settings keeps the
+           per-tool split so read-only defaults stay possible; the composer
+           popup uses the compact toolkit switches over the same catalog,
+           grouping and logos (D169). -->
       <section id="pane-tools" role="tabpanel" aria-labelledby="tab-tools"
                class="hidden">
         <div class="pref pref-block">
@@ -871,8 +872,8 @@
      the window itself is fixed and can be dragged, resized and minimized. On a
      small window it is a sheet inset from the edges with a scrim. Its header and
      footer are host chrome, always outside the iframe, so generated content
-     cannot cover the fact that it is generated. The easel launcher lives in
-     #context, pinned to the composer's right edge. -->
+     cannot cover the fact that it is generated. The easel launcher is the
+     status-line chip in #context's composer footer (D165, D170). -->
 <div id="canvas-scrim" class="hidden"></div>
 <aside id="canvas-panel" class="hidden" role="complementary" aria-label="Canvas">
   <div id="canvas-head">
@@ -897,7 +898,7 @@
       </button>
       <span class="canvas-sep" aria-hidden="true"></span>
       <button id="canvas-minimize" type="button"
-              title="Minimize to the easel above the message box" aria-label="Minimize canvas">
+              title="Minimize to the easel on the composer" aria-label="Minimize canvas">
         <svg class="icon" aria-hidden="true"><use href="#icon-minus" /></svg>
       </button>
     </div>
@@ -940,7 +941,7 @@
   </div>
   <div id="canvas-foot" class="canvas-foot is-empty">
     <span class="win-live-dot" aria-hidden="true"></span>
-    <span class="canvas-foot-text" id="canvas-foot-text">Canvas ready · the easel above the message box opens it</span>
+    <span class="canvas-foot-text" id="canvas-foot-text">Canvas ready · the easel on the composer opens it</span>
     <span class="canvas-grip" aria-hidden="true"></span>
   </div>
   <div class="canvas-resize n" data-dir="n"></div><div class="canvas-resize s" data-dir="s"></div>
@@ -996,16 +997,6 @@
      border on each of the three instead, whichever ones were visible drew a
      hairline through a continuous panel. -->
 <div id="context" class="hidden">
-  <!-- The canvas is never out of reach. This launcher lives on the composer card,
-       pinned just above its right edge on every screen size, so it tracks the
-       message box in the draft, in a session and while the canvas is minimized.
-       It opens an empty canvas too: the canvas is part of the interface, not a
-       button that exists only once a model has already used it. -->
-  <button id="canvas-launcher" class="hidden" type="button" aria-label="Open canvas">
-    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-easel" /></svg>
-    <span class="canvas-unseen" aria-hidden="true"></span>
-    <span class="canvas-launcher-tip" id="canvas-launcher-tip" aria-hidden="true">Canvas · nothing being shown yet</span>
-  </button>
   <!-- The way back to the tail after scrolling up in the transcript. It floats
        just above this card, inside the transcript's region but outside `#log`'s
        flow — a control in that flow would add height to the very thing it is
@@ -1361,6 +1352,17 @@
         </span>
       </button>
 
+      <!-- The canvas is never out of reach. The easel is a quiet status-line
+           chip beside the context gauge, present in a draft, in a session and
+           while the canvas is open (D165, D170); it opens an empty canvas too,
+           because the canvas is part of the interface and not a button that
+           exists only once a model has already used it. -->
+      <button id="canvas-launcher" type="button" aria-controls="canvas-panel"
+              aria-expanded="false" title="Canvas" aria-label="Open canvas">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-easel" /></svg>
+        <span class="canvas-unseen" aria-hidden="true"></span>
+      </button>
+
       <!-- Which tools this conversation may use. The one per-turn scope choice
            that is subtractive, so it sits beside the context bar it protects:
            every tool advertised is schema in the window whether it is called or
@@ -1485,10 +1487,11 @@
   <!-- The tools this conversation may use. Built-in tools are one checkbox
        each; an enabled package is its own card, with the package's mark and
        its tools as toggle buttons — the same visual language as the Tools page
-       in the administration panel (D101, D120).
+       in the administration panel (D101, D120, D169).
        A dialog rather than a menu: a menu's items each do a thing and close,
        and this is a set of independent toggles the user works through before
-       going back to typing. Tools policy does not grant are listed too, shown
+       going back to typing. Each toolkit is one switch — click toggles every
+       granted tool in it, and holding the tile drags it to reorder the grid. Tools policy does not grant are listed too, shown
        as unavailable with the reason — the chooser is the one place a person can
        see the whole surface, and a tool silently absent reads as a missing
        feature rather than an ungranted one. -->
