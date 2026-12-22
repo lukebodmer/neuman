@@ -5129,14 +5129,16 @@ Final until explicitly reversed here, with a new entry.
   header still says the page is generated, and the source view lists what it
   references.
 
-  **The window is one canvas, owned by the branch.** A wide window gives it a
-  real column that narrows the chat and collapses to a grip; a small window
-  gives it a floating square that opens a lightbox. The model may ask to open
-  or collapse it with `present`, but an explicit user collapse wins for that
-  revision. One page per branch is deliberate: the model can put tabs or
-  sections inside it, the transcript cards are the version history, and the
-  user has one thing to float. A second independent canvas would need an id,
-  a gallery and a second focus model; that is a later product, not this one.
+  **The window is one canvas, owned by the branch.** It first opened as a real
+  grid column on a wide window and a small floating square with a lightbox on a
+  narrow one; D165 supersedes that layout with a floating window and one
+  persistent easel launcher, and centres the interface language on `Show` while
+  keeping `Canvas` as the surface's name. The model may ask to open or minimize
+  it with `present`, but a reader's minimize wins until they press the launcher.
+  One page per branch is deliberate: the model can put tabs or sections inside
+  it, the transcript cards are the version history, and the user has one thing
+  to float. A second independent canvas would need an id, a gallery and a
+  second focus model; that is a later product, not this one.
 
   **The cost.** A canvas cannot load CDNs, external images, video or fonts, or
   a live third-party page; `browse` remains the browser. A followed link can
@@ -5439,6 +5441,34 @@ Final until explicitly reversed here, with a new entry.
   no longer the immediate focus target of the shortcut (it is one Tab away),
   and the arrow walk only runs on the open rail, so a composer or transcript
   arrow keeps its own meaning.
+
+- **D165 — Canvas is a floating window with a persistent easel launcher,
+  and the composer is one unified floating card.** The canvas stops taking a
+  grid column: on a wide window it floats over the chat, resting near the right
+  edge while `body.canvas-open` reserves a lane the width of the window plus a
+  gap. The header drags it, eight edges resize it, double-click fits and
+  restores, Escape or the one minimize button collapses it, and there is no
+  close button. A 52px easel launcher lives on the composer card's top-right
+  corner on every width and in the draft; it opens an empty canvas too, so the
+  surface exists before the model first shows anything. On a small window the
+  same window is an inset sheet with a scrim. Geometry, open state and whether
+  the reader explicitly minimized are kept per browser in
+  `localStorage["neuman.canvas.window.v1"]` as `{rect, open, dismissed}`;
+  `present=false` minimizes without setting `dismissed` so a later `present=true`
+  can reopen, while a reader's minimize keeps new revisions to an unseen dot on
+  the launcher. Replay remembers a tool message's `canvas` metadata eagerly
+  because result bodies are deferred until a card opens. The transcript verb
+  for a show action is `Show`; the feature and window remain `Canvas`.
+  The composer and canvas window share `--float-radius` (18px), `--float-panel`,
+  `--float-edge`, `--float-shadow` and `--card-shadow`; `#context` is the one
+  card, `#composer` inside it is borderless and unpadded, and `#status` is its
+  ruled footer. **Cost:** the geometry is a browser preference, not an account
+  one; the lane tracks the window's width but not where it was dragged, so a
+  window dragged over the chat may cover it (minimizing restores the width); a
+  stored rect is clamped on smaller windows, so an oversized window shrinks
+  without overwriting the preference until the reader moves it; and the flat
+  theme still forbids gradients, so the elevation comes from shadow, edge and
+  surface tokens rather than a gradient sheen.
 
 ## Platform ground truth
 

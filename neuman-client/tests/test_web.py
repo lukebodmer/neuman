@@ -8514,6 +8514,149 @@ def test_the_canvas_tool_card_never_draws_the_document():
     assert "canvasOutput" in script
     assert "open.onclick = () => openCanvasResult(result)" in script
     assert "function openCanvasResult" in script
+    assert '(a.action === "read" ? "Read canvas" : "Show")' in script, (
+        "the transcript verb is Show; Canvas remains the surface"
+    )
+
+
+def test_the_canvas_floats_with_a_persistent_easel_launcher():
+    """D165: a floating window, one minimize, and an easel that is always there.
+
+    The canvas is a permanent part of the interface, not a button that appears
+    only after the model has already used it. The window has no close button and
+    no grid column; the launcher lives on the composer card and opens an empty
+    state with examples when the branch has no Show.
+    """
+
+    markup = (WEB / "index.html").read_text()
+    styles = (WEB / "neuman.css").read_text()
+    script = (WEB / "neuman.js").read_text()
+    workspaces = (WEB / "workspaces.css").read_text()
+
+    assert 'id="icon-easel"' in markup, "the easel symbol is gone"
+    assert markup.count('href="#icon-easel"') >= 3, (
+        "the launcher, window mark and empty state must share the one easel symbol"
+    )
+    context = markup[markup.index('<div id="context"') : markup.index('id="jump-live"')]
+    assert 'id="canvas-launcher"' in context, (
+        "the launcher must belong to the composer card so it tracks its right edge"
+    )
+    for gone in (
+        "canvas-collapse",
+        "canvas-grip",
+        "canvas-fab",
+        "canvas-version",
+        "canvas-mode",
+    ):
+        assert f'id="{gone}"' not in markup, (
+            f"{gone} belongs to the removed column/close layout"
+        )
+    assert 'id="canvas-minimize"' in markup
+    assert "Nothing being shown right now" in markup
+    assert markup.count('class="canvas-prompt"') == 3, "the empty canvas has no examples"
+
+    panel = re.search(r"\n  #canvas-panel\s*\{([^}]*)\}", styles)
+    assert panel, "#canvas-panel has no rule"
+    assert "position: fixed" in panel.group(1)
+    assert "var(--float-panel)" in panel.group(1)
+    assert "var(--float-radius)" in panel.group(1)
+    assert "var(--float-shadow)" in panel.group(1)
+    assert "body.canvas-open { padding-right: var(--canvas-lane, 0px); }" in styles, (
+        "the open window must reserve its lane without returning to a grid column"
+    )
+    assert 'grid-template-areas:\n        "log canvas"' not in styles, (
+        "the canvas is a floating window again, not a second column"
+    )
+    launcher = re.search(r"\n  #canvas-launcher\s*\{([^}]*)\}", styles)
+    assert launcher and "bottom: calc(100% + 10px);" in launcher.group(1)
+    assert "right: 0;" in launcher.group(1), (
+        "the launcher does not align to the composer's edge"
+    )
+    assert "left: 0;" not in launcher.group(1), (
+        "right: 0 is what pins it to the composer's right edge"
+    )
+    assert "#canvas-grip" not in styles and "#canvas-fab" not in styles
+
+    assert "body:not(.workspace-chat) #canvas-panel" in workspaces, (
+        "the floating window would stay over the other workspaces"
+    )
+    assert "padding-right: 0 !important" in workspaces, (
+        "the chat lane would survive into the other workspaces"
+    )
+    assert 'id="canvas-panel" class="hidden"' in markup
+    assert "$('canvas-grip')" not in script.replace('"', "'") and "canvas-fab" not in script
+
+
+def test_the_canvas_window_remembers_geometry_and_open_state():
+    """D165: geometry and open/minimized state persist per browser.
+
+    A window that forgets where it was is not a window; `open` restores it, and
+    `dismissed` is the reader's explicit minimize that wins over later shows.
+    Replay must remember a canvas before its deferred result card is opened, or
+    a reopened session starts with no launcher content and an empty window.
+    """
+
+    script = (WEB / "neuman.js").read_text()
+    assert 'const CANVAS_PREFS = "neuman.canvas.window.v1";' in script
+    read = _function(script, "readCanvasPrefs")
+    assert (
+        "raw.rect" in read and "raw.open === true" in read and "raw.dismissed === true" in read
+    )
+    store = _function(script, "saveCanvasPrefs")
+    assert "localStorage.setItem(CANVAS_PREFS" in store
+    assert "dismissed: canvasPrefs.dismissed" in store
+
+    minimize = _function(script, "minimizeCanvas")
+    assert "if (user) canvasPrefs.dismissed = true;" in minimize
+    assert "if (persist)" in minimize, "a login hide must not erase the open preference"
+    present = _function(script, "presentCanvas")
+    assert "!canvasPrefs.dismissed" in present, "the model can override a reader's minimize"
+    assert "minimizeCanvas(false)" in present, "present=false would not minimize the window"
+    assert "hadCanvas" in present and "view.canvas.had" in present, (
+        "the first canvas on a small window must still count as the first"
+    )
+
+    assert "if (message.canvas) rememberCanvasResult(message);" in script, (
+        "replay defers result cards, so canvas metadata must be read eagerly"
+    )
+    branch = _function(script, "canvasBranch")
+    assert "renderView && renderView.id" in branch, (
+        "a holder's dataset holds the session id, not the branch id, during replay"
+    )
+    assert "function canvasViewportChanged" in script
+    assert 'window.addEventListener("resize", canvasViewportChanged)' in script
+    assert 'canvasHead.addEventListener("pointerdown"' in script
+    assert 'querySelectorAll(".canvas-resize")' in script
+    assert "toggleCanvasFit" in script
+
+
+def test_the_composer_is_one_floating_card_with_the_canvas_window():
+    """The context window is one surface, not two nested tones with two radii."""
+
+    styles = (WEB / "neuman.css").read_text()
+    root = re.search(r":root\s*\{\n(.*?)\n  \}", styles, re.S)
+    assert root, "the layout root is gone"
+    for token in ("--float-radius: 18px;", "--float-panel:", "--float-edge:", "--card-shadow:"):
+        assert token in root.group(1), f"{token} is missing from the shared floating tokens"
+    context = re.search(r"\n  #context\s*\{([^}]*)\}", styles)
+    assert context, "#context has no rule"
+    block = context.group(1)
+    assert "background: var(--float-panel)" in block
+    assert "border: 1px solid var(--float-edge)" in block
+    assert "border-radius: var(--float-radius)" in block
+    assert "box-shadow: var(--card-shadow)" in block
+    assert "#context #composer { padding: 0; }" in styles
+    composer = re.search(r"\n  #composer\s*\{([^}]*)\}", styles)
+    assert composer, "#composer has no rule"
+    inner = composer.group(1)
+    assert "background: transparent;" in inner and "border: 0;" in inner
+    assert "border-radius: 0;" in inner, "a nested radius is how the corners disagreed"
+    status = re.search(r"\n  #status\s*\{([^}]*)\}", styles)
+    assert status and "border-top: 1px solid" in status.group(1), (
+        "the status line has no rule separating it from the field"
+    )
+    assert "#context:focus-within" in styles
+    assert "#context.dropping" in styles
 
 
 def test_the_overview_draws_the_readiness_checklist():

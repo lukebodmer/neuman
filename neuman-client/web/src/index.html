@@ -724,33 +724,99 @@
   </div>
 </aside>
 
-<!-- The branch's one generated document. On a wide window this is a real
-     column (body.canvas-open gives it a grid track and narrows the chat); on a
-     small one it becomes a lightbox opened from the floating square. Its
-     header is host chrome, always outside the iframe, so generated content
-     cannot cover the fact that it is generated. -->
+<!-- The one glyph the canvas repeats: an easel with a stretched canvas on it.
+     A symbol so the launcher, the window's mark and the empty state cannot
+     drift into three drawings of the same thing. -->
+<svg class="icon-sprite" aria-hidden="true" focusable="false">
+  <symbol id="icon-easel" viewBox="0 0 24 24">
+    <rect x="6" y="3.5" width="12" height="10" rx="1" />
+    <path d="M8 13.5 5 21M16 13.5l3 7.5M6.4 18.2h11.2" />
+  </symbol>
+</svg>
+
+<!-- The branch's one generated document, in a window that floats over the chat
+     rather than taking a grid column. On a wide window body.canvas-open reserves
+     a lane beside the chat so the resting window does not cover the composer;
+     the window itself is fixed and can be dragged, resized and minimized. On a
+     small window it is a sheet inset from the edges with a scrim. Its header and
+     footer are host chrome, always outside the iframe, so generated content
+     cannot cover the fact that it is generated. The easel launcher lives in
+     #context, pinned to the composer's right edge. -->
 <div id="canvas-scrim" class="hidden"></div>
 <aside id="canvas-panel" class="hidden" role="complementary" aria-label="Canvas">
   <div id="canvas-head">
-    <span class="canvas-tag">Canvas · generated</span>
-    <span id="canvas-title" class="canvas-title"></span>
-    <span id="canvas-version" class="canvas-meta"></span>
-    <span id="canvas-mode" class="canvas-meta"></span>
+    <span class="win-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><use href="#icon-easel" /></svg>
+    </span>
+    <div class="win-id">
+      <span class="win-eyebrow is-empty" id="canvas-eyebrow">
+        <span class="win-live-dot"></span>
+        <span id="canvas-eyebrow-text">Canvas · nothing being shown</span>
+      </span>
+      <span class="win-title" id="canvas-title">Nothing shown yet</span>
+    </div>
     <div id="canvas-actions">
-      <button id="canvas-source" type="button">Source</button>
-      <button id="canvas-reload" type="button">Reload</button>
-      <button id="canvas-collapse" type="button" aria-label="Collapse canvas">✕</button>
+      <button id="canvas-source" type="button" title="View generated source"
+              aria-label="View generated source" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M13.5 4l-3 16" /></svg>
+      </button>
+      <button id="canvas-reload" type="button" title="Reload the shown page"
+              aria-label="Reload the shown page" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6" /></svg>
+      </button>
+      <span class="canvas-sep" aria-hidden="true"></span>
+      <button id="canvas-minimize" type="button"
+              title="Minimize to the easel above the message box" aria-label="Minimize canvas">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>
+      </button>
     </div>
   </div>
   <div id="canvas-note" class="hidden" role="status"></div>
   <div id="canvas-body" class="canvas-body">
-    <div id="canvas-loading" class="canvas-loading">Loading canvas…</div>
+    <div id="canvas-empty" class="canvas-empty">
+      <div class="canvas-empty-art" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><use href="#icon-easel" /></svg>
+      </div>
+      <h2>Nothing being shown right now</h2>
+      <p>Neuman uses the canvas when it has something to <strong>show</strong> you — a
+        chart, a diagram, a page, a video. It opens here, and you can move it aside
+        while you keep talking.</p>
+      <div class="canvas-empty-label">Try asking for something like</div>
+      <div class="canvas-prompts">
+        <button class="canvas-prompt" type="button"
+                data-prompt="Show me this quarter's numbers as a chart.">
+          <span class="canvas-prompt-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h16M8 15l4-5 3 3 4-6" /></svg></span>
+          <span class="canvas-prompt-text"><strong>“Show me this quarter's numbers”</strong><small>A one-page visual summary</small></span>
+          <span class="canvas-prompt-go" aria-hidden="true">→</span>
+        </button>
+        <button class="canvas-prompt" type="button"
+                data-prompt="Draw a diagram that explains how a heat pump works.">
+          <span class="canvas-prompt-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 8h10a3 3 0 1 0-3-3M4 12h15a3 3 0 1 1-3 3M4 16h7" /></svg></span>
+          <span class="canvas-prompt-text"><strong>“Draw how a heat pump works”</strong><small>An annotated diagram</small></span>
+          <span class="canvas-prompt-go" aria-hidden="true">→</span>
+        </button>
+        <button class="canvas-prompt" type="button"
+                data-prompt="Show me a short visual explainer that uses an image or video.">
+          <span class="canvas-prompt-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="13" height="14" rx="2" /><path d="m16 10 5-3v10l-5-3z" /></svg></span>
+          <span class="canvas-prompt-text"><strong>“Show a clip with an image or video”</strong><small>A page with local media</small></span>
+          <span class="canvas-prompt-go" aria-hidden="true">→</span>
+        </button>
+      </div>
+    </div>
+    <div id="canvas-frame-host" class="canvas-frame-host hidden">
+      <div id="canvas-loading" class="canvas-loading">Loading canvas…</div>
+    </div>
   </div>
+  <div id="canvas-foot" class="canvas-foot is-empty">
+    <span class="win-live-dot" aria-hidden="true"></span>
+    <span class="canvas-foot-text" id="canvas-foot-text">Canvas ready · the easel above the message box opens it</span>
+    <span class="canvas-grip" aria-hidden="true"></span>
+  </div>
+  <div class="canvas-resize n" data-dir="n"></div><div class="canvas-resize s" data-dir="s"></div>
+  <div class="canvas-resize e" data-dir="e"></div><div class="canvas-resize w" data-dir="w"></div>
+  <div class="canvas-resize ne" data-dir="ne"></div><div class="canvas-resize nw" data-dir="nw"></div>
+  <div class="canvas-resize se" data-dir="se"></div><div class="canvas-resize sw" data-dir="sw"></div>
 </aside>
-<button id="canvas-grip" class="hidden" type="button" aria-label="Open canvas">Canvas</button>
-<button id="canvas-fab" class="hidden" type="button" aria-label="Open canvas">
-  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM4 9h16M9 9v11"/></svg>
-</button>
 
 <div id="log" class="hidden"></div>
 
@@ -1486,6 +1552,16 @@
      border on each of the three instead, whichever ones were visible drew a
      hairline through a continuous panel. -->
 <div id="context" class="hidden">
+  <!-- The canvas is never out of reach. This launcher lives on the composer card,
+       pinned just above its right edge on every screen size, so it tracks the
+       message box in the draft, in a session and while the canvas is minimized.
+       It opens an empty canvas too: the canvas is part of the interface, not a
+       button that exists only once a model has already used it. -->
+  <button id="canvas-launcher" class="hidden" type="button" aria-label="Open canvas">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-easel" /></svg>
+    <span class="canvas-unseen" aria-hidden="true"></span>
+    <span class="canvas-launcher-tip" id="canvas-launcher-tip" aria-hidden="true">Canvas · nothing being shown yet</span>
+  </button>
   <!-- The way back to the tail after scrolling up in the transcript. It floats
        just above this card, inside the transcript's region but outside `#log`'s
        flow — a control in that flow would add height to the very thing it is

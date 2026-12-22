@@ -6549,7 +6549,7 @@ function canDrop() {
 }
 
 function showDropTarget(on) {
-  $("composer").classList.toggle("dropping", on);
+  $("context").classList.toggle("dropping", on);
 }
 
 window.addEventListener("dragenter", (event) => {
@@ -8999,6 +8999,11 @@ function replay(messages) {
         };
       }
     } else if (message.role === "tool") {
+      // The canvas is the one result whose metadata the window needs before
+      // any card is opened: the launcher names and badges it, and a window the
+      // reader left open reloads it. Result bodies are deferred, so remember
+      // this one eagerly here rather than waiting for canvasOutput's reveal.
+      if (message.canvas) rememberCanvasResult(message);
       // Attach to its call when we have the card, so a result sits under the
       // arguments that produced it rather than floating below everything.
       const card = toolCards.get(message.tool_call_id);
@@ -10847,7 +10852,7 @@ const TOOL_VIEW = {
       [a.view || "layout", a.size ? `${a.size}px` : ""].filter(Boolean).join(" · "),
   },
   canvas: {
-    verb: (a) => (a.action === "read" ? "Read canvas" : "Show canvas"),
+    verb: (a) => (a.action === "read" ? "Read canvas" : "Show"),
     subject: (a) => a.title || "Canvas",
   },
   session_query: {
@@ -11612,15 +11617,68 @@ function toolCard(proposal, { deferred = false, animate = true } = {}) {
 
 // -- the canvas -------------------------------------------------------------
 //
-// One generated document per branch. The browser loads a fixed shell from the
-// client, fetches the document from the core as JSON, and posts it into the
-// shell; the shell's CSP, not this page, decides whether its inline scripts
-// run. The panel is a real column on a wide window and a lightbox on a small
-// one. Its header is outside the iframe, so generated content cannot cover the
-// fact that it is generated.
+// One generated document per branch, shown in a floating window (D148, D165).
+// The browser loads a fixed shell from the client, fetches the document from the
+// core as JSON, and posts it into the shell; the shell's CSP, not this page,
+// decides whether its inline scripts run. On a wide window the window floats
+// over the chat and the closed state is an easel launcher on the composer; on a
+// small window the window is a sheet with a scrim. Its header and footer are
+// outside the iframe, so generated content cannot cover the fact that it is
+// generated.
+//
+// The window exists whether or not a branch has a canvas: the launcher is always
+// present, so the empty state can explain the surface before the model first
+// uses it. Geometry and the open/minimized choice are preferences of this
+// browser, kept in localStorage the way the rail width is (D53); the documents
+// themselves stay in the log.
 let canvasState = null;
 let canvasOpenSeq = 0;
+let canvasFit = null;
+let canvasDrag = null;
+let canvasResize = null;
 const CANVAS_WIDE = window.matchMedia("(min-width: 900px)");
+const CANVAS_PREFS = "neuman.canvas.window.v1";
+const CANVAS_MIN_W = 380;
+const CANVAS_MIN_H = 340;
+const CANVAS_EDGE = 8;
+const CANVAS_GAP = 24;
+const CANVAS_LANE_GAP = 48;
+
+function canvasClamp(value, low, high) {
+  return Math.min(high, Math.max(low, value));
+}
+
+function readCanvasPrefs() {
+  const empty = { rect: null, open: false, dismissed: false };
+  let raw;
+  try {
+    raw = JSON.parse(localStorage.getItem(CANVAS_PREFS) || "null");
+  } catch {
+    return empty;
+  }
+  if (!raw || typeof raw !== "object") return empty;
+  const stored = raw.rect;
+  const rect = stored && ["left", "top", "width", "height"].every((key) =>
+    Number.isFinite(stored[key]))
+    ? { left: stored.left, top: stored.top, width: stored.width, height: stored.height }
+    : null;
+  return { rect, open: raw.open === true, dismissed: raw.dismissed === true };
+}
+
+const canvasPrefs = readCanvasPrefs();
+
+function saveCanvasPrefs() {
+  try {
+    localStorage.setItem(CANVAS_PREFS, JSON.stringify({
+      rect: canvasPrefs.rect,
+      open: canvasPrefs.open,
+      dismissed: canvasPrefs.dismissed,
+    }));
+  } catch {
+    // A browser that refuses storage still gets the window for this page; the
+    // geometry is a convenience, not a condition for opening.
+  }
+}
 
 function canvasToken() {
   const bytes = new Uint8Array(16);
@@ -11630,29 +11688,168 @@ function canvasToken() {
 
 function canvasBranch(result) {
   if (result && result.__branch) return result.__branch;
+  // During replay the view is in its holder and `log.dataset.session` still
+  // carries the session id, not the branch id; the view being rendered is the
+  // one the result belongs to.
+  if (renderView && renderView.id) return renderView.id;
   return log && log.dataset ? log.dataset.session : "";
 }
 
 function canvasPanelOpen() {
-  return canvasState !== null && !$("canvas-panel").classList.contains("hidden");
+  return document.body.classList.contains("canvas-open")
+    && (document.body.classList.contains("workspace-chat")
+      || !document.body.dataset.workspace);
 }
 
-function showCanvasIndicators() {
-  const view = currentView;
-  const has = Boolean(view && view.canvas);
-  const open = canvasPanelOpen();
-  const wide = CANVAS_WIDE.matches;
-  $("canvas-grip").classList.toggle("hidden", !has || open || !wide);
-  $("canvas-fab").classList.toggle("hidden", !has || open || wide);
-  if (has) {
-    const title = (view.canvas.meta && view.canvas.meta.title) || "Canvas";
-    $("canvas-grip").textContent = title;
-    $("canvas-grip").title = `Open canvas: ${title}`;
-    $("canvas-grip").setAttribute("aria-label", `Open canvas: ${title}`);
-    $("canvas-fab").title = `Open canvas: ${title}`;
-    $("canvas-fab").setAttribute("aria-label", `Open canvas: ${title}`);
-    $("canvas-fab").classList.toggle("unseen", Boolean(view.canvas.unseen));
+// -- the floating window's geometry ----------------------------------------
+
+function defaultCanvasRect() {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const maxW = Math.max(320, vw - CANVAS_EDGE * 2);
+  const maxH = Math.max(300, vh - CANVAS_EDGE * 2);
+  const width = canvasClamp(vw * 0.44, Math.min(430, maxW), Math.min(600, maxW));
+  const height = canvasClamp(vh - 94, Math.min(420, maxH), Math.min(670, maxH));
+  return { left: vw - width - CANVAS_GAP, top: 64, width, height };
+}
+
+function fitCanvasRect() {
+  return {
+    left: 12,
+    top: 12,
+    width: Math.max(320, window.innerWidth - 24),
+    height: Math.max(300, window.innerHeight - 24),
+  };
+}
+
+function clampCanvasRect(rect = {}) {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const fallback = defaultCanvasRect();
+  const maxW = Math.max(320, vw - CANVAS_EDGE * 2);
+  const maxH = Math.max(300, vh - CANVAS_EDGE * 2);
+  const width = canvasClamp(Number.isFinite(rect.width) ? rect.width : fallback.width,
+    Math.min(CANVAS_MIN_W, maxW), maxW);
+  const height = canvasClamp(Number.isFinite(rect.height) ? rect.height : fallback.height,
+    Math.min(CANVAS_MIN_H, maxH), maxH);
+  const left = Number.isFinite(rect.left) ? rect.left : fallback.left;
+  const top = Number.isFinite(rect.top) ? rect.top : fallback.top;
+  return {
+    left: canvasClamp(left, CANVAS_EDGE, Math.max(CANVAS_EDGE, vw - width - CANVAS_EDGE)),
+    top: canvasClamp(top, CANVAS_EDGE, Math.max(CANVAS_EDGE, vh - height - CANVAS_EDGE)),
+    width,
+    height,
+  };
+}
+
+function readCanvasRect() {
+  const panel = $("canvas-panel");
+  const rect = {
+    left: parseFloat(panel.style.left),
+    top: parseFloat(panel.style.top),
+    width: parseFloat(panel.style.width),
+    height: parseFloat(panel.style.height),
+  };
+  return ["left", "top", "width", "height"].every((key) => Number.isFinite(rect[key]))
+    ? rect
+    : clampCanvasRect(canvasPrefs.rect || defaultCanvasRect());
+}
+
+function applyCanvasGeometry(rect, { lane = true } = {}) {
+  if (!CANVAS_WIDE.matches) return;
+  const panel = $("canvas-panel");
+  panel.style.left = `${Math.round(rect.left)}px`;
+  panel.style.top = `${Math.round(rect.top)}px`;
+  panel.style.width = `${Math.round(rect.width)}px`;
+  panel.style.height = `${Math.round(rect.height)}px`;
+  document.body.style.setProperty(
+    "--canvas-lane",
+    lane ? `${Math.round(rect.width) + CANVAS_LANE_GAP}px` : "0px",
+  );
+}
+
+function layoutCanvasWindow() {
+  if (!CANVAS_WIDE.matches) return;
+  if (canvasFit) applyCanvasGeometry(fitCanvasRect(), { lane: false });
+  else applyCanvasGeometry(clampCanvasRect(canvasPrefs.rect || defaultCanvasRect()));
+}
+
+function canvasViewportChanged() {
+  canvasDrag = null;
+  canvasResize = null;
+  document.body.classList.remove("canvas-moving");
+  const panel = $("canvas-panel");
+  if (!CANVAS_WIDE.matches) {
+    canvasFit = null;
+    for (const key of ["left", "top", "width", "height"]) panel.style.removeProperty(key);
+    document.body.style.removeProperty("--canvas-lane");
+  } else if (document.body.classList.contains("canvas-open")) {
+    layoutCanvasWindow();
   }
+  if (document.body.classList.contains("canvas-open")) {
+    $("canvas-scrim").classList.toggle("hidden", CANVAS_WIDE.matches);
+    paintCanvasPanelRole();
+  }
+  paintCanvasLauncher();
+}
+
+// -- chrome and state -------------------------------------------------------
+
+function paintCanvasPanelRole() {
+  const panel = $("canvas-panel");
+  const wide = CANVAS_WIDE.matches;
+  panel.setAttribute("role", wide ? "complementary" : "dialog");
+  panel.setAttribute("aria-modal", String(!wide));
+  panel.setAttribute(
+    "aria-label",
+    canvasState ? `Canvas: ${canvasState.title}` : "Canvas: nothing being shown yet",
+  );
+}
+
+function paintCanvasChrome() {
+  const state = canvasState;
+  const has = Boolean(state);
+  $("canvas-title").textContent = has ? state.title : "Nothing shown yet";
+  $("canvas-title").title = has ? state.title : "";
+  $("canvas-eyebrow-text").textContent = has
+    ? "Canvas · Neuman is showing"
+    : "Canvas · nothing being shown";
+  $("canvas-eyebrow").classList.toggle("is-empty", !has);
+  $("canvas-foot").classList.toggle("is-empty", !has);
+  $("canvas-foot-text").textContent = has
+    ? `Neuman is showing generated HTML · ${state.interactive ? "interactive" : "static"}` +
+      ` · revision ${state.revision}`
+    : "Canvas ready · the easel above the message box opens it";
+  const source = $("canvas-source");
+  source.disabled = !has;
+  $("canvas-reload").disabled = !has;
+  source.classList.toggle("on", Boolean(has && state.sourceShown));
+  const label = has && state.sourceShown ? "Back to the shown page" : "View generated source";
+  source.title = label;
+  source.setAttribute("aria-label", label);
+  $("canvas-empty").classList.toggle("hidden", has);
+  $("canvas-frame-host").classList.toggle("hidden", !has);
+  paintCanvasPanelRole();
+}
+
+function paintCanvasLauncher() {
+  const view = currentView;
+  const launcher = $("canvas-launcher");
+  const open = document.body.classList.contains("canvas-open");
+  const has = Boolean(view && view.canvas);
+  // Present in a draft too: #context is hidden on the login and non-chat
+  // workspaces, which is the right visibility rule for the launcher.
+  launcher.classList.toggle("hidden", open);
+  launcher.classList.toggle("has-content", has);
+  launcher.classList.toggle("unseen", Boolean(has && view.canvas.unseen && !open));
+  const title = has ? ((view.canvas.meta && view.canvas.meta.title) || "Canvas") : "";
+  $("canvas-launcher-tip").textContent = has
+    ? `Canvas · ${title}`
+    : "Canvas · nothing being shown yet";
+  launcher.setAttribute(
+    "aria-label",
+    has ? `Open canvas: ${title}` : "Open canvas — nothing being shown yet",
+  );
 }
 
 function rememberCanvasResult(result) {
@@ -11661,30 +11858,60 @@ function rememberCanvasResult(result) {
   if (!branch) return;
   const view = views.get(branch);
   if (!view) return;
+  const previous = view.canvas;
+  const same = Boolean(previous && previous.call === result.tool_call_id);
+  // Whether this branch already had a different Show before this result. The
+  // result card remembers its canvas before `presentCanvas` runs, so the fact
+  // has to be captured here or the first mobile canvas would look like a
+  // revision of itself.
+  const had = same ? Boolean(previous.had) : Boolean(previous);
   view.canvas = {
     call: result.tool_call_id,
     meta: result.canvas,
     result: { ...result, __branch: branch },
+    had,
   };
-  if (isLiveRender() && currentView === view) showCanvasIndicators();
+  if (isLiveRender() && currentView === view) paintCanvasLauncher();
 }
 
-function showCanvasPanel() {
-  if (!canvasState) return;
+function showCanvasWindow() {
+  canvasPrefs.open = true;
+  canvasPrefs.dismissed = false;
+  saveCanvasPrefs();
   document.body.classList.add("canvas-open");
   $("canvas-panel").classList.remove("hidden");
   $("canvas-scrim").classList.toggle("hidden", CANVAS_WIDE.matches);
-  $("canvas-grip").classList.add("hidden");
-  $("canvas-fab").classList.add("hidden");
-  paintCanvasPanelRole();
+  layoutCanvasWindow();
+  paintCanvasChrome();
+  if (currentView && currentView.canvas) currentView.canvas.unseen = false;
+  paintCanvasLauncher();
 }
 
-function paintCanvasPanelRole() {
-  const panel = $("canvas-panel");
-  const wide = CANVAS_WIDE.matches;
-  panel.setAttribute("role", wide ? "complementary" : "dialog");
-  panel.setAttribute("aria-modal", wide ? "false" : "true");
-  if (canvasState) panel.setAttribute("aria-label", `Canvas: ${canvasState.title}`);
+// `user` is the difference between a reader minimizing the window and the model
+// asking not to interrupt (present=false). Only the reader's dismissal suppresses
+// the next auto-open; a model-requested hide leaves the preference available.
+function minimizeCanvas(user = false, { persist = true } = {}) {
+  canvasOpenSeq += 1;
+  document.body.classList.remove("canvas-open", "canvas-moving");
+  $("canvas-panel").classList.add("hidden");
+  $("canvas-scrim").classList.add("hidden");
+  detachCanvasFrame();
+  if (persist) {
+    canvasPrefs.open = false;
+    if (user) canvasPrefs.dismissed = true;
+    saveCanvasPrefs();
+  }
+  if (user && currentView && currentView.canvas) currentView.canvas.unseen = false;
+  paintCanvasLauncher();
+}
+
+function detachCanvasFrame() {
+  if (canvasState && canvasState.port) {
+    canvasState.port.close();
+    canvasState.port = null;
+  }
+  if (canvasState) canvasState.iframe = null;
+  $("canvas-frame-host").replaceChildren();
 }
 
 function mountCanvasFrame() {
@@ -11694,11 +11921,11 @@ function mountCanvasFrame() {
     state.port.close();
     state.port = null;
   }
-  const body = $("canvas-body");
-  body.replaceChildren();
+  const host = $("canvas-frame-host");
+  host.replaceChildren();
   const loading = el("div", "canvas-loading", "Loading canvas…");
   loading.id = "canvas-loading";
-  body.appendChild(loading);
+  host.appendChild(loading);
   const query = new URLSearchParams({
     t: state.token,
     v: String(state.revision),
@@ -11717,7 +11944,21 @@ function mountCanvasFrame() {
     `/api/branches/${encodeURIComponent(state.branch)}/tools/` +
     `${encodeURIComponent(state.call)}/canvas/${encodeURIComponent(state.token)}/?${query}`;
   state.iframe = iframe;
-  body.appendChild(iframe);
+  host.appendChild(iframe);
+}
+
+function restoreCanvasFrame() {
+  if (!canvasState) return;
+  const host = $("canvas-frame-host");
+  if (canvasState.sourceShown) {
+    if (!host.querySelector("pre")) {
+      const pre = el("pre", null, canvasState.html);
+      pre.setAttribute("aria-label", "Canvas source");
+      host.replaceChildren(pre);
+    }
+  } else if (!canvasState.iframe) {
+    mountCanvasFrame();
+  }
 }
 
 function reloadCanvasFrame() {
@@ -11725,13 +11966,13 @@ function reloadCanvasFrame() {
   canvasState.token = canvasToken();
   canvasState.sourceShown = false;
   clearCanvasNote();
-  $("canvas-source").textContent = "Source";
+  paintCanvasChrome();
   mountCanvasFrame();
 }
 
 function showCanvasSource() {
   if (!canvasState) return;
-  const body = $("canvas-body");
+  const host = $("canvas-frame-host");
   if (canvasState.sourceShown) {
     reloadCanvasFrame();
     return;
@@ -11744,23 +11985,8 @@ function showCanvasSource() {
   }
   const pre = el("pre", null, canvasState.html);
   pre.setAttribute("aria-label", "Canvas source");
-  body.replaceChildren(pre);
-  $("canvas-source").textContent = "Preview";
-}
-
-function collapseCanvas(user = false) {
-  canvasOpenSeq += 1;
-  document.body.classList.remove("canvas-open");
-  $("canvas-panel").classList.add("hidden");
-  $("canvas-scrim").classList.add("hidden");
-  if (canvasState) canvasState.iframe = null;
-  if (canvasState && canvasState.port) {
-    canvasState.port.close();
-    canvasState.port = null;
-  }
-  if (user && currentView) currentView.canvasCollapsed = true;
-  $("canvas-body").replaceChildren();
-  showCanvasIndicators();
+  host.replaceChildren(pre);
+  paintCanvasChrome();
 }
 
 function showCanvasNote(text, fixPrompt = "") {
@@ -11823,59 +12049,50 @@ async function openCanvasResult(result, { branch = null } = {}) {
     eventTimes: [],
   };
   clearCanvasNote();
-  $("canvas-title").textContent = canvasState.title;
-  $("canvas-title").title = canvasState.title;
-  $("canvas-version").textContent = `v${canvasState.revision}`;
-  $("canvas-mode").textContent = canvasState.interactive ? "interactive" : "static";
-  $("canvas-source").textContent = "Source";
-  document.body.classList.add("canvas-open");
-  $("canvas-panel").classList.remove("hidden");
-  $("canvas-scrim").classList.toggle("hidden", CANVAS_WIDE.matches);
-  paintCanvasPanelRole();
+  showCanvasWindow();
   mountCanvasFrame();
-  if (currentView) {
-    currentView.canvasCollapsed = false;
-    if (currentView.canvas) currentView.canvas.unseen = false;
-  }
-  showCanvasIndicators();
 }
 
 function reopenCanvas() {
-  if (!canvasState) {
-    if (currentView && currentView.canvas) {
-      openCanvasResult(currentView.canvas.result, { branch: currentView.id });
+  const view = currentView;
+  if (!view) {
+    if (canvasState) {
+      detachCanvasFrame();
+      canvasState = null;
     }
+    showCanvasWindow();
     return;
   }
-  showCanvasPanel();
-  if (canvasState.sourceShown) {
-    const pre = el("pre", null, canvasState.html);
-    pre.setAttribute("aria-label", "Canvas source");
-    $("canvas-body").replaceChildren(pre);
-  } else if (!canvasState.iframe) {
-    mountCanvasFrame();
+  const latest = view.canvas;
+  if (latest && canvasState && canvasState.branch === currentView.id
+      && canvasState.call === latest.call) {
+    showCanvasWindow();
+    restoreCanvasFrame();
+    return;
   }
-  if (currentView) currentView.canvas.unseen = false;
-  showCanvasIndicators();
+  if (latest) {
+    openCanvasResult(latest.result, { branch: currentView.id });
+    return;
+  }
+  if (canvasState) {
+    detachCanvasFrame();
+    canvasState = null;
+  }
+  showCanvasWindow();
 }
 
 function presentCanvas(view, result) {
   if (!result || !result.canvas || !view) return;
-  const hadCanvas = Boolean(view.canvas);
+  const alreadyCurrent = Boolean(view.canvas && view.canvas.call === result.tool_call_id);
+  const hadCanvas = alreadyCurrent ? Boolean(view.canvas.had) : Boolean(view.canvas);
   rememberCanvasResult(result);
-  const openHere = canvasState && canvasState.branch === view.id && canvasPanelOpen();
-  if (!openHere && canvasState) {
-    // A revision arrived while the panel was collapsed. Drop the old open
-    // state so the grip or square opens the latest card, not the revision the
-    // user closed.
-    if (canvasPanelOpen()) collapseCanvas(false);
-    canvasState = null;
-  }
+  if (!isLiveRender() || currentView !== view) return;
+  const openHere = document.body.classList.contains("canvas-open");
   if (openHere) {
     if (result.canvas.present === false) {
-      collapseCanvas(false);
+      minimizeCanvas(false);
       view.canvas.unseen = true;
-      showCanvasIndicators();
+      paintCanvasLauncher();
       return;
     }
     openCanvasResult(result, { branch: view.id });
@@ -11883,36 +12100,68 @@ function presentCanvas(view, result) {
   }
   if (
     result.canvas.present &&
-    !view.canvasCollapsed &&
+    !canvasPrefs.dismissed &&
     (CANVAS_WIDE.matches || !hadCanvas)
   ) {
     openCanvasResult(result, { branch: view.id });
     return;
   }
   view.canvas.unseen = true;
-  showCanvasIndicators();
-  if (result.canvas.present && !view.canvasCollapsed) {
-    note("Canvas updated. Open it from the floating button.");
+  paintCanvasLauncher();
+  if (result.canvas.present && !canvasPrefs.dismissed) {
+    note("Canvas updated. Open it from the easel above the message box.");
   }
 }
 
 function syncCanvasForView(view) {
   if (!view) {
-    if (canvasState) collapseCanvas(false);
+    detachCanvasFrame();
     canvasState = null;
-    showCanvasIndicators();
+    clearCanvasNote();
+    // Signed in with no branch on screen means a draft: a window the reader
+    // left open stays open as the empty canvas. On the login surface it has to
+    // go, but the preference is kept for the next account that signs in.
+    if ($("login").classList.contains("hidden") && canvasPrefs.open) {
+      showCanvasWindow();
+    } else {
+      minimizeCanvas(false, { persist: false });
+    }
     return;
   }
   if (view !== currentView) return;
   if (canvasState && canvasState.branch !== view.id) {
-    collapseCanvas(false);
+    detachCanvasFrame();
     canvasState = null;
+    clearCanvasNote();
   }
-  if (!view.canvas) {
-    if (canvasState) collapseCanvas(false);
+  if (!view.canvas && canvasState) {
+    detachCanvasFrame();
     canvasState = null;
+    clearCanvasNote();
   }
-  showCanvasIndicators();
+  if (canvasPrefs.open) {
+    if (view.canvas) {
+      if (!canvasState || canvasState.branch !== view.id
+          || canvasState.call !== view.canvas.call) {
+        openCanvasResult(view.canvas.result, { branch: view.id });
+      } else {
+        showCanvasWindow();
+        restoreCanvasFrame();
+      }
+    } else {
+      if (canvasState) {
+        detachCanvasFrame();
+        canvasState = null;
+      }
+      clearCanvasNote();
+      showCanvasWindow();
+    }
+  } else {
+    if (document.body.classList.contains("canvas-open")) {
+      minimizeCanvas(false, { persist: false });
+    }
+    paintCanvasLauncher();
+  }
 }
 
 async function sendCanvasMessage(content) {
@@ -11975,7 +12224,7 @@ function canvasPortMessage(state, data) {
     // generated document. An iframe `load` counter could not tell that from
     // the shell's own document.write, which is why it is gone (N229).
     showCanvasNote(
-      "This canvas left its page; close it or reload to return to the generated document.",
+      "This canvas left its page; minimize it or reload to return to the generated document.",
     );
     return;
   }
@@ -12037,20 +12286,136 @@ function canvasMessage(event) {
   });
 }
 
+function useCanvasPrompt(prompt) {
+  const box = $("input");
+  box.value = prompt;
+  box.dispatchEvent(new Event("input", { bubbles: true }));
+  // On a small window the sheet covers the box it just filled, so get out of
+  // the way; this is not the reader dismissing the canvas, so the next Show may
+  // open it again.
+  if (!CANVAS_WIDE.matches) minimizeCanvas(false);
+  box.focus();
+}
+
+function toggleCanvasFit() {
+  if (!CANVAS_WIDE.matches) return;
+  if (canvasFit) {
+    const restore = canvasFit;
+    canvasFit = null;
+    applyCanvasGeometry(clampCanvasRect(restore));
+    return;
+  }
+  canvasFit = clampCanvasRect(readCanvasRect());
+  applyCanvasGeometry(fitCanvasRect(), { lane: false });
+}
+
+// Pointer handling lives on `window`, not on the handles: a fast drag outpaces
+// the 20px corner it started on, and pointer capture is not needed for a window
+// that only moves between pointerdown and pointerup.
+const canvasHead = $("canvas-head");
+canvasHead.addEventListener("pointerdown", (event) => {
+  if (!CANVAS_WIDE.matches || canvasFit || event.button !== 0 || event.target.closest("button")) return;
+  canvasDrag = {
+    id: event.pointerId,
+    x: event.clientX,
+    y: event.clientY,
+    rect: readCanvasRect(),
+  };
+  document.body.classList.add("canvas-moving");
+  event.preventDefault();
+});
+canvasHead.addEventListener("dblclick", (event) => {
+  if (!CANVAS_WIDE.matches || event.target.closest("button")) return;
+  toggleCanvasFit();
+});
+$("canvas-panel").querySelectorAll(".canvas-resize").forEach((handle) => {
+  handle.addEventListener("pointerdown", (event) => {
+    if (!CANVAS_WIDE.matches || event.button !== 0) return;
+    // Resizing a fitted window starts a new geometry, so the old fitted state
+    // must not be restored by a later double-click.
+    canvasFit = null;
+    canvasResize = {
+      id: event.pointerId,
+      dir: handle.dataset.dir || "",
+      x: event.clientX,
+      y: event.clientY,
+      rect: readCanvasRect(),
+    };
+    document.body.classList.add("canvas-moving");
+    event.preventDefault();
+    event.stopPropagation();
+  });
+});
+
+window.addEventListener("pointermove", (event) => {
+  if (canvasDrag && event.pointerId === canvasDrag.id) {
+    const moved = clampCanvasRect({
+      ...canvasDrag.rect,
+      left: canvasDrag.rect.left + event.clientX - canvasDrag.x,
+      top: canvasDrag.rect.top + event.clientY - canvasDrag.y,
+    });
+    applyCanvasGeometry(moved);
+    return;
+  }
+  if (!canvasResize || event.pointerId !== canvasResize.id) return;
+  const drag = canvasResize;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const maxW = Math.max(320, vw - CANVAS_EDGE * 2);
+  const maxH = Math.max(300, vh - CANVAS_EDGE * 2);
+  const minW = Math.min(CANVAS_MIN_W, maxW);
+  const minH = Math.min(CANVAS_MIN_H, maxH);
+  const dx = event.clientX - drag.x;
+  const dy = event.clientY - drag.y;
+  let { left, top, width, height } = drag.rect;
+  if (drag.dir.includes("e")) {
+    width = canvasClamp(drag.rect.width + dx, minW, vw - CANVAS_EDGE - drag.rect.left);
+  }
+  if (drag.dir.includes("w")) {
+    const right = drag.rect.left + drag.rect.width;
+    left = canvasClamp(drag.rect.left + dx, CANVAS_EDGE, Math.max(CANVAS_EDGE, right - minW));
+    width = right - left;
+  }
+  if (drag.dir.includes("s")) {
+    height = canvasClamp(drag.rect.height + dy, minH, vh - CANVAS_EDGE - drag.rect.top);
+  }
+  if (drag.dir.includes("n")) {
+    const bottom = drag.rect.top + drag.rect.height;
+    top = canvasClamp(drag.rect.top + dy, CANVAS_EDGE, Math.max(CANVAS_EDGE, bottom - minH));
+    height = bottom - top;
+  }
+  applyCanvasGeometry({ left, top, width, height });
+});
+
+function endCanvasPointer(event) {
+  const active = (canvasDrag && event.pointerId === canvasDrag.id)
+    || (canvasResize && event.pointerId === canvasResize.id);
+  if (!active) return;
+  canvasDrag = null;
+  canvasResize = null;
+  document.body.classList.remove("canvas-moving");
+  if (CANVAS_WIDE.matches && canvasPanelOpen()) {
+    const rect = readCanvasRect();
+    canvasPrefs.rect = rect;
+    saveCanvasPrefs();
+    applyCanvasGeometry(rect);
+  }
+}
+
+window.addEventListener("pointerup", endCanvasPointer);
+window.addEventListener("pointercancel", endCanvasPointer);
+
 window.addEventListener("message", canvasMessage);
-$("canvas-collapse").onclick = () => collapseCanvas(true);
+$("canvas-minimize").onclick = () => minimizeCanvas(true);
 $("canvas-source").onclick = showCanvasSource;
 $("canvas-reload").onclick = reloadCanvasFrame;
-$("canvas-grip").onclick = reopenCanvas;
-$("canvas-fab").onclick = reopenCanvas;
-$("canvas-scrim").onclick = () => collapseCanvas(true);
-CANVAS_WIDE.addEventListener("change", () => {
-  if (canvasPanelOpen()) {
-    $("canvas-scrim").classList.toggle("hidden", CANVAS_WIDE.matches);
-    paintCanvasPanelRole();
-  }
-  showCanvasIndicators();
+$("canvas-launcher").onclick = reopenCanvas;
+$("canvas-scrim").onclick = () => minimizeCanvas(true);
+$("canvas-empty").querySelectorAll(".canvas-prompt").forEach((button) => {
+  button.onclick = () => useCanvasPrompt(button.dataset.prompt || "");
 });
+CANVAS_WIDE.addEventListener("change", canvasViewportChanged);
+window.addEventListener("resize", canvasViewportChanged);
 
 // -- folding a run -----------------------------------------------------------
 //
@@ -13163,10 +13528,10 @@ document.addEventListener("keydown", (event) => {
     closeSettings();
     return;
   }
-  // The canvas panel is a work surface, not a modal; Escape takes it before the
-  // rail behind it, and the card or grip remains the way back in.
+  // The canvas window is a work surface, not a modal; Escape minimizes it before
+  // the rail behind it, and the easel above the composer remains the way back in.
   if (canvasPanelOpen()) {
-    collapseCanvas(true);
+    minimizeCanvas(true);
     return;
   }
   // The rail's own sort menu, before the rail itself. It lives *inside* the

@@ -8,9 +8,11 @@
 body:not(.workspace-chat) #log,
 body:not(.workspace-chat) #queued,
 body:not(.workspace-chat) #context,
-body:not(.workspace-chat) #composer { display: none !important; }
+body:not(.workspace-chat) #composer,
+body:not(.workspace-chat) #canvas-panel,
+body:not(.workspace-chat) #canvas-scrim { display: none !important; }
 body:not(.workspace-chat),
-body:not(.workspace-chat).drafting { grid-template-rows: minmax(0, 1fr) auto; }
+body:not(.workspace-chat).drafting { grid-template-rows: minmax(0, 1fr) auto; padding-right: 0 !important; }
 body:not(.workspace-chat) #sessions-sort { display: none; }
 body:not(.workspace-chat) #sessions-foot { margin-top: auto; }
 

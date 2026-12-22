@@ -80,10 +80,11 @@ One column and a composer: the transcript, with the composer beneath it so the
 box you write into and the prose it writes into share a measure. There is no
 second pane for the live step — the live step's detail is in the run's foot card
 and history opens under its row (see below) — so nothing competes with the
-reading measure for width. The canvas is the one deliberate exception: while a
-canvas is open on a wide window it takes a track and the chat narrows, because
-an overlay would cover the composer. The rail stays an overlay at every width;
-a canvas is a work surface, not a glance. A conversation shorter than
+reading measure for width. The canvas is the one deliberate exception: it is a
+floating window over the chat, and while it is open on a wide window the body
+reserves a lane on the right so the resting window stays off the composer. Once
+dragged it may cover the chat; minimizing gives the whole width back. The rail
+stays an overlay at every width. A conversation shorter than
 the window sits at the foot of the transcript, beside the composer: the first
 child's `margin-top: auto` takes the free space, so a new chat starts where the
 message box is and the work stage is at the bottom from its first step. Once the
@@ -526,24 +527,53 @@ button; the document itself is never in the transcript. The card is the history
 entry for that revision; opening an older card shows that revision in the
 panel, so the transcript is the history.
 
-**On a wide window the canvas is a real column.** `body.canvas-open` adds a
-grid track, the chat keeps its own measure in the first column, and the panel
-collapses to a grip on the right edge like the rail's. The account circle stays
-at the top-right of the chat column. The cost is the reading measure while the
-canvas is open; the alternative, an overlay wide enough to be usable, covers
-the composer.
+**The canvas is a floating window; Show is the verb.** The transcript rows say
+`Show · <title>` for `canvas action=show`; the surface stays the canvas. The
+window and the composer share one translucent panel, edge, radius and elevation
+token set, so the two elevated things in the window agree. It opens at a rest
+position on the right (44% of the width, clamped 430–600px, 64px below the top)
+and `body.canvas-open` reserves a lane of its width plus a gap so the chat and
+composer sit beside it. The window is fixed above the page; the header drags it
+(kept wholly on screen), every edge and corner resizes it (380×340 minimum),
+double-clicking the header fits it to the viewport and restores it, and Escape
+or the one minimize button (`−`, no close button) collapses it. A fitted window
+sets the lane to zero because it deliberately covers the chat.
 
-**On a small window it is a floating square.** The square sits above the
-composer and opens a lightbox that fills most of the screen; collapse returns
-it to the square. It is a static glyph, not a live thumbnail, so a closed
-canvas runs no scripts and plays no audio. The square carries a dot when a new
-revision arrived while it was collapsed.
+**The launcher is always present, with or without a canvas.** A 52px easel on
+the composer card's top-right corner (`#canvas-launcher`) sits 10px above the
+composer, aligned to its right edge on every width and in the draft. A tint
+and the tooltip name the current Show; a dot marks a revision that arrived
+while minimized. Pressing it with no canvas opens the empty surface — "Nothing
+being shown right now" with three example prompts that stage text in the
+composer — so the canvas is a permanent part of the interface rather than a
+button that exists only after the model uses it. The easel is one SVG symbol
+(`#icon-easel`) reused by the launcher, the window mark and the empty state.
 
-**The header is host chrome, outside the iframe.** It says `Canvas · generated`,
-the title, revision, `static` or `interactive`, and carries Source, Reload and
-Collapse. Generated content cannot cover the fact that it is generated. Source
-replaces the iframe with the fetched HTML as `textContent`, which also stops the
-scripts; Preview reloads the shell.
+**On a small window the same window is a sheet.** Eight pixels in from the
+edges, 24px corners, over a scrim; minimize returns it to the same launcher
+above the composer. It is a static glyph, not a live thumbnail, so a closed
+canvas runs no scripts and plays no audio.
+
+**The header and footer are host chrome, outside the iframe.** The header is
+the easel mark, `Canvas · Neuman is showing` (or `Canvas · nothing being
+shown`), the title, icon buttons for Source and Reload, and minimize. The footer
+says `Neuman is showing generated HTML · interactive|static · revision N`, or
+`Canvas ready` when empty. Generated content cannot cover the fact that it is
+generated. Source replaces the iframe with the fetched HTML as `textContent`,
+which also stops the scripts; Preview reloads the shell.
+
+**The window remembers where it was and whether it was open.** One
+`localStorage` key, `neuman.canvas.window.v1`, holds `{rect, open, dismissed}`
+per browser — the same reason the rail's width lives there rather than on the
+account (D53). `rect` is the reader's dragged/resized geometry, clamped on read
+and clamped again when applied to a smaller window; `open` restores the window
+on the draft and on the next session that opens; `dismissed` records that the
+reader pressed minimize, which is what makes a later `present=true` mark the
+launcher's dot instead of reopening over them. A model-requested `present=false`
+minimizes without setting `dismissed`, so the next `present=true` may reopen.
+The geometry is applied as inline pixels on wide windows only; below 900px the
+stylesheet owns the sheet's inset and the stored rect is kept for the next wide
+window.
 
 **The shell is fixed; the document is data.** The iframe loads a shell route
 served by the client at the canvas URL. The parent fetches the HTML as JSON
@@ -583,13 +613,23 @@ the composer; it never sends by itself. A blocked `https://` image is reported
 the same way, so a canvas that forgot it has no network does not fail silently.
 
 **The model may ask, the user decides.** `present=true` asks the client to open
-or expand a canvas the user has not explicitly collapsed. A user collapse wins
-for that revision; `present=false` updates without opening and collapses a panel
-the model opened, and the square or grip carries the dot. On a small window the
-first canvas opens the lightbox; later updates badge the square instead of
-covering the composer. A canvas call is one page per branch, not a gallery: the
-model can put sections or tabs inside one document, and the transcript cards are
-the version history.
+the window when the reader has not dismissed it with minimize. A reader's
+minimize wins until they press the launcher; `present=false` minimizes an open
+window without setting `dismissed`, and the launcher carries the dot. On a wide
+window the first canvas auto-opens; on a small window the first canvas auto-opens
+as the sheet and later updates badge the launcher instead of covering the
+composer. When the window is already open, a revision loads into it in place.
+A canvas call is one page per branch, not a gallery: the model can put sections
+or tabs inside one document, and the transcript cards are the version history.
+
+**Replay remembers the canvas before any card is opened.** Result bodies in a
+replayed transcript are deferred until their card is opened, but the window
+needs the canvas metadata earlier: the launcher names and badges it, and a
+persisted open window has to reload it. `replay` therefore calls
+`rememberCanvasResult` for a tool message carrying `canvas`, and
+`canvasBranch` resolves through `renderView` rather than the log's dataset —
+during replay the view is still in its holder, where the dataset still holds
+the session id, not the branch id.
 
 ## Markdown
 
@@ -2026,10 +2066,14 @@ the one act it has. The cost: the commands themselves are a press away rather
 than always on screen, and the chip is one more mark on a line that already
 wraps on a narrow window.
 
-The footer paints no background of its own. `--panel` there over the card's own
-`--panel` was invisible until the composer's darker field landed between them —
-then the two equal panels read as a separate band below the box rather than as
-the bottom of one card.
+The footer paints no background of its own; a subtle top rule separates it from
+the field above without dividing the card. The field itself is borderless and
+unpadded inside `#context`, which owns the one `--float-panel` surface, the one
+`--float-edge` border and the one `--float-radius` (18px) shared with the canvas
+window. Before that, a panel card and a darker inset composer had nested radii
+that disagreed, which read as a mistake rather than a card. `#status` keeps its
+chips on that same surface, and the drop overlay is drawn by `#context.dropping`
+so the border it dashes belongs to the card.
 
 ## Tool approval
 

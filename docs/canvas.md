@@ -35,7 +35,7 @@ harness, not only requested in the description.
 | `title` | Header and card title, at most 120 characters. Defaults to `Canvas`. |
 | `interactive` | Default `false`. `true` allows inline JavaScript and the `window.neuman.send` bridge. |
 | `assets` | Up to eight local media files, each `{name, path}`. Reference them as `assets/<name>`. |
-| `present` | Default `true`. Asks the client to open or expand; an explicit user collapse wins. |
+| `present` | Default `true`. Asks the client to open; a reader's explicit minimize wins. |
 
 One `show` is accepted per assistant response. A second is answered with a
 no-op sentence rather than another revision; the model can `read` and wait for
@@ -169,26 +169,47 @@ wrong, when a branch is viewed elsewhere.
 
 ## The window
 
-**Wide:** a real column on the right. `body.canvas-open` adds a grid track; the
-chat narrows but keeps its reading measure. The panel collapses to a grip on the
-right edge. It is not an overlay, because an overlay wide enough to use would
-cover the composer.
+**Wide:** a floating window over the chat (D165). It rests near the right edge
+and `body.canvas-open` reserves a lane for it, so the chat and composer stay
+beside it without becoming a second grid column. The header drags the window;
+all eight resize handles (edges and corners) resize it; double-clicking the
+header fits it to the viewport and restores it; Escape or the one minimize
+button collapses it. There is no close button: the canvas is a persistent
+surface, and minimizing returns it to the easel launcher above the composer.
 
-**Small:** a floating square above the composer. It opens a lightbox covering
-most of the screen, and collapse returns it to the square. The square is a
-static glyph, not a live thumbnail, so a closed canvas runs no scripts and plays
-no audio. A dot marks a revision that arrived while collapsed.
+**The launcher is always there.** A 52px easel sits on the composer card's
+top-right corner, 10px above the composer, on wide and small windows and in the
+draft. It opens an empty canvas when the branch has no Show — "Nothing being
+shown right now" with three example prompts — so the surface does not depend on
+the model having used it first. It is a static glyph, not a live thumbnail, so a
+minimized canvas runs no scripts and plays no audio. A dot marks a revision that
+arrived while minimized. The icon is one SVG symbol reused by the launcher, the
+window mark and the empty state.
 
-The header is outside the iframe: `Canvas · generated`, title, revision, mode,
-Source, Reload, Collapse. Source replaces the iframe with the fetched HTML as
+**Small:** the same window as a sheet, inset 8px on every side with a scrim;
+minimize returns it to the same launcher. The header and footer stay host chrome
+in both layouts: the easel mark, `Canvas · Neuman is showing` (or `Nothing being
+shown`), the title, Source, Reload, minimize, and a footer naming the generated
+HTML, mode and revision. Source replaces the iframe with the fetched HTML as
 `textContent` and stops the scripts; Preview reloads the shell. The generated
 content can never cover the fact that it is generated.
 
-`present=true` asks the client to open or expand if the user has not explicitly
-collapsed this revision. A user collapse wins. `present=false` updates without
-opening, and collapses a panel the model opened; the grip or square carries the
-dot. On a small window the first canvas opens the lightbox; later revisions
-badge the square instead of covering the composer.
+**Geometry and open state persist per browser.** `localStorage` key
+`neuman.canvas.window.v1` stores `{rect, open, dismissed}`. The rect is clamped
+on read and again when a smaller window applies it; `open` restores the window on
+the draft and on the next session opened; `dismissed` records that the reader
+chose minimize. A stored open window reloads the branch's canvas when that
+branch is opened; replay remembers each tool result's `canvas` metadata before
+any deferred card is expanded, otherwise a reopened session would start with an
+empty launcher and no way to restore the window.
+
+`present=true` asks the client to open the window if the reader has not
+explicitly minimized it. A reader's minimize wins until they press the launcher.
+`present=false` minimizes an open window without setting `dismissed`; the
+launcher carries the dot, and a later `present=true` may open it again. On a
+small window the first canvas auto-opens as the sheet; later revisions badge the
+launcher instead of covering the composer. An open window loads a revision in
+place.
 
 ## Errors
 

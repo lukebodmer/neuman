@@ -5759,3 +5759,30 @@ alternative on a machine with no third-party apt source is no browser at all.
   specificity, so a control-specific rule must still name its class explicitly;
   workspace card classes need their view prefix to stay clear of the admin
   sheet.
+
+### N236 — A reopened session forgot its canvas before the card was opened
+- **What:** opening a session from history that already had a Show left the
+  canvas launcher neutral ("nothing being shown yet"), and a persisted open
+  canvas window on reload had nothing to restore. Only expanding the old tool
+  card remembered the canvas, and until then there was no grip or launcher name.
+- **Cause:** `replay` defers every tool result body until its card is expanded,
+  so `canvasOutput` — and the `rememberCanvasResult` call inside it — did not run
+  for history. A second fault sat behind it: `canvasBranch` fell back to
+  `log.dataset.session` when the result had no `__branch`, but during replay the
+  view is still in its holder, whose dataset carries the **session** id, not the
+  branch id. `views.get(branch)` therefore missed the view even if a result were
+  remembered eagerly.
+- **Fix:** `replay` calls `rememberCanvasResult(message)` for a tool message that
+  carries `canvas` metadata, and `canvasBranch` resolves through `renderView`
+  (the view being drawn) before the log dataset. A reopened branch therefore has
+  `view.canvas` before `showView`/`syncCanvasForView`, so the launcher can name
+  and badge it and a persisted open window can load it. A regression check pins
+  the eager replay line and the `renderView` fallback.
+- **The lesson:** deferring the expensive body is only safe if a feature's
+  cheap index is still read eagerly; and a dataset that changes meaning between
+  a holder and the attached screen is not a stable lookup key.
+- **The cost:** each replayed canvas tool result calls `rememberCanvasResult`
+  once before its card is built (a small object allocation and a Map lookup),
+  and a long history with many revisions keeps only the last metadata, not a
+  gallery. Deferred cards still call it again when opened, which is harmless
+  because a same-call result preserves the previous "had a canvas" flag.
