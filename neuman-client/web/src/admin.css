@@ -161,7 +161,7 @@ body.workspace-admin .admin-nav button {
   transition: background 120ms ease, color 120ms ease;
 }
 body.workspace-admin .admin-nav button:hover:not(:disabled) {
-  background: var(--hover);
+  background: var(--hover-sidebar);
   border-color: transparent;
   color: var(--text);
 }

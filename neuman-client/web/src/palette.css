@@ -114,9 +114,9 @@
        and reads as dirt on a light one, where a shadow wants to be a cool tint
        of the surface's own darkness.
 
-       `--wash` and `--edge` are how much of a window's *identity* hue bleeds
-       into its surface and its border; the wash is faint and the edge carries
-       the rest. `--tint` is the same idea for a *semantic* hue — the amber
+       `--wash` and `--edge` are how much of a transient window's *identity* hue
+       bleeds into its surface and its border; the wash is faint and the edge
+       carries the rest. `--tint` is the same idea for a *semantic* hue — the amber
        behind a destructive hover — and is held low enough that the hue stays
        legible as ink on its own tint, which is the constraint that sets it.
        `--tint-hover` is the deeper tint a control takes under the pointer. It
@@ -175,6 +175,20 @@
   :root {
     --hover: color-mix(in srgb, var(--lift) var(--lift-1), var(--panel));
     --track: color-mix(in srgb, var(--lift) var(--lift-2), var(--panel));
+
+    /* The persistent rail's surface: a neutral secondary plane between the
+       window and a card, derived once from the two roots every palette already
+       sets. Persistent chrome does not take an identity hue; the accent means
+       action and state, and a neutral ground keeps the selected row, live dots
+       and focus rings legible instead of tint-on-tint (D171).
+
+       The cost: the rail no longer previews the palette's accent hue, so a
+       theme shows less of its identity on the window, and the client carries
+       one more surface plane and its hover step. */
+    --surface-sidebar: color-mix(in srgb, var(--bg) 50%, var(--panel));
+    /* A rail row lifts from the rail's own surface, not the card's, or a
+       hovered row is brighter than the selected one. */
+    --hover-sidebar: color-mix(in srgb, var(--lift) var(--lift-1), var(--surface-sidebar));
 
     /* A semantic hue laid into a surface: the user's own message, and the hover
        on an act that warns or destroys. `--edge-warn` is the border that goes

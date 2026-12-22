@@ -2742,6 +2742,41 @@ def test_a_turn_without_prose_leaves_its_card():
     )
 
 
+def test_the_rail_is_a_neutral_secondary_surface():
+    """D171: the rail is persistent chrome, so it takes the neutral plane
+    between `--bg` and `--panel`; the accent stays a state signal.
+    """
+    styles = (WEB / "neuman.css").read_text()
+    palette = (WEB / "palette.css").read_text()
+
+    assert "--surface-sidebar: color-mix(in srgb, var(--bg) 50%, var(--panel));" in palette
+    assert (
+        "--hover-sidebar: color-mix(in srgb, var(--lift) var(--lift-1), var(--surface-sidebar));"
+        in palette
+    ), "the rail's hover is not derived from its own surface"
+    match = re.search(r"#sessions\s*\{([^}]*)\}", styles)
+    assert match, "#sessions has no rule; this test would pass vacuously"
+    assert "background: var(--surface-sidebar);" in match.group(1), (
+        "the rail's base rule does not use the neutral secondary surface"
+    )
+    assert "#sessions { --hue" not in styles, "the rail is back in the window-hues group"
+    assert "#sessions .row:hover { background: var(--hover-sidebar); }" in styles
+    assert (
+        ".workspace-row.dragging { background: var(--hover-sidebar); border-radius: 6px; }"
+        in styles
+    )
+
+    # The transient windows keep their hue mapping. The sort menu is a child of
+    # the rail, so it carries its own `--hue` now that the rail does not.
+    assert "#settings { --hue: var(--ok); }" in styles
+    assert ".row-menu, #sessions-sort-menu { --hue: var(--accent); }" in styles
+    admin = (WEB / "admin.css").read_text()
+    assert (
+        "body.workspace-admin .admin-nav button:hover:not(:disabled) {\n"
+        "  background: var(--hover-sidebar);"
+    ) in admin, "the admin rail hovers from the card surface instead of the rail's"
+
+
 def test_the_rail_is_an_overlay_at_every_width():
     """The session list floats over the transcript rather than displacing it.
 
@@ -5230,6 +5265,18 @@ def test_every_palette_is_legible():
         ("--dim", "--tint-accent", 4.5),
         ("--dim", "--bg", 4.5),
         ("--dim", "--panel", 4.5),
+        # The rail's own neutral ground and the hover step lifted from it
+        # (D171): titles, metadata, state words, headers and active workspace
+        # links all render on one of these two surfaces.
+        ("--text", "--surface-sidebar", 7.0),
+        ("--dim", "--surface-sidebar", 4.5),
+        ("--work", "--surface-sidebar", 4.5),
+        ("--accent", "--surface-sidebar", 4.5),
+        ("--warn", "--surface-sidebar", 4.5),
+        ("--bad", "--surface-sidebar", 4.5),
+        ("--text", "--hover-sidebar", 7.0),
+        ("--dim", "--hover-sidebar", 4.5),
+        ("--work", "--hover-sidebar", 4.5),
         # The shell prompt's punctuation and a fenced block's comment gutter.
         ("--dim", "--surface-inset", 4.5),
         ("--work", "--panel", 4.5),

@@ -968,7 +968,7 @@
     flex-direction: column;
     overflow: hidden;
     border-right: 1px solid var(--line);
-    background: var(--panel);
+    background: var(--surface-sidebar);
     font-size: 13px;
     box-shadow: 2px 0 16px rgb(var(--shadow) / 0.45);
   }
@@ -1064,7 +1064,7 @@
   .workspace-row.dragging .workspace-grip { opacity: 1; color: var(--text); }
   .workspace-grip:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
   .workspace-grip svg { width: 10px; height: 16px; flex: none; }
-  .workspace-row.dragging { background: var(--hover); border-radius: 6px; }
+  .workspace-row.dragging { background: var(--hover-sidebar); border-radius: 6px; }
   .workspace-row.dragging .workspace-grip { cursor: grabbing; }
   body.workspace-reordering { user-select: none; }
   body.workspace-reordering #sessions-foot .workspace-grip { cursor: grabbing; }
@@ -1075,7 +1075,7 @@
     cursor: pointer; }
   #admin-link:hover, #chat-link:hover, #tasks-link:hover, #extensions-link:hover,
   .workspace-extension-link:hover {
-    background: var(--hover); color: var(--text); }
+    background: var(--hover-sidebar); color: var(--text); }
   #admin-link:focus-visible, #chat-link:focus-visible, #tasks-link:focus-visible,
   #extensions-link:focus-visible, .workspace-extension-link:focus-visible {
     outline: 1px solid var(--accent); outline-offset: -1px; color: var(--text); }
@@ -1177,7 +1177,7 @@
     grid-template-columns: minmax(0, 1fr) max-content max-content;
     align-items: baseline; gap: 8px; padding: 6px 14px; cursor: pointer;
     border-left: 2px solid transparent; }
-  #sessions .row:hover { background: var(--hover); }
+  #sessions .row:hover { background: var(--hover-sidebar); }
   #sessions .row:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
   /* The selected session. A 2px edge at the far left of a 16rem column is a
      border more than a state: it was the only thing saying which row the
@@ -2658,15 +2658,18 @@
      directory descends. */
 
   /* -- window hues -----------------------------------------------------------
-     Each floating window carries a hue so it is identifiable at a glance:
-     sessions blue, the models card violet, settings green, and both path
-     choosers the same blue as the composer's own controls — they are opened from
-     the field they configure, and the amber they used to wear made a file picker
-     look like a warning. The wash is a whisper of the hue over `--panel`, so text
-     contrast is untouched; the border and the window's own caption carry more of
-     it, because 8% alone is nearly invisible. `color-mix` degrades to the flat
-     `--panel` on a browser without it rather than breaking. */
-  #sessions { --hue: var(--accent); }
+     Each transient window carries a hue so it is identifiable at a glance: the
+     models card violet, settings green, and both path choosers the same blue as
+     the composer's own controls — they are opened from the field they configure,
+     and the amber they used to wear made a file picker look like a warning.
+     The wash is a whisper of the hue over `--panel`, so text contrast is
+     untouched; the border and the window's own caption carry more of it,
+     because 8% alone is nearly invisible. `color-mix` degrades to the flat
+     `--panel` on a browser without it rather than breaking.
+
+     The session rail is persistent chrome, not a window opened from a toggle,
+     so it is not in this group: it takes the neutral `--surface-sidebar` plane
+     and lets the accent mean state and action (D171). */
   #settings { --hue: var(--ok); }
   /* The choosers wear the accent, not amber. The amber said "a separate window"
      about the two surfaces that are the composer's own and are opened from the
@@ -2674,16 +2677,16 @@
      a warning light. `--warn` keeps its job — the approval
      "safe" dot, the context meter — where it means "careful, and reversible". */
   #cwd-menu, #attach-menu { --hue: var(--accent); }
-  /* The row menu belongs to the sessions panel, so it carries the same hue even
-     though it is parented to `body` rather than nested inside it. */
-  .row-menu { --hue: var(--accent); }
+  /* The row and sort menus are transient surfaces over the rail, so they keep
+     the accent hue even though the rail itself is neutral (D171). The row menu
+     is parented to `body`, so it carries its own `--hue`. */
+  .row-menu, #sessions-sort-menu { --hue: var(--accent); }
 
-  #sessions, #settings, #cwd-menu, #attach-menu, .row-menu,
-  #sessions-sort-menu {
+  #settings, #cwd-menu, #attach-menu, .row-menu, #sessions-sort-menu {
     background: color-mix(in srgb, var(--panel) calc(100% - var(--wash)), var(--hue) var(--wash));
     border-color: color-mix(in srgb, var(--line) calc(100% - var(--edge)), var(--hue) var(--edge));
   }
-  #settings-head, #sessions-head, #cwd-menu .crumbs, #attach-menu .crumbs {
+  #settings-head, #cwd-menu .crumbs, #attach-menu .crumbs {
     border-bottom-color: color-mix(in srgb, var(--line) calc(100% - var(--edge)), var(--hue) var(--edge));
   }
   /* The settings heading wears the hue, so the identity is in the words too. */

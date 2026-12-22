@@ -5613,6 +5613,26 @@ Final until explicitly reversed here, with a new entry.
   floating launcher and adding a second chip.** Two ways to open one surface is
   worse than one clear switch.
 
+- **D171 — The session rail is a neutral secondary surface, not an
+  accent-washed window.** The rail's background is `--surface-sidebar`, a 50/50
+  `color-mix` of `--bg` and `--panel` derived once in `palette.css`, and its
+  hover is `--hover-sidebar`, lifted from that surface instead of `--panel`; its
+  edge stays `--line`, and its menus keep their transient accent hue. `#sessions`
+  leaves the window-hues group: the selected row's tint, accent title and 2px
+  bar are the signal, and the accent is no longer a tint on a tinted ground.
+  Settings (green), Models (violet), the choosers and the rail's row/sort menus
+  (blue) keep their hue mapping to the controls that open them. **Why:**
+  `--accent` already means action and state; washing the largest surface in the
+  window with the same hue made selection compete with its own background, put a
+  35% accent stripe down the full-height edge, and cast a blue/teal/green wash
+  over whichever palette was active. **Cost:** the rail no longer previews the
+  palette's accent hue, so a theme shows less of its identity on the window; the
+  palette gains a derived surface and hover token to keep in order, and the
+  window-hues rule now covers transient windows only. **Rejected: a fainter
+  accent wash.** Even a faint wash still ties the rail's surface and edge to the
+  accent and leaves selection as tint-on-tint; the neutral plane is the point,
+  not a smaller dose of the old one.
+
 ## Platform ground truth
 
 Facts about Linux, Postgres, Python, and Nix that the design must assume.
