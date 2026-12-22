@@ -99,12 +99,12 @@
      Security workspace turns it into the card beneath its dashboard (D168). */
   #chat-surface { display: contents; }
   /* The canvas is a floating window, not a grid track (D165). While it is open
-     and pinned on a wide window the body reserves a lane on the right, which
-     keeps the resting window off the chat and the composer without making the
-     reading measure a second column. Unpinned, the lane is zero: the window is
-     a pure overlay and resizing it never moves the chat (D172). Once dragged a
-     pinned window may cover the chat, and minimizing gives the whole width
-     back. */
+     and pinned on a wide window it sits in the right margin and the body
+     reserves a lane only for the overflow that does not fit that existing
+     margin, keeping the resting window off the chat and composer without
+     making the reading measure a second column (D173). Unpinned, the lane is
+     zero: the window is a pure overlay and resizing it never moves the chat
+     (D172). Minimizing gives the whole width back. */
   body { transition: padding-right 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
   @media (min-width: 900px) {
     body.canvas-open { padding-right: var(--canvas-lane, 0px); }
@@ -3294,6 +3294,13 @@
       inset 0 1px 0 color-mix(in srgb, var(--lift) 9%, transparent);
     backdrop-filter: blur(24px) saturate(1.2);
   }
+  body.canvas-anim #canvas-panel {
+    transition: left 0.22s cubic-bezier(0.2, 0.8, 0.2, 1),
+      top 0.22s cubic-bezier(0.2, 0.8, 0.2, 1),
+      width 0.22s cubic-bezier(0.2, 0.8, 0.2, 1),
+      height 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  body.canvas-moving #canvas-panel { transition: none; }
   #canvas-head {
     flex: none;
     height: 54px;
@@ -3308,6 +3315,8 @@
     background: color-mix(in srgb, var(--lift) 2.5%, transparent);
   }
   #canvas-head:active { cursor: grabbing; }
+  body.canvas-pinned #canvas-head,
+  body.canvas-pinned #canvas-head:active { cursor: default; }
   .win-mark {
     flex: none;
     width: 32px;
@@ -3480,43 +3489,6 @@
   .canvas-prompt-text small { color: var(--dim); font-size: 10.5px; }
   .canvas-prompt-go { flex: none; color: var(--dim); font-size: 14px; }
   .canvas-prompt:hover .canvas-prompt-go { color: var(--accent); }
-  .canvas-foot {
-    flex: none;
-    height: 27px;
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    padding: 0 28px 0 12px;
-    position: relative;
-    overflow: hidden;
-    border-top: 1px solid color-mix(in srgb, var(--line) 66%, transparent);
-    background: color-mix(in srgb, var(--panel) 82%, transparent);
-    color: var(--dim);
-    font-size: 10.5px;
-    white-space: nowrap;
-  }
-  .canvas-foot-text { overflow: hidden; text-overflow: ellipsis; }
-  .canvas-grip {
-    position: absolute;
-    right: 6px;
-    bottom: 5px;
-    width: 12px;
-    height: 12px;
-    opacity: 0.72;
-    pointer-events: none;
-  }
-  .canvas-grip::after {
-    content: "";
-    position: absolute;
-    right: 1px;
-    bottom: 1px;
-    width: 2px;
-    height: 2px;
-    border-radius: 50%;
-    background: var(--dim);
-    box-shadow: -4px 0 0 var(--dim), 0 -4px 0 var(--dim),
-      -4px -4px 0 var(--dim), -8px -8px 0 var(--dim);
-  }
   .canvas-resize { position: absolute; z-index: 6; touch-action: none; }
   .canvas-resize.n { top: 0; left: 20px; right: 20px; height: 7px; cursor: ns-resize; }
   .canvas-resize.s { bottom: 0; left: 20px; right: 20px; height: 7px; cursor: ns-resize; }
@@ -3526,6 +3498,39 @@
   .canvas-resize.nw { top: 0; left: 0; width: 20px; height: 20px; cursor: nwse-resize; }
   .canvas-resize.se { bottom: 0; right: 0; width: 22px; height: 22px; cursor: nwse-resize; }
   .canvas-resize.sw { bottom: 0; left: 0; width: 20px; height: 20px; cursor: nesw-resize; }
+  /* Pinned, the right edge is anchored to the margin, so only the chat-side
+     edge and the top/bottom resize the window (D173). */
+  body.canvas-pinned .canvas-resize.e,
+  body.canvas-pinned .canvas-resize.ne,
+  body.canvas-pinned .canvas-resize.se { display: none; }
+
+  #canvas-dock-hint { position: fixed; inset: 0; z-index: 39; pointer-events: none; }
+  #canvas-dock-hint::before {
+    content: "";
+    position: absolute;
+    top: 18px;
+    bottom: 18px;
+    right: 7px;
+    width: 6px;
+    border-radius: 999px;
+    background: var(--accent);
+    box-shadow: 0 0 22px color-mix(in srgb, var(--accent) 65%, transparent);
+  }
+  #canvas-dock-hint span {
+    position: absolute;
+    right: 24px;
+    top: 50%;
+    transform: translateY(-50%);
+    padding: 7px 11px;
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
+    border-radius: 999px;
+    background: var(--float-panel);
+    color: var(--accent);
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    box-shadow: 0 8px 22px rgb(var(--shadow) / 0.35);
+  }
 
   /* The persistent launcher: a quiet status-line chip beside the context gauge
      and the tools chip rather than a floating square above the composer (D165,
@@ -3590,10 +3595,9 @@
     #canvas-head { height: 52px; padding: 0 6px 0 11px; gap: 8px; cursor: default; touch-action: auto; }
     #canvas-actions button { width: 32px; height: 32px; }
     /* A sheet has no side lane to reserve, so pinning has no meaning here
-       (D172); the window is always a free-floating frame over the chat. */
+       (D172, D173); the window is always a free-floating frame over the chat. */
     #canvas-pin { display: none; }
-    .canvas-foot { padding-right: 12px; }
-    .canvas-grip, .canvas-resize { display: none; }
+    .canvas-resize { display: none; }
     .canvas-empty { padding: 24px 20px 28px; }
   }
   @media (min-width: 900px) {

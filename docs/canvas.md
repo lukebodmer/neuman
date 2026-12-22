@@ -170,15 +170,22 @@ wrong, when a branch is viewed elsewhere.
 ## The window
 
 **Wide:** a floating window over the chat (D165). It is pinned by default
-(D172): a pin button beside minimize in the header keeps `body.canvas-open`
-reserving a lane the width of the window plus a gap, so the chat and composer
-stay beside it and resizing the window moves the chat's margins. Unpinning
-sets the lane to zero and leaves the window as a pure overlay: dragging or
-resizing it no longer moves the chat. The header drags the window; all eight
-resize handles (edges and corners) resize it; double-clicking the header fits
-it to the viewport and restores it; Escape or the one minimize button collapses
-it. There is no close button: the canvas is a persistent surface, and
-minimizing returns it to the easel chip in the composer's status line.
+(D172, D173). Pinned, the window snaps into the right margin: its right edge is
+anchored 24px from the viewport edge, its header does not drag, and the
+right-edge resize handles are hidden while the left edge and top/bottom still
+resize it. The lane it reserves spends the chat's existing right margin first —
+the space between the centred 88ch chat column and the window edge — and adds
+padding-right only for the overflow beyond that margin (twice the overflow
+while the column is at its measure, because padding shifts a centred column by
+half; the column's 16px edge inset once it is narrower than its measure).
+Dragging a floating window near the right edge shows a dock hint and pins it on
+release. Unpinning sets the lane to zero and leaves the window as a pure
+overlay: dragging or resizing it no longer moves the chat. Floating, the header
+drags the window and all eight resize handles resize it; double-clicking the
+header fits it to the viewport and restores it; Escape or the one minimize
+button collapses it. There is no close button: the canvas is a persistent
+surface, and minimizing returns it to the easel chip in the composer's status
+line.
 
 **The launcher is always there.** The easel is a quiet status-line chip
 (`#canvas-launcher`) in the composer footer, between the context gauge and the
@@ -194,25 +201,27 @@ empty state (D165, D170).
 
 **Small:** the same window as a sheet, inset 8px on every side with a scrim;
 minimize returns it to the same launcher. A sheet has no side lane to reserve,
-so it is always a free-floating frame and has no pin control (D172); the stored
-pin preference is left untouched for the next wide window. The header and
-footer stay host chrome in both layouts: the easel mark, the document title,
-Source, Reload, pin (wide only) and minimize, and a footer that appears with a
-document and names `Generated HTML` plus its mode and revision. The empty
-state shows only the easel mark and the example prompts, with no explanatory
-heading, paragraph or footer copy. Source replaces the iframe with the fetched
-HTML as `textContent` and stops the scripts; Reload reloads the shell. The
-generated content can never cover the fact that it is generated.
+so it is always a free-floating frame and has no pin control (D172, D173); the
+stored pin preference is left untouched for the next wide window. The header
+stays host chrome in both layouts: the easel mark, the document title, Source,
+Reload, pin (wide only) and minimize. There is no footer chrome and no
+`Generated HTML` status line; the header itself, outside the iframe, is the
+generated-content warning. The empty state shows only the easel mark and the
+example prompts, with no explanatory heading, paragraph or footer copy. Source
+replaces the iframe with the fetched HTML as `textContent` and stops the
+scripts; Reload reloads the shell. The generated content can never cover the
+fact that it is generated.
 
 **Geometry and open state persist per browser.** `localStorage` key
 `neuman.canvas.window.v1` stores `{rect, open, dismissed, pinned}`. The rect is
-clamped on read and again when a smaller window applies it; `open` restores the
-window on the draft and on the next session opened; `dismissed` records that
-the reader chose minimize; `pinned` defaults to true so preferences saved before
-the pin keep the lane they had. A stored open window reloads the branch's
-canvas when that branch is opened; replay remembers each tool result's `canvas`
-metadata before any deferred card is expanded, otherwise a reopened session
-would start with an empty launcher and no way to restore the window.
+clamped on read (anchored to the right margin while pinned) and again when a
+smaller window applies it; `open` restores the window on the draft and on the
+next session opened; `dismissed` records that the reader chose minimize;
+`pinned` defaults to true so preferences saved before the pin keep the lane they
+had. A stored open window reloads the branch's canvas when that branch is
+opened; replay remembers each tool result's `canvas` metadata before any
+deferred card is expanded, otherwise a reopened session would start with an
+empty launcher and no way to restore the window.
 
 `present=true` asks the client to open the window if the reader has not
 explicitly minimized it. A reader's minimize wins until they press the launcher.

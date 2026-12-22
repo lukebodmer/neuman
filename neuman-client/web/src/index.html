@@ -874,13 +874,17 @@
      rather than taking a grid column. On a wide window the window is pinned by
      default: body.canvas-open reserves a lane beside the chat so the resting
      window does not cover the composer, and unpinning makes it a pure overlay
-     that leaves the chat full width (D165, D172). The window itself is fixed and
-     can be dragged, resized and minimized. On a small window it is always a
-     sheet inset from the edges with a scrim and no pin. Its header and footer
-     are host chrome, always outside the iframe, so generated content cannot
-     cover the fact that it is generated. The easel launcher is the status-line
-     chip in #context's composer footer (D165, D170). -->
+     that leaves the chat full width (D165, D172, D173). Pinned, the window is
+     anchored to the right margin, spends the chat's existing right margin
+     before adding padding, and cannot be dragged; resizing from its left edge
+     moves the chat. The window itself is fixed and can be dragged when
+     floating, resized and minimized. On a small window it is always a sheet
+     inset from the edges with a scrim and no pin. Its header is host chrome,
+     always outside the iframe, so generated content cannot cover the fact that
+     it is generated. The easel launcher is the status-line chip in #context's
+     composer footer (D165, D170). -->
 <div id="canvas-scrim" class="hidden"></div>
+<div id="canvas-dock-hint" class="hidden" aria-hidden="true"><span>Release to pin to the right</span></div>
 <aside id="canvas-panel" class="hidden" role="complementary" aria-label="Canvas">
   <div id="canvas-head">
     <span class="win-mark" aria-hidden="true">
@@ -939,10 +943,6 @@
     <div id="canvas-frame-host" class="canvas-frame-host hidden">
       <div id="canvas-loading" class="canvas-loading">Loading canvas…</div>
     </div>
-  </div>
-  <div id="canvas-foot" class="canvas-foot hidden">
-    <span class="canvas-foot-text" id="canvas-foot-text"></span>
-    <span class="canvas-grip" aria-hidden="true"></span>
   </div>
   <div class="canvas-resize n" data-dir="n"></div><div class="canvas-resize s" data-dir="s"></div>
   <div class="canvas-resize e" data-dir="e"></div><div class="canvas-resize w" data-dir="w"></div>

@@ -595,12 +595,19 @@ panel, so the transcript is the history.
 window and the composer share one translucent panel, edge, radius and elevation
 token set, so the two elevated things in the window agree. It opens at a rest
 position on the right (44% of the width, clamped 430–600px, 64px below the top)
-and is pinned by default (D172): the pin button beside minimize keeps
-`body.canvas-open` reserving a lane of the window's width plus a gap so the chat
-and composer sit beside it, and resizing moves the chat's margins. Unpinning
-sets the lane to zero and leaves a pure overlay whose resizing leaves the chat
-unchanged. The window is fixed above the page; the header drags it (kept wholly
-on screen), every edge and corner resizes it (380×340 minimum), double-clicking
+and is pinned by default (D172, D173). Pinned, the window snaps into the right
+margin with its right edge 24px from the viewport; its header does not drag and
+its right-edge resize handles are hidden, while the left edge and top/bottom
+still resize it. `body.canvas-open` reserves padding only for the canvas width
+that does not fit the chat's existing right margin: the space between the
+centred 88ch chat column and the window edge is spent first, and the padding is
+twice the overflow while the column is at its measure because padding shifts a
+centred column by half (the `#context` edge inset of 16px applies once the
+column is narrower than its measure). Dragging a floating window near the right
+edge shows a dock hint and pins it on release. Unpinning sets the lane to zero
+and leaves a pure overlay whose resizing leaves the chat unchanged. The window
+is fixed above the page; while floating the header drags it (kept wholly on
+screen), every edge and corner resizes it (380×340 minimum), double-clicking
 the header fits it to the viewport and restores it, and Escape or the one
 minimize button (`−`, no close button) collapses it. A fitted window sets the
 lane to zero because it deliberately covers the chat.
@@ -622,17 +629,17 @@ train and was redrawn as a framed picture on a tray and legs (D166).
 **On a small window the same window is a sheet.** Eight pixels in from the
 edges, 24px corners, over a scrim; minimize returns it to the same easel chip
 in the composer footer. There is no side lane to reserve, so the sheet is
-always a free-floating frame and the pin button is hidden (D172). It is a
+always a free-floating frame and the pin button is hidden (D172, D173). It is a
 static glyph, not a live thumbnail, so a closed canvas runs no scripts and plays
 no audio.
 
-**The header and footer are host chrome, outside the iframe.** The header is
-the easel mark, the document title when one is shown, icon buttons for Source
-and Reload, pin (wide only) and minimize. The footer appears only with a
-document and says `Generated HTML · interactive|static · revision N`. Generated
-content cannot cover the fact that it is generated. Source replaces the iframe
-with the fetched HTML as `textContent`, which also stops the scripts; Reload
-reloads the shell.
+**The header is host chrome, outside the iframe.** It is the easel mark, the
+document title when one is shown, icon buttons for Source and Reload, pin (wide
+only) and minimize. There is no footer chrome or `Generated HTML` status line;
+the header itself is the generated-content warning, and generated content cannot
+cover the fact that it is generated. Source replaces the iframe with the
+fetched HTML as `textContent`, which also stops the scripts; Reload reloads the
+shell.
 
 **The window remembers where it was and whether it was open.** One
 `localStorage` key, `neuman.canvas.window.v1`, holds `{rect, open, dismissed,
@@ -646,7 +653,8 @@ true for prefs saved before the pin existed. A model-requested `present=false`
 minimizes without setting `dismissed`, so the next `present=true` may reopen.
 The geometry is applied as inline pixels on wide windows only; below 900px the
 stylesheet owns the sheet's inset, the pin is ignored and the stored rect and
-pin are kept for the next wide window.
+pin are kept for the next wide window. A pinned rect is clamped to the right
+margin; a dropped drag within 40px of the right edge pins it.
 
 **The shell is fixed; the document is data.** The iframe loads a shell route
 served by the client at the canvas URL. The parent fetches the HTML as JSON

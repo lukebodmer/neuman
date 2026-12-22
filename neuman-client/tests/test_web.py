@@ -8721,7 +8721,7 @@ def test_the_canvas_tool_card_never_draws_the_document():
 
 
 def test_the_canvas_floats_with_a_persistent_easel_launcher():
-    """D165, D170, D172: a floating window, one minimize, and an easel that is always there.
+    """D165, D170, D172, D173: a floating window, one minimize, and an easel always there.
 
     The canvas is a permanent part of the interface, not a button that appears
     only after the model has already used it. The window has no close button and
@@ -8773,7 +8773,11 @@ def test_the_canvas_floats_with_a_persistent_easel_launcher():
     )
     assert 'aria-pressed="true"' in actions
     assert 'href="#icon-pin"' in actions, "the pin control has no pin glyph"
+    assert 'id="canvas-dock-hint"' in markup, "the drag-to-pin affordance is missing"
     assert markup.count('class="canvas-prompt"') == 3, "the empty canvas has no examples"
+    assert "canvas-foot" not in markup, "the canvas has no footer chrome"
+    assert "canvas-foot" not in styles and "canvas-grip" not in styles
+    assert "canvas-foot" not in script and "Generated HTML" not in script
     for gone in (
         "Nothing being shown right now",
         "Nothing shown yet",
@@ -8884,33 +8888,53 @@ def test_the_canvas_window_remembers_geometry_and_open_state():
 
 
 def test_the_canvas_pin_controls_the_chat_lane():
-    """D172: resizing moves the chat margins only while the window is pinned.
+    """D172, D173: resizing moves the chat margins only while the window is pinned.
 
-    Pinned, the window owns a lane and the chat centers in what is left. Unpinned,
-    it is a pure overlay: the lane is zero and resizing it leaves the chat alone.
-    A small window is always the free-floating sheet and never offers the pin.
+    Pinned, the window snaps into the right margin and spends that existing
+    margin before reserving a lane; the right edge is anchored and cannot be
+    dragged. Unpinned, it is a pure overlay: the lane is zero and resizing it
+    leaves the chat alone. A small window is always the free-floating sheet and
+    never offers the pin.
     """
 
     script = (WEB / "neuman.js").read_text()
+    styles = (WEB / "neuman.css").read_text()
     geometry = _function(script, "applyCanvasGeometry")
     assert "lane && canvasPrefs.pinned" in geometry, "an unpinned window still writes a lane"
+    assert "canvasLaneFor(rect.width)" in geometry
     assert '"0px"' in geometry
+    assert 'classList.toggle("canvas-pinned"' in geometry
+    lane = _function(script, "canvasLaneFor")
+    assert "canvasChatMeasure()" in lane, "the lane ignores the chat's existing right margin"
+    assert "2 * (needed - baseRight)" in lane, "padding-right shifts a centered column by half"
+    assert "needed - CANVAS_CHAT_EDGE" in lane
+    clamp = _function(script, "clampCanvasRect")
+    assert "canvasMaxWidth(pinned)" in clamp
+    assert "vw - width - CANVAS_GAP" in clamp, "a pinned window is not anchored to the right"
     pin = _function(script, "paintCanvasPin")
     assert "canvasPrefs.pinned" in pin and "aria-pressed" in pin
     assert 'classList.toggle("on", pinned)' in pin
-    toggle = _function(script, "toggleCanvasPin")
-    assert "if (!CANVAS_WIDE.matches) return;" in toggle, (
+    set_pinned = _function(script, "setCanvasPinned")
+    assert "if (!CANVAS_WIDE.matches || canvasPrefs.pinned === pinned) return;" in set_pinned, (
         "a small-window sheet has no lane to pin"
     )
-    assert "canvasPrefs.pinned = !canvasPrefs.pinned" in toggle
-    assert "saveCanvasPrefs()" in toggle
-    assert (
-        'if (document.body.classList.contains("canvas-open")) layoutCanvasWindow();' in toggle
-    )
+    assert "canvasPrefs.pinned = pinned" in set_pinned
+    assert "canvasPrefs.rect = clampCanvasRect(current)" in set_pinned
+    assert "saveCanvasPrefs()" in set_pinned
+    assert "layoutCanvasWindow()" in set_pinned
+    toggle = _function(script, "toggleCanvasPin")
+    assert "setCanvasPinned(!canvasPrefs.pinned)" in toggle
     assert '$("canvas-pin").onclick = toggleCanvasPin;' in script
+    assert "if (!CANVAS_WIDE.matches || canvasFit || canvasPrefs.pinned) return;" in script, (
+        "a pinned window must not drag away from the right margin"
+    )
+    assert 'if (canvasPrefs.pinned && dir.includes("e")) return;' in script
+    assert "body.canvas-pinned .canvas-resize.e" in styles
+    assert "body.canvas-pinned #canvas-head" in styles
+    assert "if (dock && !canvasPrefs.pinned) setCanvasPinned(true);" in script
     chrome = _function(script, "paintCanvasChrome")
     assert "paintCanvasPin()" in chrome
-    assert "Generated HTML" in chrome, "the shown-content footer still names generated HTML"
+    assert "Generated HTML" not in chrome, "the canvas has no footer text"
     assert "Canvas ready" not in chrome and "Nothing shown yet" not in chrome
 
 

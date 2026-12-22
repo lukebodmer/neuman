@@ -5638,7 +5638,10 @@ Final until explicitly reversed here, with a new entry.
   not a smaller dose of the old one.
 
 - **D172 — The canvas reserves a chat lane only while pinned, and its chrome
-  is minimal.** *Amends D165.* On a wide window the canvas window opens pinned
+  is minimal.** *Amends D165. Amended by D173:* the pinned window snaps into the
+  right margin, spends the chat's existing right margin before reserving any
+  lane, disables dragging and right-edge resizing, and drops the footer
+  entirely. On a wide window the canvas window opens pinned
   by default: a pin button beside minimize in the header keeps the lane the
   width of the window plus its gap, so resizing the window moves the chat's
   margins. Unpinning sets the lane to zero and leaves the window as a pure
@@ -5661,6 +5664,35 @@ Final until explicitly reversed here, with a new entry.
   pref gains a field older prefs omit; and the generated-content warning is
   carried only by the always-present header chrome and the shown-content
   footer instead of being repeated in an eyebrow.
+
+- **D173 — A pinned canvas is tiled into the right margin and spends the
+  chat's existing margin first; the canvas has no footer.** *Amends D172.* On a
+  wide window a pinned window is anchored to the right margin: its right edge
+  sits `CANVAS_GAP` (24px) from the viewport and flipping the pin snaps it there
+  even if it was dragged elsewhere. While pinned, the header does not drag and
+  the east/north-east/south-east resize handles are hidden; the west edge and
+  top/bottom still resize it, with width capped to leave `CANVAS_MIN_CHAT`
+  (340px) of chat. The lane is no longer the window width plus a gap: the chat
+  column is centred, so it already owns a right margin between its edge and the
+  viewport (`#context` is the widest chat column at up to 88ch, inset 16px on
+  each side when the window is narrower than its measure). The pinned window
+  spends that margin first and only reserves padding for the overflow beyond it
+  — twice the overflow while the column is at its measure because
+  `padding-right` shifts a centred column by half, and `needed - 16px` once the
+  column is narrower than its measure. A floating window dragged within 40px of
+  the right edge shows a dock hint and pins on release. The canvas footer is
+  gone: no `Generated HTML · interactive|static · revision N` line or grip, and
+  the always-present header chrome remains the generated-content warning.
+  **Why:** adding the full canvas width to the right margin threw away the
+  chat's existing right margin, shrinking the left margin and leaving a large
+  gap between chat and canvas even when the canvas fitted the margin; pinning
+  also had to mean the window returns to its right-hand place rather than
+  keeping a dragged position. **Cost:** the pinned window is not freely
+  movable (unpin to drag), its width is capped by the chat minimum, the lane
+  calculation depends on `#context`'s measured max-width rather than a constant,
+  the drag-to-dock threshold is a fixed 40px, and a wide viewport whose existing
+  right margin exceeds the canvas width leaves the extra space between the chat
+  and the anchored canvas.
 
 ## Platform ground truth
 

@@ -11949,13 +11949,16 @@ let canvasOpenSeq = 0;
 let canvasFit = null;
 let canvasDrag = null;
 let canvasResize = null;
+let canvasAnimTimer = 0;
+let canvasDockArmed = false;
 const CANVAS_WIDE = window.matchMedia("(min-width: 900px)");
 const CANVAS_PREFS = "neuman.canvas.window.v1";
 const CANVAS_MIN_W = 380;
 const CANVAS_MIN_H = 340;
 const CANVAS_EDGE = 8;
 const CANVAS_GAP = 24;
-const CANVAS_LANE_GAP = 48;
+const CANVAS_MIN_CHAT = 340;
+const CANVAS_CHAT_EDGE = 16;
 
 function canvasClamp(value, low, high) {
   return Math.min(high, Math.max(low, value));
@@ -12024,10 +12027,23 @@ function canvasPanelOpen() {
 
 // -- the floating window's geometry ----------------------------------------
 
+function canvasMaxWidth(pinned = canvasPrefs.pinned) {
+  const vw = window.innerWidth;
+  if (pinned) {
+    // A pinned window may take the right margin and then the space beside the
+    // chat, but never squeeze the chat below its minimum (D173).
+    return Math.max(
+      CANVAS_MIN_W,
+      Math.min(vw - CANVAS_EDGE * 2, vw - CANVAS_GAP - CANVAS_MIN_CHAT),
+    );
+  }
+  return Math.max(320, vw - CANVAS_EDGE * 2);
+}
+
 function defaultCanvasRect() {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const maxW = Math.max(320, vw - CANVAS_EDGE * 2);
+  const maxW = canvasMaxWidth();
   const maxH = Math.max(300, vh - CANVAS_EDGE * 2);
   const width = canvasClamp(vw * 0.44, Math.min(430, maxW), Math.min(600, maxW));
   const height = canvasClamp(vh - 94, Math.min(420, maxH), Math.min(670, maxH));
@@ -12043,20 +12059,26 @@ function fitCanvasRect() {
   };
 }
 
-function clampCanvasRect(rect = {}) {
+function clampCanvasRect(rect = {}, { pinned = canvasPrefs.pinned } = {}) {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const fallback = defaultCanvasRect();
-  const maxW = Math.max(320, vw - CANVAS_EDGE * 2);
+  const maxW = canvasMaxWidth(pinned);
   const maxH = Math.max(300, vh - CANVAS_EDGE * 2);
   const width = canvasClamp(Number.isFinite(rect.width) ? rect.width : fallback.width,
     Math.min(CANVAS_MIN_W, maxW), maxW);
   const height = canvasClamp(Number.isFinite(rect.height) ? rect.height : fallback.height,
     Math.min(CANVAS_MIN_H, maxH), maxH);
-  const left = Number.isFinite(rect.left) ? rect.left : fallback.left;
   const top = Number.isFinite(rect.top) ? rect.top : fallback.top;
+  const left = pinned
+    ? Math.max(CANVAS_EDGE, vw - width - CANVAS_GAP)
+    : canvasClamp(
+      Number.isFinite(rect.left) ? rect.left : fallback.left,
+      CANVAS_EDGE,
+      Math.max(CANVAS_EDGE, vw - width - CANVAS_EDGE),
+    );
   return {
-    left: canvasClamp(left, CANVAS_EDGE, Math.max(CANVAS_EDGE, vw - width - CANVAS_EDGE)),
+    left,
     top: canvasClamp(top, CANVAS_EDGE, Math.max(CANVAS_EDGE, vh - height - CANVAS_EDGE)),
     width,
     height,
@@ -12076,6 +12098,32 @@ function readCanvasRect() {
     : clampCanvasRect(canvasPrefs.rect || defaultCanvasRect());
 }
 
+// The chat column is centred in the page, so it already owns a right margin:
+// the space between the column's edge and the window edge. A pinned canvas
+// spends that margin first and only reserves padding for the overflow beyond
+// it (D173). `#context` is the widest chat column, so clearing it clears the
+// transcript and composer too.
+function canvasChatMeasure() {
+  const measured = parseFloat(getComputedStyle($("context")).maxWidth);
+  return Number.isFinite(measured) && measured > 0 ? measured : 0;
+}
+
+function canvasLaneFor(width) {
+  const vw = window.innerWidth;
+  const measure = canvasChatMeasure();
+  const needed = width + CANVAS_GAP * 2;
+  if (!measure) return Math.max(0, needed - CANVAS_CHAT_EDGE);
+  const baseRight = Math.max(CANVAS_CHAT_EDGE, (vw - measure) / 2);
+  // `padding-right` shifts a centred column by half the padding, hence 2x.
+  let lane = Math.max(0, 2 * (needed - baseRight));
+  // Once the column is narrower than its measure it sits CANVAS_CHAT_EDGE
+  // from the body edge and the centering cancels out.
+  if (vw - lane < measure + CANVAS_CHAT_EDGE * 2) {
+    lane = Math.max(0, needed - CANVAS_CHAT_EDGE);
+  }
+  return lane;
+}
+
 function applyCanvasGeometry(rect, { lane = true } = {}) {
   if (!CANVAS_WIDE.matches) return;
   const panel = $("canvas-panel");
@@ -12084,12 +12132,13 @@ function applyCanvasGeometry(rect, { lane = true } = {}) {
   panel.style.width = `${Math.round(rect.width)}px`;
   panel.style.height = `${Math.round(rect.height)}px`;
   // Only a pinned window reserves the lane; an unpinned one floats over the
-  // chat and resizing it leaves the chat's margins alone (D172).
+  // chat and resizing it leaves the chat's margins alone (D172, D173).
   const reserve = lane && canvasPrefs.pinned;
   document.body.style.setProperty(
     "--canvas-lane",
-    reserve ? `${Math.round(rect.width) + CANVAS_LANE_GAP}px` : "0px",
+    reserve ? `${Math.round(canvasLaneFor(rect.width))}px` : "0px",
   );
+  document.body.classList.toggle("canvas-pinned", Boolean(canvasPrefs.pinned && !canvasFit));
 }
 
 function layoutCanvasWindow() {
@@ -12101,12 +12150,15 @@ function layoutCanvasWindow() {
 function canvasViewportChanged() {
   canvasDrag = null;
   canvasResize = null;
-  document.body.classList.remove("canvas-moving");
+  canvasDockArmed = false;
+  document.body.classList.remove("canvas-moving", "canvas-dock-armed");
+  $("canvas-dock-hint").classList.add("hidden");
   const panel = $("canvas-panel");
   if (!CANVAS_WIDE.matches) {
     canvasFit = null;
     for (const key of ["left", "top", "width", "height"]) panel.style.removeProperty(key);
     document.body.style.removeProperty("--canvas-lane");
+    document.body.classList.remove("canvas-pinned");
   } else if (document.body.classList.contains("canvas-open")) {
     layoutCanvasWindow();
   }
@@ -12135,18 +12187,42 @@ function paintCanvasPin() {
   const pinned = canvasPrefs.pinned;
   pin.classList.toggle("on", pinned);
   pin.setAttribute("aria-pressed", String(pinned));
-  const label = pinned ? "Unpin canvas" : "Pin canvas to the side";
+  const label = pinned ? "Unpin canvas" : "Pin canvas to the right";
   pin.title = label;
   pin.setAttribute("aria-label", label);
+  $("canvas-head").title = pinned
+    ? "Pinned to the right edge — unpin to move"
+    : "Drag to move";
+}
+
+function setCanvasPinned(pinned, { animate = true } = {}) {
+  // A small-window sheet has no side lane; pinning is a wide-window control.
+  if (!CANVAS_WIDE.matches || canvasPrefs.pinned === pinned) return;
+  canvasPrefs.pinned = pinned;
+  if (!canvasFit) {
+    const current = document.body.classList.contains("canvas-open")
+      ? readCanvasRect()
+      : (canvasPrefs.rect || defaultCanvasRect());
+    canvasPrefs.rect = clampCanvasRect(current);
+  }
+  saveCanvasPrefs();
+  paintCanvasPin();
+  if (document.body.classList.contains("canvas-open")) {
+    if (animate) {
+      document.body.classList.add("canvas-anim");
+      window.clearTimeout(canvasAnimTimer);
+      canvasAnimTimer = window.setTimeout(
+        () => document.body.classList.remove("canvas-anim"),
+        260,
+      );
+    }
+    layoutCanvasWindow();
+  }
 }
 
 function toggleCanvasPin() {
-  // A small-window sheet has no side lane; pinning is a wide-window control.
   if (!CANVAS_WIDE.matches) return;
-  canvasPrefs.pinned = !canvasPrefs.pinned;
-  saveCanvasPrefs();
-  paintCanvasPin();
-  if (document.body.classList.contains("canvas-open")) layoutCanvasWindow();
+  setCanvasPinned(!canvasPrefs.pinned);
 }
 
 function paintCanvasChrome() {
@@ -12155,11 +12231,6 @@ function paintCanvasChrome() {
   $("canvas-title").textContent = has ? state.title : "";
   $("canvas-title").title = has ? state.title : "";
   $("canvas-title").classList.toggle("hidden", !has);
-  $("canvas-foot").classList.toggle("hidden", !has);
-  $("canvas-foot-text").textContent = has
-    ? `Generated HTML · ${state.interactive ? "interactive" : "static"}` +
-      ` · revision ${state.revision}`
-    : "";
   const source = $("canvas-source");
   source.disabled = !has;
   $("canvas-reload").disabled = !has;
@@ -12235,7 +12306,10 @@ function showCanvasWindow() {
 // the next auto-open; a model-requested hide leaves the preference available.
 function minimizeCanvas(user = false, { persist = true } = {}) {
   canvasOpenSeq += 1;
-  document.body.classList.remove("canvas-open", "canvas-moving");
+  canvasDockArmed = false;
+  document.body.classList.remove(
+    "canvas-open", "canvas-moving", "canvas-anim", "canvas-pinned", "canvas-dock-armed");
+  $("canvas-dock-hint").classList.add("hidden");
   $("canvas-panel").classList.add("hidden");
   $("canvas-scrim").classList.add("hidden");
   detachCanvasFrame();
@@ -12657,13 +12731,15 @@ function toggleCanvasFit() {
 // that only moves between pointerdown and pointerup.
 const canvasHead = $("canvas-head");
 canvasHead.addEventListener("pointerdown", (event) => {
-  if (!CANVAS_WIDE.matches || canvasFit || event.button !== 0 || event.target.closest("button")) return;
+  if (!CANVAS_WIDE.matches || canvasFit || canvasPrefs.pinned) return;
+  if (event.button !== 0 || event.target.closest("button")) return;
   canvasDrag = {
     id: event.pointerId,
     x: event.clientX,
     y: event.clientY,
     rect: readCanvasRect(),
   };
+  canvasDockArmed = false;
   document.body.classList.add("canvas-moving");
   event.preventDefault();
 });
@@ -12674,12 +12750,16 @@ canvasHead.addEventListener("dblclick", (event) => {
 $("canvas-panel").querySelectorAll(".canvas-resize").forEach((handle) => {
   handle.addEventListener("pointerdown", (event) => {
     if (!CANVAS_WIDE.matches || event.button !== 0) return;
+    const dir = handle.dataset.dir || "";
+    // Pinned, the right edge is anchored to the margin; only the chat-side
+    // edge and the top/bottom resize it (D173).
+    if (canvasPrefs.pinned && dir.includes("e")) return;
     // Resizing a fitted window starts a new geometry, so the old fitted state
     // must not be restored by a later double-click.
     canvasFit = null;
     canvasResize = {
       id: event.pointerId,
-      dir: handle.dataset.dir || "",
+      dir,
       x: event.clientX,
       y: event.clientY,
       rect: readCanvasRect(),
@@ -12698,13 +12778,19 @@ window.addEventListener("pointermove", (event) => {
       top: canvasDrag.rect.top + event.clientY - canvasDrag.y,
     });
     applyCanvasGeometry(moved);
+    // Dropping a floating window near the right edge arms a dock; releasing
+    // pins it into the right margin (D173).
+    canvasDockArmed = moved.left + moved.width >= window.innerWidth - 40;
+    document.body.classList.toggle("canvas-dock-armed", canvasDockArmed);
+    $("canvas-dock-hint").classList.toggle("hidden", !canvasDockArmed);
     return;
   }
   if (!canvasResize || event.pointerId !== canvasResize.id) return;
   const drag = canvasResize;
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const maxW = Math.max(320, vw - CANVAS_EDGE * 2);
+  const pinned = canvasPrefs.pinned;
+  const maxW = canvasMaxWidth(pinned);
   const maxH = Math.max(300, vh - CANVAS_EDGE * 2);
   const minW = Math.min(CANVAS_MIN_W, maxW);
   const minH = Math.min(CANVAS_MIN_H, maxH);
@@ -12727,21 +12813,30 @@ window.addEventListener("pointermove", (event) => {
     top = canvasClamp(drag.rect.top + dy, CANVAS_EDGE, Math.max(CANVAS_EDGE, bottom - minH));
     height = bottom - top;
   }
+  if (pinned) {
+    width = canvasClamp(width, minW, maxW);
+    left = Math.max(CANVAS_EDGE, vw - width - CANVAS_GAP);
+    top = canvasClamp(top, CANVAS_EDGE, Math.max(CANVAS_EDGE, vh - height - CANVAS_EDGE));
+  }
   applyCanvasGeometry({ left, top, width, height });
 });
 
 function endCanvasPointer(event) {
-  const active = (canvasDrag && event.pointerId === canvasDrag.id)
-    || (canvasResize && event.pointerId === canvasResize.id);
+  const wasDrag = Boolean(canvasDrag && event.pointerId === canvasDrag.id);
+  const active = wasDrag || (canvasResize && event.pointerId === canvasResize.id);
   if (!active) return;
   canvasDrag = null;
   canvasResize = null;
-  document.body.classList.remove("canvas-moving");
+  document.body.classList.remove("canvas-moving", "canvas-dock-armed");
+  $("canvas-dock-hint").classList.add("hidden");
+  const dock = wasDrag && canvasDockArmed && event.type === "pointerup";
+  canvasDockArmed = false;
   if (CANVAS_WIDE.matches && canvasPanelOpen()) {
-    const rect = readCanvasRect();
+    const rect = clampCanvasRect(readCanvasRect());
     canvasPrefs.rect = rect;
     saveCanvasPrefs();
-    applyCanvasGeometry(rect);
+    if (dock && !canvasPrefs.pinned) setCanvasPinned(true);
+    else applyCanvasGeometry(rect);
   }
 }
 
