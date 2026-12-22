@@ -282,7 +282,7 @@
             let
               contractsPackage = pkgs.python312Packages.buildPythonPackage {
                 pname = "neuman-contracts";
-                version = "0.5.2";
+                version = "0.6.0";
                 src = "${self}/contracts";
                 format = "pyproject";
                 nativeBuildInputs = [ pkgs.python312Packages.setuptools ];
@@ -292,7 +292,7 @@
             in
             pkgs.python312Packages.buildPythonApplication {
               pname = "neuman-server";
-              version = "0.5.2";
+              version = "0.6.0";
               src = "${self}/neuman-server";
               format = "pyproject";
               nativeBuildInputs = [ pkgs.python312Packages.setuptools ];
@@ -374,7 +374,7 @@
           # a machine that does not run one.
           neuman-admin = pkgs.python312Packages.buildPythonApplication {
             pname = "neuman-admin";
-            version = "0.5.2";
+            version = "0.6.0";
             src = "${self}/neuman-admin";
             format = "pyproject";
             nativeBuildInputs = [ pkgs.python312Packages.setuptools ];
