@@ -34,7 +34,7 @@ key and names its delete behaviour; **bold** marks the primary key.
 | `policy_grants` | **(`group_name`, `role`)** | `created_at` TSTZ | Which groups hold which roles. A group with no members is inert. Who granted it is the audit chain's to record. |
 | `agent_sessions` | **`id`** TEXT | `account_id` → `accounts` RESTRICT, `title` TEXT, `created_at` TSTZ, `closed_at` TSTZ, `removed_at` TSTZ, `pinned_at` TSTZ, `read_at` TSTZ, `task_run_id` TEXT, `task_id` → `tasks` SET NULL, `workspace` TEXT, `workspace_machine` TEXT | One row per conversation — what the rail shows — or per task agent step, when `task_run_id` names its run; chat's reads leave those out (D99). `task_id` anchors a Tasks workspace chat to its task; the conversation still appears on the rail, and deleting the task leaves it as an ordinary chat (D167). `workspace` and `workspace_machine` anchor a workspace chat to that workspace on one computer, set together or both null (D168, D174 — including the built-in `tasks` overview chat); the conversation still appears on the rail. `read_at` is the owner's read watermark: a reply newer than it is unread, and opening the session moves it. Indexed by `(account_id, created_at DESC)`, partially on `(task_id, account_id)` for visible task chats, and partially on `(workspace, workspace_machine, account_id)` for visible workspace chats. |
 | `session_branches` | **`id`** TEXT | `session_id` → `agent_sessions` CASCADE, `forked_from` TEXT, `forked_from_seq` BIGINT, `inherited_event_count` BIGINT `0`, `created_at` TSTZ, `machine` TEXT NOT NULL, `working_dir` TEXT, `attachments` JSONB `[]`, `tool_selection` JSONB NULL, `model` TEXT, `reasoning` TEXT, `approval` TEXT, UNIQUE (`session_id`, `id`) | One transcript inside a session: the settings its next turn runs with, and what a fork creates. `machine` is where a turn dispatches (D112) and is required: an upgrade from a database written before it needs one statement, named in the error (0004). Indexed by `(session_id, created_at)`. |
-| `session_events` | **(`branch_id`, `seq`)** | `session_id` TEXT, `branch_id` → (`session_id`, `id`) of `session_branches` CASCADE, `ts` TSTZ, `kind` TEXT, `message_id` TEXT, `payload` JSONB, `redactions` JSONB | The append-only log of one branch — every model-visible request and output. Indexed by `(branch_id, kind)` and `(session_id, ts DESC)`. |
+| `session_events` | **(`branch_id`, `seq`)** | `session_id` TEXT, `branch_id` → (`session_id`, `id`) of `session_branches` CASCADE, `ts` TSTZ, `kind` TEXT, `message_id` TEXT, `payload` JSONB, `redactions` JSONB | The append-only log of one branch — every model-visible request and output. Indexed by `(branch_id, kind)`, `(session_id, ts DESC)`, and partially on `(session_id, ts DESC)` where `kind = 'user_message'` for the active rail's order key (0012, D175). |
 | `session_images` | **`sha256`** TEXT | `media_type` TEXT, `data` BYTEA, `created_at` TSTZ | The one copy of each image's bytes, content-addressed. No foreign key: one picture may be referenced by several sessions. |
 | `session_image_refs` | **(`session_id`, `sha256`)** | `session_id` → `agent_sessions` CASCADE | The reference graph that roots each image. An image is collected only when no row names it. Indexed by `sha256`. |
 | `session_search` | **`session_id`** → `agent_sessions` CASCADE | `document` TSVECTOR, `body` TEXT | A derived, rebuildable full-text view over what was *said* in a session. GIN on `document`. |
@@ -89,7 +89,7 @@ is the revocation (D17). There is no home either: the client reports the home
 
 It also carries what the person chose for themselves: the client palette,
 whether reasoning is folded (D53), how long a session stays in the account's
-working set after it is last looked at (D63), their own standing instructions
+working set after it goes idle (D63, D175), their own standing instructions
 for the model (D65), the model, reasoning level and tools a new conversation
 starts with (D50, D120), and the keyboard shortcuts they changed in the chat
 window (D126). None of that is governed state — it grants nothing, and the
@@ -183,12 +183,14 @@ carries `workspace` and `workspace_machine` for an extension workspace on one
 computer, because that workspace's data lives on that computer and the branch's
 tools run there (D168).
 
-`read_at` is what the account has looked at, and it does two jobs because they
-are one fact: a reply newer than it is **unread**, and opening the session moves
-it, so the same row keeps the session in the working set for the account's
-`active_minutes` (D63). It is a column rather than a browser flag because
-reading on one device has to clear the badge on another — and because the rail's
-membership and order are the account's, not a window's.
+`read_at` is what the account has looked at, and it does more than one job
+because they are one fact: a reply newer than it is **unread**, opening the
+session moves it, and it is both the floor of the idle window and the opening
+half of the active order key (D63, D175). The other half of the order key is
+the newest `user_message` in the session's log, which is what makes agent
+activity leave the row in place. It is a column rather than a browser flag
+because reading on one device has to clear the badge on another — and because
+the rail's membership, idle clock and order are the account's, not a window's.
 
 `removed_at` is the owner taking the conversation off the rail. There is no
 un-remove, and it is the predicate `session purge --removed` reads (D147): the

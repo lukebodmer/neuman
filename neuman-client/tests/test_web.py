@@ -8057,10 +8057,12 @@ def test_the_rail_draws_the_cores_working_set_and_never_doubles_a_row():
     assert "activeRows" in drawn, "the rail stopped asking the core for the working set"
     assert re.search(r"bySession\.set\(row\.id,", drawn), "the core's rows are not keyed"
     assert "group.views.push(view)" in drawn, "a view here is not folded into its row"
-    # And the order is the conversation's, not this window's last touch.
-    assert "b.lastActivity - a.lastActivity" in drawn, (
-        "the rail orders by when a row was opened"
+    # Order is the person's last input (core `last_input` or a local open/send),
+    # never agent activity (D63, D175).
+    assert "b.lastInput - a.lastInput" in drawn, (
+        "the rail is not ordered by the person's last input"
     )
+    assert "last_input" in drawn, "the core's order key is not read"
 
 
 def test_the_working_set_poll_is_silent_while_the_window_is_hidden():
@@ -9207,3 +9209,201 @@ def test_every_icon_is_a_named_symbol_in_one_sprite():
         assert f'href="#{name}"' in haystack or f'"{short}"' in haystack, (
             f"{name} is in the sprite but no call site names it"
         )
+
+
+def test_the_composer_choosers_arrow_walk_from_the_value_in_force():
+    """A chooser opens on its current row, arrows walk rows, Enter activates (D175).
+
+    The chooser already owned its keyboard (D123); the chip menus did not, so a
+    shortcut opened the card with focus on its first button and the arrows did
+    nothing. The rows are real buttons, so Enter is their own activation; the
+    one checkbox case (a built-in tool) gets the same confirm key explicitly.
+    """
+
+    script = (WEB / "neuman.js").read_text()
+
+    rows = re.search(r"const POPOVER_ARROW_ROWS = \[(.*?)\n\];", script, re.S)
+    assert rows, "POPOVER_ARROW_ROWS is gone"
+    for panel in (
+        "approval-menu",
+        "reasoning-menu",
+        "machine-menu",
+        "branch-menu",
+        "models",
+        "jobs-menu",
+        "tools-menu",
+    ):
+        assert f'"{panel}"' in rows.group(1), f"{panel} has no arrow-key rows"
+
+    focus = re.search(r"function focusShortcutSurface\(action\) \{.*?\n\}", script, re.S)
+    assert focus, "focusShortcutSurface() is gone"
+    body = focus.group(0)
+    assert ".pop-row.current:not([disabled])" in body, (
+        "a shortcut still opens on the first row instead of the current value"
+    )
+    assert body.index(".pop-row.current:not([disabled])") < body.index(
+        "button:not([disabled])"
+    ), "the generic first-control fallback beats the current row"
+
+    walker = re.search(
+        r"// Arrow-key navigation inside whichever composer card is open\..*?\n\}, true\);",
+        script,
+        re.S,
+    )
+    assert walker, "the popover arrow handler is gone"
+    body = walker.group(0)
+    for key in ('"ArrowDown"', '"ArrowUp"', '"Home"', '"End"', '"Enter"'):
+        assert key in body, f"the popover arrow handler ignores {key}"
+    assert "cwd-menu" in body and "attach-menu" in body, (
+        "the arrow handler does not yield to the choosers, which own their arrows"
+    )
+    assert 'classList.contains("current")' in body, (
+        "a click-opened menu does not start its keyboard walk on the current value"
+    )
+    assert "focusPopoverRow(items[start])" in body
+    assert "focusPopoverRow(items[next])" in body
+    assert "event.preventDefault()" in body and "event.stopPropagation()" in body
+    assert 'event.target.closest(".tool-toolkit-switch")' in body, (
+        "the popover handler steals the toolkit grid's reorder arrows (D169)"
+    )
+    assert 'event.target.matches(".tool-row input")' in body, (
+        "Enter does not toggle a focused built-in tool checkbox"
+    )
+
+    helper = re.search(r"function focusPopoverRow\(target\) \{.*?\n\}", script, re.S)
+    assert helper, "focusPopoverRow() is gone"
+    assert "scrollIntoView" in helper.group(0), (
+        "a keyboard walk can leave the highlighted row out of the scrolling card"
+    )
+    for fn in ("chooseApproval", "chooseReasoning", "switchMachine", "switchBranch"):
+        block = re.search(rf"function {fn}\(.*?\n\}}", script, re.S)
+        if not block:
+            block = re.search(rf"async function {fn}\(.*?\n\}}", script, re.S)
+        assert block, f"{fn}() is gone"
+        assert 'focusPopoverOpener("' in block.group(0), (
+            f"{fn} drops focus on a hidden row instead of returning it to its chip"
+        )
+
+
+def test_redrawing_the_model_panel_keeps_the_keyboard_row():
+    """GPU samples repaint the panel; a keyboard user must stay on their row.
+
+    The watch long-polls and `loadModelState` rebuilds `#models` on every new
+    sample, which would drop focus after a few seconds of arrowing. Preserve the
+    row (and an Unload action) by its model name across the redraw (D175).
+    """
+
+    script = (WEB / "neuman.js").read_text()
+    render = re.search(r"function renderModelPanel\(body\) \{.*?\n\}", script, re.S)
+    assert render, "renderModelPanel() is gone"
+    body = render.group(0)
+    assert "document.activeElement" in body, "the redraw does not remember focused row"
+    assert "focusPopoverRow(target)" in body, "the redraw does not restore keyboard focus"
+    assert '".model-unload"' in body and '".model-pick"' in body
+    chat = re.search(r"function chatRow\(model\) \{.*?\n\}", script, re.S)
+    assert chat and "dataset.model = model.name" in chat.group(0)
+
+
+def test_the_rail_middle_is_a_recessed_well_between_fixed_ends():
+    """The scrollable middle is visibly behind the fixed head and foot (D175).
+
+    Two hairlines alone let a long list look as if it started and stopped at the
+    panel's controls. The middle now takes a darker inset surface and inner
+    shadows, and the fixed ends cast outward shadows over it.
+    """
+
+    styles = (WEB / "neuman.css").read_text()
+
+    middle = re.search(r"#sessions-list\s*\{([^}]*)\}", styles, re.S)
+    assert middle, "#sessions-list has no rule"
+    rule = middle.group(1)
+    assert "background: color-mix(in srgb, var(--surface-inset)" in rule, (
+        "the scrolling middle has no recessed ground"
+    )
+    assert "inset 0 16px" in rule and "inset 0 -16px" in rule, (
+        "the middle has no inner shadows from the fixed ends"
+    )
+    for ident in ("#sessions-head", "#sessions-foot"):
+        found = re.search(rf"{ident}\s*\{{([^}}]*)\}}", styles, re.S)
+        assert found, f"{ident} has no rule"
+        head = found.group(1)
+        assert "position: relative" in head and "z-index: 2" in head, (
+            f"{ident} cannot cast a shadow over the middle"
+        )
+        assert "box-shadow:" in head, f"{ident} casts no shadow onto the scrolling middle"
+
+
+def test_local_user_input_lifts_an_active_row_before_the_poll():
+    """Opening or sending moves the row at once; agent frames never do (D175).
+
+    The core's `last_input` is the authority, but the four-second poll would let
+    a click sit in the old order for a moment. The view stamps its own input and
+    the rail folds that stamp into the same order key; an agent frame updates the
+    state line in place and does not touch it.
+    """
+
+    script = (WEB / "neuman.js").read_text()
+
+    note = re.search(r"function noteUserInput\(view\) \{.*?\n\}", script, re.S)
+    assert note, "noteUserInput() is gone"
+    assert "view.lastInputAt = now" in note.group(0), "local input has no order stamp"
+
+    lift = re.search(r"function liftActiveView\(view\) \{.*?\n\}", script, re.S)
+    assert lift, "liftActiveView() is gone"
+    assert "activeGroups()" in lift.group(0) and "renderSessions()" in lift.group(0)
+
+    groups = re.search(r"function activeGroups\(\) \{.*?\n\}", script, re.S)
+    assert groups, "activeGroups() is gone"
+    drawn = groups.group(0)
+    assert "Date.parse(row.last_input ?? row.last_activity)" in drawn
+    assert "view.lastInputAt > group.lastInput" in drawn, (
+        "a local open or send is not folded into the core's order key"
+    )
+
+    started = re.search(r"function markTurnStarted\(view\) \{.*?\n\}", script, re.S)
+    assert started and "noteUserInput(view)" in started.group(0)
+    assert "liftActiveView(view)" in started.group(0)
+    show = re.search(r"function showView\(view\) \{.*?\n\}", script, re.S)
+    assert show and "noteUserInput(view)" in show.group(0)
+    assert "noteUserInput(steering)" in script and "noteUserInput(view)" in script
+
+    at = script.index("const signature = rows.map((row) =>")
+    signature = script[at : at + 500]
+    assert "signature" in signature and ".join(" in signature, (
+        "the working-set signature is gone"
+    )
+    assert "row.last_input" in signature, (
+        "a reorder on another window's input does not trigger a repaint"
+    )
+
+
+def test_an_idle_active_row_shows_the_cores_countdown():
+    """The idle timer is the core's figure, shown only on idle rows (D175).
+
+    Every window reads `idle_until` from `/api/active`; deriving it from a local
+    clock would let two windows disagree and a late-opened tab show the wrong
+    remaining time. `open`, running, needs-you and finished rows carry no timer,
+    and the 1-second tick touches only the text, never the row order.
+    """
+
+    script = (WEB / "neuman.js").read_text()
+    styles = (WEB / "neuman.css").read_text()
+
+    groups = re.search(r"function activeGroups\(\) \{.*?\n\}", script, re.S)
+    assert groups and "row.idle_until" in groups.group(0), (
+        "the core's idle_until is not read into the row"
+    )
+    row = re.search(r"function activeRow\(group\) \{.*?\n\}", script, re.S)
+    assert row and 'el("span", "idle-timer")' in row.group(0)
+    painter = re.search(r"function paintActiveRow\(sessionId\) \{.*?\n\}", script, re.S)
+    assert painter, "paintActiveRow() is gone"
+    body = painter.group(0)
+    assert 'info.word === "idle"' in body and "group.idleUntil" in body, (
+        "the countdown is not restricted to idle rows"
+    )
+    assert "timer.hidden = !showTimer" in body
+    assert "interfacePrefs.active_minutes > 0" in body
+    assert "function idleClock(until)" in script
+    tick = script[script.index("// The idle countdowns tick once a second") :]
+    assert "setInterval(() => {" in tick and 'querySelector(".idle-timer")' in tick
+    assert "#sessions .idle-timer" in styles, "the countdown has no styling"

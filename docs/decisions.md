@@ -1573,17 +1573,23 @@ Final until explicitly reversed here, with a new entry.
 
   **Active is the account's working set, and it is above Pinned.** A session is
   in it while a turn is running in it, while a reply is newer than the last time
-  somebody looked at it, or while it was opened or last had anything said or
-  done in it inside the window the account set — `active_minutes`, 30 by default
-  and 0 for keep nothing, labelled **Keep sessions active for**. Membership is
-  the core's answer, from `GET /api/active`, so every window and every device
-  draws the same list; this window contributes one word, `open`, for the session
-  it has on screen, and `idle` for the rest. That is not an arrangement of
-  history, which is what Pinned and the dates are, so it goes first. The row is
-  two lines: the title keeps the rail's width, and a state line beneath it
-  carries a dot, a word and what the turn is on. There is no clock — the row
-  says what is happening, and how long it has been happening was a counter
-  ticking at a row nobody was reading. `thinking` and `running` breathe in the
+  somebody looked at it, or for the window the account set — `active_minutes`,
+  30 by default and 0 for keep nothing, labelled **Keep sessions active for** —
+  after it went idle: the later of the last thing done in it and the last time it
+  was opened. A turn in flight does not age out while it runs; its final event
+  advances the clock when it ends. *Amended by D175.* Membership is the core's
+  answer, from `GET /api/active`, so every window and every device draws the
+  same list; this window contributes one word, `open`, for the session it has
+  on screen, and `idle` for the rest. That is not an arrangement of history,
+  which is what Pinned and the dates are, so it goes first. The row is two lines:
+  the title keeps the rail's width, and a state line beneath it carries a dot, a
+  word and what the turn is on. The one clock is on an `idle` row, right-aligned:
+  the time left before the account's window removes it from Active, sent by the
+  core as `idle_until` so every window shows the same figure. `open`, `running`,
+  `needs you` and `finished` carry no clock; how long a turn has been running is
+  answered by opening the session. *Amended by D175:* the earlier rule said
+  there was no clock at all, which kept a row from ticking at nothing, but left
+  the new idle-start boundary invisible. `thinking` and `running` breathe in the
   accent, `needs you` is amber and says what it is asking for, `finished` is
   green and reads `reply ready` until somebody reads it; the word carries every
   state, so the colour is never the only signal. The section heading carries the
@@ -1597,13 +1603,17 @@ Final until explicitly reversed here, with a new entry.
   on the transcript. So the badge and the heading can differ, by exactly the
   session the reader is looking at.
 
-  **The order is the conversation, not the opening.** A row sits where the last
-  thing said or done in it puts it, so clicking an old session adds it to the
-  working set without lifting it over the one being worked in. The clock that
-  keeps a session *in* the set is the later of that activity and `read_at`,
-  which is the opening; the clock that decides *where* it sits is activity
-  alone. Two clocks, because they answer two questions, and collapsing them was
-  what made the old rail a list of whatever had been clicked most recently.
+  **The order is the person's last input, not the conversation's progress.** A
+  row sits where the person last put it: the newer of their newest `user_message`
+  in it and `read_at`, which is opening it. Clicking an old session lifts it to
+  the top, and sending in it lifts it; a tool call, a response or a turn ending
+  never reorders rows, so two sessions working in the background keep the order
+  the person left them in. The clock that keeps a session *in* the set is
+  separate: it runs from the last thing done (`last_activity`) or opening
+  (`read_at`), so a long turn stays active while it runs and the idle window
+  starts when its final event lands. Two clocks, because they answer two
+  questions; collapsing them either let agent work reorder rows or started the
+  idle window at the last user message. *Amended by D175.*
 
   **Unread is the account's, like everything else here.** `read_at` is a
   watermark on the session row: a reply is unseen while a `response_final` in
@@ -5729,6 +5739,72 @@ Final until explicitly reversed here, with a new entry.
   run; the tasks overview session is visible in Chat like any workspace chat,
   and concurrent opens can race the find-before-create; and `task-runs` gains
   an internal column that is not part of the published `task-run` contract.
+
+- **D175 — Composer choosers walk with arrows from the value in force, the
+  rail's middle sits behind its fixed ends, and Active follows the person's
+  input.** *Amends D63; builds on D122, D126, D169 and D171.* Three related
+  adjustments to the chat window's controls.
+
+  **An open chooser takes the arrow keys and Enter.** Opening approval,
+  reasoning, model, machine, branch, running-command or tool rows with its
+  chord now focuses the row in force instead of the first control, so Up/Down
+  (and Home/End) walk the rows from where the choice already is and Enter
+  activates the focused row; Escape still closes and returns to the chip. The
+  rows are real buttons or checkboxes, so Enter is their native activation; a
+  built-in tool checkbox also takes Enter as toggle, and a pointer-opened card
+  parks focus on its current row on the first arrow. The two choosers keep their
+  own keyboard (D123) and a toolkit tile keeps its arrows for reordering the
+  grid (D169). Choosing a branch, machine, approval or reasoning level returns
+  focus to its chip; the model card preserves the focused model across its GPU
+  sample redraws. There is no footer hint row (D122): the focus ring moving down
+  the rows is the affordance, and a user who asks for arrows or Enter knows what
+  they do. **The cost:** one capture-phase keydown listener and a per-card list
+  of row selectors to keep in step; a toolkit tile's arrows remain grid reorder
+  rather than list movement, and a pointer-opened menu spends one arrow
+  finding the current row.
+
+  **The scrolling rail is a recessed middle.** `#sessions-list` takes
+  `color-mix(var(--surface-inset), var(--surface-sidebar))` and inner shadows at
+  its top and bottom, while `#sessions-head` and `#sessions-foot` are positioned
+  above it and cast outward shadows; the list reads as passing behind the fixed
+  ends rather than stopping at two hairlines. **Why:** a long list with only
+  border-top and border-bottom looked like one surface with lines drawn across
+  it, and the middle — the only scrolling part — needs to say it moves beneath
+  the controls. **The cost:** the rail now spends two surface levels instead of
+  one, a palette retuning `--surface-inset` retunes the rail's ground, and three
+  shadow declarations on one panel have to stay in that order. **Rejected: a
+  tint only**, which is easy to miss in a low-contrast dark palette, and **a
+  shadow only**, which on a neutral dark surface is almost invisible.
+
+  **Active's order is the person's input; its idle clock starts at idle.** The
+  working set orders by `last_input` — the newer of the newest `user_message`
+  in any branch and `read_at` — so opening a session or sending into it lifts
+  the row, and background thinking, tool calls, responses and turn ends never
+  trade places. Membership keeps the separate clock it already had: a live
+  turn (`running` ids handed to the same query, so it gets the same derived
+  fields and works at a window of zero) or `last_activity`/`read_at` inside the
+  account's window; because a turn's final event advances `last_activity`, the
+  idle window starts when it goes idle rather than at the user message that
+  began it. `GET /api/active` adds `last_input` and `idle_until` beside
+  `last_activity`; the client folds a local open/send stamp into the same order
+  key so the row moves before the next poll, and shows a quiet `m:ss` countdown
+  on `idle` rows only. Migration `0012` adds a partial index on
+  `session_events (session_id, ts DESC) WHERE kind = 'user_message'` so the
+  order key is one index probe after a long turn. **Why:** two sessions doing
+  background work used to swap places each time either took a step, which read
+  as the rail rearranging under the reader, and a timeout that already starts
+  when a turn ends should be visible as such. **The cost:** two clocks and two
+  derived fields instead of one; the extra write-side index; `read_at` now
+  expresses both "last looked at" and the floor of the idle window, so a session
+  left open for the whole window can expire sooner after leaving than one opened
+  and left immediately; and the countdown reverses D63's "no clock" rule. The
+  client's local stamp and the core's `read_at` can differ for one poll while a
+  switch is in flight, which is the safe direction (this window moves first).
+  **Rejected: sorting by `last_activity` and debouncing repaints.** The clock
+  would still move on every tool call and the row would still jump whenever the
+  debounce expired; the right answer is a different order key. **Rejected: a
+  timer derived only in the browser.** Two windows would show different figures
+  and a tab opened late would compute the wrong remaining time.
 
 ## Platform ground truth
 

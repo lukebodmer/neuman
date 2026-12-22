@@ -979,9 +979,13 @@
      rail hidden behind the transcript must not stay in the tab order. */
   body.rail-collapsed #sessions { display: none; }
 
-  /* The brand and the controls that act on the list. */
-  #sessions-head { display: flex; flex-direction: column; gap: 8px;
-    padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  /* The brand and the controls that act on the list. `position: relative` and
+     the shadow put the fixed head above the scrolling middle below it; without
+     a z-index its shadow would paint under the list. */
+  #sessions-head { position: relative; z-index: 2; display: flex;
+    flex-direction: column; gap: 8px;
+    padding: 10px 12px; border-bottom: 1px solid var(--line);
+    box-shadow: 0 12px 18px -12px rgb(var(--shadow) / 0.7); }
   #sessions-brand { font-size: 15px; font-weight: 600; letter-spacing: 0.02em; }
   /* The rail's primary act, and not a filled one. The accent fill made it the
      loudest thing in the panel — every other control here is a hairline and
@@ -1047,14 +1051,27 @@
   #sessions-sort-menu button[aria-checked="true"]::before {
     background: var(--accent); border-color: var(--accent);
   }
-  /* The rows scroll; the head does not. */
-  #sessions-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 0; }
+  /* The rows scroll; the head does not. The middle is a well below the fixed
+     ends (`--surface-inset`, the same surface as an input), with inner shadows
+     from the head and foot cast over its edges so it reads as passing behind
+     them rather than stopping at two hairlines (D171, D175). The cost: the rail
+     now spends two surface levels instead of one, and a palette that retunes
+     `--surface-inset` also retunes the rail's ground. */
+  #sessions-list {
+    flex: 1; min-height: 0; overflow-y: auto; padding: 4px 0;
+    background: color-mix(in srgb, var(--surface-inset) 84%, var(--surface-sidebar));
+    box-shadow:
+      inset 0 16px 16px -14px rgb(var(--shadow) / 0.7),
+      inset 0 -16px 16px -14px rgb(var(--shadow) / 0.7);
+  }
 
   /* An administrator's way out to the appliance (D91). Dim until hovered, as
      Back to chat is at the other end of the trip: it is a door, not an act on
      the list, and it should not compete with the rows above it. */
-  #sessions-foot { padding: 6px 8px; border-top: 1px solid var(--line);
-    display: flex; flex-direction: column; gap: 2px; }
+  #sessions-foot { position: relative; z-index: 2; padding: 6px 8px;
+    border-top: 1px solid var(--line);
+    display: flex; flex-direction: column; gap: 2px;
+    box-shadow: 0 -12px 18px -12px rgb(var(--shadow) / 0.7); }
   /* A workspace row is a drag grip and the switch itself. The grip is always
      visible, quiet until hovered or focused, so a person can grab the row
      without hunting for a hidden handle (D163). */
@@ -1286,7 +1303,9 @@
      the title keeps the rail's full width and the state sits underneath it,
      where it does not compete with the title for the one scarce axis in a
      16rem column. The dot is the glance; the word is the same fact for anyone
-     who cannot see the colour. No clock: nothing here changes second to second. */
+     who cannot see the colour. The idle countdown is the one clock here, and it
+     belongs to `idle` rows alone: it says how long the account's window has left
+     after the session went idle (D175). */
   #sessions .group .group-note {
     margin-left: auto; min-width: 0; color: var(--dim);
     text-transform: none; letter-spacing: 0;
@@ -1326,6 +1345,15 @@
   #sessions .state-detail {
     min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     color: var(--dim); opacity: 0.78;
+  }
+  /* The remaining idle window, right-aligned and quiet. Tabular figures keep the
+     countdown from jittering the word as the seconds tick. */
+  #sessions .idle-timer {
+    margin-left: auto; flex: none; padding-left: 4px;
+    color: var(--dim); opacity: 0.82;
+    font: 10px/1.2 ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
   #sessions .row.state-thinking .live-dot,
   #sessions .row.state-tool .live-dot {
@@ -3204,7 +3232,15 @@
     font: inherit; text-align: left; cursor: pointer;
   }
   .pop-row:hover:not(:disabled) { background: var(--hover); }
-  .pop-row:focus-visible { background: var(--hover); outline: none; }
+  /* A ring on the focused row, distinct from the faint wash on the current
+     value: arrow-key navigation in a popover opens on the current row and
+     moves this ring down the list (D175). Kept as `box-shadow` so the row's
+     border stays transparent and the ring cannot shift the text. */
+  .pop-row:focus-visible {
+    background: var(--hover); outline: none;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, var(--line));
+  }
+  .pop-row.current:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
   .pop-row:disabled { opacity: 0.45; cursor: default; }
   .pop-row:disabled:hover { background: none; }
   .pop-mark {
@@ -3238,6 +3274,7 @@
     cursor: pointer;
   }
   .pop-action:hover:not(:disabled) { border-color: var(--accent); color: var(--text); }
+  .pop-action:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
   .pop-action:disabled { opacity: 0.5; cursor: default; }
 
   /* "Current" is the same mark in every list: a faint accent wash, accent ink,

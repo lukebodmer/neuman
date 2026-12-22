@@ -280,13 +280,17 @@ async def _active(request: Request) -> Response:
     `idle`, `running`, `needs you` or `finished` — the same in every window
     (D63).
 
-    In this order: newest activity first. `read_at` is not part of it, so
-    clicking an old session puts it in the working set without lifting it over
-    the one being worked in.
+    In this order: the person's last input — their newest message or opening the
+    session (`last_input`). Agent activity does not reorder rows, so two
+    sessions working in the background no longer trade places as each thinks or
+    calls a tool. The idle window still runs from the last thing done in the
+    session (`last_activity`), which starts when a turn ends, not from the user
+    message that began it (D175).
 
-    A turn running *now* is added from the in-memory registry rather than found
-    by the query, so it is present whatever the account's window says —
-    including a window of zero, where the query matches nothing.
+    A turn running *now* comes from the in-memory registry and is handed to the
+    query, so it is present whatever the account's window says — including a
+    window of zero, where the cutoff alone would match nothing — and carries the
+    same derived fields and order key as every other row.
 
     What this deliberately does not say: which window holds a transcript, or
     what the turn has done step by step. Those arrive as frames on the socket
@@ -310,10 +314,6 @@ async def _active(request: Request) -> Response:
         except Unauthorized as exc:
             return JSONResponse({"error": exc.reason}, status_code=exc.status)
 
-        store = AgentSessionStore(conn)
-        cutoff = datetime.now(UTC) - timedelta(minutes=principal.active_minutes)
-        rows = list(await store.active_for_account(principal.account_id, cutoff=cutoff))
-
         # One entry per session, and the most urgent branch wins when a fork is
         # running beside its source: the row can only say one thing.
         turns = services.live_turns(principal.account_id)
@@ -323,20 +323,17 @@ async def _active(request: Request) -> Response:
             if current is None or turn["state"] == "approval":
                 live[turn["session_id"]] = turn
 
-        # A session whose turn outlived the window is still active, and its row
-        # is what carries the title; scoped like every other read, because a
-        # session removed elsewhere must not come back as a row here.
-        known = {row.id for row in rows}
-        for session_id in live:
-            if session_id in known:
-                continue
-            row = await store.visible_to(session_id, principal.account_id)
-            if row is not None:
-                rows.append(row)
-                known.add(row.id)
+        store = AgentSessionStore(conn)
+        window = timedelta(minutes=principal.active_minutes)
+        cutoff = datetime.now(UTC) - window
+        rows = list(
+            await store.active_for_account(
+                principal.account_id, cutoff=cutoff, running=tuple(live)
+            )
+        )
 
         dated = sorted(
-            ((row.last_activity or row.created_at, row) for row in rows),
+            ((row.last_input or row.last_activity or row.created_at, row) for row in rows),
             key=lambda item: (item[0], item[1].id),
             reverse=True,
         )
@@ -344,6 +341,7 @@ async def _active(request: Request) -> Response:
         sessions = []
         for when, row in dated:
             turn = live.get(row.id)
+            activity = max(row.last_activity or row.created_at, row.read_at or row.created_at)
             sessions.append(
                 {
                     "id": row.id,
@@ -360,7 +358,16 @@ async def _active(request: Request) -> Response:
                     # an idle row's machine is a fact about the branch the open
                     # view already names (D118).
                     "machine": turn["machine"] if turn else None,
-                    "last_activity": when.isoformat(),
+                    "last_activity": (row.last_activity or row.created_at).isoformat(),
+                    # The active list's order key: the person's last message or
+                    # opening. Additive so older readers can keep using the
+                    # field they already know (D175).
+                    "last_input": when.isoformat(),
+                    # When an idle row leaves Active: the later of its last turn
+                    # activity and its opening plus the account's window. Sent
+                    # rather than derived in the browser so every window shows
+                    # the same figure; a running turn has no clock (D175).
+                    "idle_until": (activity + window).isoformat(),
                 }
             )
 

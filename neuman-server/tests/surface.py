@@ -118,9 +118,15 @@ class FakeAgentSessionRow:
     # real working-set query finds in the event log. A test sets it to make a
     # session unread; no route sets or reads it directly.
     replied_at: datetime | None = None
+    # The newest `user_message` event's timestamp, standing in for the real
+    # query's event-log subquery. Separate from `last_activity` (any event) so a
+    # test can make agent work recent without moving the person's input clock.
+    user_message_at: datetime | None = None
     # The listing's derived columns. The settings live on the branch now; the
     # session keeps only what the rail row shows and what names the conversation.
     last_activity: datetime | None = None
+    # Derived by `active_for_account`: newest user message or opening.
+    last_input: datetime | None = None
     pinned_at: datetime | None = None
     branch_count: int = 1
     open_branch_id: str | None = None
@@ -400,8 +406,16 @@ class FakeAgentSessions:
         row.read_at = datetime.now(UTC)
         return True
 
-    async def active_for_account(self, account_id: str, *, cutoff: datetime):
-        """Modelled on the real predicate: `read_at` or activity inside the window.
+    async def active_for_account(
+        self, account_id: str, *, cutoff: datetime, running: Sequence[str] = ()
+    ):
+        """Modelled on the real query: membership by idle clock, order by input.
+
+        Membership keeps a row whose last thing done (`last_activity`) or opening
+        (`read_at`) is inside the window, plus any session with a live turn
+        (`running`) whatever the window says. The order key is `last_input`: the
+        newest user message (`user_message_at`) or opening, so agent activity
+        does not reorder rows (D63, D175).
 
         `unread` is derived from the newest reply a test seeded (`replied_at`)
         rather than from a flag, because deriving it is what the real query
@@ -410,20 +424,35 @@ class FakeAgentSessions:
         `response_final` row the real query finds in the event log.
         """
 
+        live = set(running)
         rows = []
         for row in self.rows.values():
             if row.account_id != account_id or row.removed_at is not None or row.task_run_id:
                 continue
             if row.last_activity is None:
                 row.last_activity = row.created_at
-            activity = max(row.last_activity, row.read_at or row.created_at)
-            if activity < cutoff:
+            if row.user_message_at is None:
+                row.user_message_at = row.created_at
+            # A user message is itself an event, so the real `_LAST_ACTIVITY`
+            # includes it; the fake has to as well or a test that seeds only
+            # `user_message_at` would make the session accidentally stale.
+            activity = max(
+                row.last_activity,
+                row.read_at or row.created_at,
+                row.user_message_at,
+            )
+            if activity < cutoff and row.id not in live:
                 continue
+            row.last_input = max(
+                row.created_at,
+                row.read_at or row.created_at,
+                row.user_message_at,
+            )
             row.unread = row.replied_at is not None and (
                 row.read_at is None or row.replied_at > row.read_at
             )
             rows.append(row)
-        rows.sort(key=lambda row: (row.last_activity, row.id), reverse=True)
+        rows.sort(key=lambda row: (row.last_input, row.id), reverse=True)
         return rows
 
     async def counts_by_account(self, account_ids: Sequence[str]) -> dict[str, int]:

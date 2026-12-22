@@ -8,8 +8,8 @@ window's own.
 The store's SQL is modelled by the fake here (the server's suite fakes the
 connection; the real statement runs in the appliance VM test), so these assert
 the *contract* the route rests on: `read_at` and activity both keep a row, the
-order is the conversation rather than the opening, and a reply is unseen until
-the watermark passes it.
+order is the person's last input rather than agent progress, the idle clock runs
+from when the turn ended, and a reply is unseen until the watermark passes it.
 """
 
 from __future__ import annotations
@@ -71,37 +71,79 @@ def test_activity_inside_the_window_keeps_a_session_in_the_set(surface, client):
     assert stale.id not in ids
 
 
-def test_opening_a_session_keeps_it_in_the_set_without_making_it_recent(surface, client):
-    """`read_at` is the second clock: opening an old session keeps its row.
+def test_opening_a_session_keeps_it_in_the_set_and_lifts_it(surface, client):
+    """Opening an old session keeps its row and puts it at the top.
 
-    It does **not** move it in the order, which is the conversation's — that is
-    the next test. Here the point is only that a session you opened and did not
-    type into does not vanish the moment the window turns over.
+    `read_at` is both a membership floor (you just looked at it) and user input
+    for the order (D63, amended by D175). A session you opened and did not type
+    into therefore does not vanish when the window turns over, and it is the row
+    you most recently touched.
     """
 
     sign_in(surface, client)
+    worked = seed(surface, age=timedelta(minutes=20))
+    worked.user_message_at = datetime.now(UTC) - timedelta(minutes=20)
     old = seed(surface, age=timedelta(days=1), read=timedelta(minutes=1))
 
-    row = next(row for row in listed(client) if row["id"] == old.id)
+    rows = listed(client)
+    assert rows[0]["id"] == old.id, rows
+    row = next(row for row in rows if row["id"] == old.id)
     assert row["state"] == "idle", row
 
 
-def test_the_order_is_the_conversation_not_the_opening(surface, client):
-    """A just-opened old session sorts below one that was actually used recently.
+def test_the_order_follows_the_person_not_agent_activity(surface, client):
+    """Tool and turn activity must not trade two sessions' places.
 
-    Clicking a row must not lift it over the session being worked in: the order
-    is "when was anything last said or done here", and `read_at` is deliberately
-    not part of it.
+    A background session gets newer `last_activity` on every model step and tool
+    call; the order is the newer of the person's last message and opening, so it
+    stays below a session the person touched more recently until they touch it.
     """
 
     sign_in(surface, client)
-    old = seed(surface, age=timedelta(days=2))
-    old.last_activity = datetime.now(UTC) - timedelta(hours=3)
-    old.read_at = datetime.now(UTC)
-    recent = seed(surface, age=timedelta(minutes=20))
+    touched = seed(surface, age=timedelta(hours=1))
+    touched.user_message_at = datetime.now(UTC) - timedelta(minutes=5)
+    busy = seed(surface, age=timedelta(hours=2))
+    busy.user_message_at = datetime.now(UTC) - timedelta(minutes=30)
+    # Agent activity in the older-input session is the newest clock in the set.
+    busy.last_activity = datetime.now(UTC)
 
     ids = [row["id"] for row in listed(client)]
-    assert ids.index(recent.id) < ids.index(old.id), ids
+    assert ids.index(touched.id) < ids.index(busy.id), ids
+
+
+def test_sending_a_message_lifts_a_session(surface, client):
+    """User input is the order key: a new `user_message` moves the row up."""
+
+    sign_in(surface, client)
+    newer_open = seed(surface, age=timedelta(minutes=10))
+    newer_open.user_message_at = datetime.now(UTC) - timedelta(minutes=10)
+    older = seed(surface, age=timedelta(hours=1))
+    older.user_message_at = datetime.now(UTC) - timedelta(hours=1)
+
+    assert listed(client)[0]["id"] == newer_open.id
+    older.user_message_at = datetime.now(UTC)
+    assert listed(client)[0]["id"] == older.id
+
+
+def test_the_idle_clock_runs_from_when_the_turn_ended(surface, client):
+    """A long-turn session stays active for the window after it finishes.
+
+    Its last user message can be hours old while the turn ran; membership is
+    still keyed on the last thing done (`last_activity`), which advances when the
+    turn ends. The order key remains the old input, which is why the two clocks
+    are separate.
+    """
+
+    sign_in(surface, client)
+    row = seed(surface, age=timedelta(hours=3))
+    row.user_message_at = datetime.now(UTC) - timedelta(hours=2)
+    row.last_activity = datetime.now(UTC) - timedelta(minutes=5)
+
+    found = next((item for item in listed(client) if item["id"] == row.id), None)
+    assert found is not None, "the window should run from the end of the turn, not the message"
+    assert found["last_input"] == row.user_message_at.isoformat()
+    assert found["last_activity"] == row.last_activity.isoformat()
+    assert found["idle_until"] == (row.last_activity + timedelta(minutes=30)).isoformat()
 
 
 def test_a_reply_is_unseen_until_somebody_looks(surface, client):

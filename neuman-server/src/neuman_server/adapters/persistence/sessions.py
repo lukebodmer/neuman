@@ -73,6 +73,22 @@ _LAST_EVENT = """
                     LIMIT 1
               ) last ON true"""
 
+# The last time the *person* acted on a session: the newest message they sent in
+# any branch, or opening it (`read_at`), whichever is later, with creation as the
+# floor for a session nobody has typed into. This is the active rail's order
+# key (D63, amended by D175). Agent activity — a tool call, a response, a
+# finished turn — deliberately does not move it; that is what made two working
+# sessions trade places while neither person did anything.
+#
+# The partial index `session_events_user_messages` (migration 0012) keeps this
+# one index probe even while a long turn has left thousands of tool rows behind
+# the latest user message.
+_LAST_USER_MESSAGE = (
+    "coalesce((SELECT max(e.ts) FROM session_events e "
+    "WHERE e.session_id = s.id AND e.kind = 'user_message'), s.created_at)"
+)
+_LAST_INPUT = f"greatest(s.created_at, coalesce(s.read_at, s.created_at), {_LAST_USER_MESSAGE})"
+
 # The branch a session opens on: the one with the greatest activity, where a
 # branch's activity is its creation or its newest event. A fork is created now,
 # so it opens after a fork; sending in another branch makes that one newer and
@@ -152,6 +168,11 @@ class AgentSessionRow:
     # which is why it is last and defaulted rather than a field every `SELECT *`
     # has to carry.
     last_activity: datetime | None = None
+    # Derived only by the working-set query: the newest user message or opening,
+    # which is the active rail's order key. Separate from `last_activity` because
+    # the order follows the person while membership's idle clock follows the
+    # conversation's own end (D63, D175).
+    last_input: datetime | None = None
     # Derived: how many branches the session has, and which one opening it shows.
     # Both are computed by the listing's laterals; the branch's own settings are
     # read when it is opened, not carried on every rail row.
@@ -188,6 +209,7 @@ class AgentSessionRow:
             pinned_at=row.get("pinned_at"),
             read_at=row.get("read_at"),
             last_activity=row.get("last_activity"),
+            last_input=row.get("last_input"),
             branch_count=int(row.get("branch_count") or 1),
             open_branch_id=row.get("open_branch_id"),
             unread=bool(row.get("unread")),
@@ -550,36 +572,47 @@ class AgentSessionStore:
         return int(row["n"]) if row else 0
 
     async def active_for_account(
-        self, account_id: str, *, cutoff: datetime
+        self,
+        account_id: str,
+        *,
+        cutoff: datetime,
+        running: Sequence[str] = (),
     ) -> Sequence[AgentSessionRow]:
         """The account's working set: what it has looked at or done since `cutoff`.
 
         **Membership is the account's, not a window's.** Two clocks say whether
-        a session is in it — the last thing said or done in it (`_LAST_ACTIVITY`,
-        the same expression retention and the listing use), and `read_at`, which
-        opening a session moves. Either one inside the window keeps the row, so a
-        session you opened and did not type into stays without pretending to be
-        recent activity.
+        an idle session is in it — the last thing said or done in it
+        (`_LAST_ACTIVITY`, the same expression retention and the listing use),
+        and `read_at`, which opening a session moves. Either one inside the
+        window keeps the row, so a session you opened and did not type into
+        stays without pretending to be recent activity. Once a turn ends its
+        final event advances `_LAST_ACTIVITY`, so the idle window starts when it
+        went idle rather than when its last user message was typed.
 
-        **The order is the conversation, not the opening.** A row is drawn where
-        its last activity puts it, which is why `read_at` is deliberately absent
-        from `ORDER BY`: clicking a session must not lift it over the one you
-        have been working in.
+        `running` names sessions with a live turn in the registry. They are
+        included whatever `cutoff` says — including a window of zero — because
+        a turn in flight is active by definition. Passing them into the same
+        query is what gives a live row the same derived `last_input` and ordering
+        as every other row.
+
+        **The order is the person's last input, not the conversation's.
+        `_LAST_INPUT`** takes the newest `user_message` or `read_at`, so opening
+        a session or typing into it moves the row, while tool calls, responses
+        and turn ends leave it where the person put it (D63, amended by D175).
+        The idle clock in the WHERE clause remains `_LAST_ACTIVITY`; the two
+        clocks answer two questions and are deliberately not the same column.
 
         `unread` is derived here rather than stored: a reply is unseen when a
         `response_final` is newer than the watermark. Per session, because the
         rail's row is the session — a conversation with any unread reply is
         unread.
-
-        A turn running *right now* is not found by this query, because the
-        registry is in memory; the caller adds those. A running turn is active
-        whatever the window says, including a window of zero.
         """
 
         cursor = await self._conn.execute(
             f"""
             SELECT s.*,
                    {_LAST_ACTIVITY} AS last_activity,
+                   {_LAST_INPUT} AS last_input,
                    {_BRANCH_COUNT} AS branch_count,
                    open_branch.id AS open_branch_id,
                    EXISTS (
@@ -595,10 +628,14 @@ class AgentSessionStore:
              WHERE s.account_id = %s
                AND s.removed_at IS NULL
                AND s.task_run_id IS NULL
-               AND ({_LAST_ACTIVITY} >= %s OR s.read_at >= %s)
-             ORDER BY {_LAST_ACTIVITY} DESC, s.created_at DESC, s.id
+               AND (
+                   {_LAST_ACTIVITY} >= %s
+                   OR s.read_at >= %s
+                   OR s.id = ANY(%s)
+               )
+             ORDER BY {_LAST_INPUT} DESC, s.created_at DESC, s.id
             """,
-            (account_id, cutoff, cutoff),
+            (account_id, cutoff, cutoff, list(running)),
         )
         return [AgentSessionRow.of(row) for row in await cursor.fetchall()]
 

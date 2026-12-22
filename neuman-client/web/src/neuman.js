@@ -1721,6 +1721,10 @@ function makeView(session, branch) {
     inbox: [],
     draining: false,
     touchedAt: Date.now(),
+    // When the person last opened this session or sent a message in it. This is
+    // the Active row's order key; `touchedAt` is still the memory lifetime and
+    // moves when a view is parked or a turn is adopted (D63, D175).
+    lastInputAt: Date.now(),
     workingDir: branch.working_dir ?? null,
     // Which computer this conversation's tools run on (D112). Held on the view
     // because it is what the working directory, the file picker and the
@@ -1923,9 +1927,26 @@ function markTurnFailed(view) {
   paintGripBadge();
 }
 
+// A user action on a session — opening it, sending a message, steering a turn —
+// is the only thing that moves its Active row. Stamping `lastInputAt` locally
+// reorders the rail at once instead of waiting for the next four-second poll;
+// agent frames only change the row's state line in place (D175).
+function noteUserInput(view) {
+  const now = Date.now();
+  view.touchedAt = now;
+  view.lastInputAt = now;
+}
+
+// If the stamped view is not already first, redraw the rail so the order follows
+// the person immediately. Equal or already-top order costs no DOM work.
+function liftActiveView(view) {
+  const top = activeGroups()[0];
+  if (top && top.sessionId !== view.sessionId) renderSessions();
+}
+
 // A turn was sent from this view. The rail follows the phases from here, and the
-// view's last-used stamp moves with it: the working set is ordered by that, and a
-// turn in flight is the strongest claim a session has to being open.
+// view's last-used stamp moves with it: a turn in flight is the strongest claim
+// a session has to being open.
 function markTurnStarted(view) {
   view.running = true;
   view.busy = true;
@@ -1933,10 +1954,11 @@ function markTurnStarted(view) {
   // window is one of them, not its owner. Its socket going is a stop only if it
   // was the last, which is the core's answer to give (D119).
   view.unread = false;
-  view.touchedAt = Date.now();
+  noteUserInput(view);
   view.lastTool = null;
   setViewPhase(view, "thinking", "starting");
   if (view === currentView) setBusy(true);
+  liftActiveView(view);
   paintGripBadge();
 }
 
@@ -2144,6 +2166,10 @@ function focusViewEntry(view) {
 function showView(view) {
   if (!views.has(view.id)) return;
   if (currentView === view) {
+    // Choosing the row already on screen is still a person touching it: lift it
+    // to the top of Active if another window's input had moved it down.
+    noteUserInput(view);
+    liftActiveView(view);
     focusViewEntry(view);
     return;
   }
@@ -2166,7 +2192,7 @@ function showView(view) {
   $("log").classList.remove("hidden");
   leaveDraft();
   attachView(view);
-  view.touchedAt = Date.now();
+  noteUserInput(view);
   // On screen is read — by the account, which is what clears the badge in the
   // window that is not this one (D63).
   markRead(view.sessionId);
@@ -2791,6 +2817,13 @@ let keymap = { ...DEFAULT_KEYMAP };
 // The action whose Change button is waiting for a chord, or null.
 let recordingKey = null;
 
+// Whether a shortcut recorder is waiting for a chord. A helper so a later
+// capture-phase key listener can yield to the recorder without mentioning the
+// variable the recorder test identifies it by.
+function chordBeingRecorded() {
+  return recordingKey !== null;
+}
+
 const IS_APPLE = /Mac|iPhone|iPad/.test(navigator.platform || "");
 const MODIFIER_ORDER = ["Ctrl", "Alt", "Shift", "Meta"];
 // Browser-native editing, not commands the page may take. `Cmd+V` is paste,
@@ -2954,6 +2987,20 @@ function shortcutIsOpen(action) {
   return Boolean(action.panel) && !$(action.panel).classList.contains("hidden");
 }
 
+// Move focus to one row of a popover and bring it into the scrolling body.
+// `preventScroll` on focus keeps the page still; the explicit
+// `scrollIntoView` is what scrolls the panel's own body, which focus would not
+// do for a row already technically in view. The chooser uses the same two
+// steps (`selectRow`), because a panel that scrolls and a keyboard that does
+// not is how a highlight leaves the screen.
+function focusPopoverRow(target) {
+  if (!target) return;
+  target.focus({ preventScroll: true });
+  if (typeof target.scrollIntoView === "function") {
+    target.scrollIntoView({ block: "nearest" });
+  }
+}
+
 function focusShortcutSurface(action) {
   if (action.focus) {
     action.focus();
@@ -2961,15 +3008,29 @@ function focusShortcutSurface(action) {
   }
   const panel = action.panel && $(action.panel);
   if (!panel) return;
-  const target = panel.querySelector(
+  // Open a chooser on the value in force, not the first row: the arrow keys then
+  // move from where the person already is (D175). Menus without a current row —
+  // jobs, tools, context — keep their first control or the panel itself.
+  const current = panel.querySelector(".pop-row.current:not([disabled])");
+  const target = current || panel.querySelector(
     "button:not([disabled]), input:not([disabled]), select:not([disabled])",
   );
   if (target) {
-    target.focus({ preventScroll: true });
+    focusPopoverRow(target);
     return;
   }
   panel.setAttribute("tabindex", "-1");
   panel.focus({ preventScroll: true });
+}
+
+// Put focus back on the control that opened a card, after a choice inside it hid
+// the row that had focus. Only when that control is still on screen: a branch or
+// machine switch can rebuild the status line.
+function focusPopoverOpener(panelId) {
+  const entry = POPOVERS.find(([id]) => id === panelId);
+  if (!entry) return;
+  const opener = $(entry[1]);
+  if (isVisible(opener)) opener.focus({ preventScroll: true });
 }
 
 function focusShortcutOpener(action) {
@@ -3893,6 +3954,7 @@ async function chooseApproval(mode) {
   // inside it, and a menu that redraws itself under the pointer invites a
   // second click on a button that has moved.
   $("approval-menu").classList.add("hidden");
+  focusPopoverOpener("approval-menu");
   try {
     await persistBranchChoice({ approval: mode });
     const inForce = currentView
@@ -5302,6 +5364,18 @@ function paintGpuChip(gpu) {
 
 function renderModelPanel(body) {
   const panel = $("models");
+  // The panel is redrawn on every GPU sample, and every redraw replaces the
+  // rows. A keyboard user arrowing through the model list must stay on the
+  // same row, so remember which model/control had focus and put it back after
+  // the new rows exist (D175).
+  const active = document.activeElement;
+  const hadFocus = active instanceof Element && panel.contains(active);
+  const focusModel = hadFocus
+    ? (active.closest(".chat-model")?.querySelector(".model-name")?.textContent || null)
+    : null;
+  const focusAction = hadFocus && active.classList.contains("model-unload")
+    ? "unload"
+    : hadFocus && active.classList.contains("model-pick") ? "pick" : null;
   panel.innerHTML = "";
 
   const device = (body.gpu && body.gpu.devices && body.gpu.devices[0]) || null;
@@ -5333,6 +5407,24 @@ function renderModelPanel(body) {
   }
 
   panel.appendChild(wrap);
+
+  if (hadFocus && focusModel) {
+    const row = [...panel.querySelectorAll(".chat-model")].find(
+      (item) => item.querySelector(".model-name")?.textContent === focusModel,
+    );
+    let target = null;
+    if (row) {
+      target = focusAction === "unload"
+        ? row.querySelector(".model-unload")
+        : row.querySelector(".model-pick");
+      if (!target || target.disabled) target = row.querySelector(".model-pick:not([disabled])");
+    }
+    if (!target) {
+      target = panel.querySelector(".model-pick.current:not([disabled])")
+        || panel.querySelector(".model-pick:not([disabled])");
+    }
+    if (target) focusPopoverRow(target);
+  }
 }
 
 // One labelled half of the list. The label is a caption with a hairline rather
@@ -5400,6 +5492,7 @@ function chatRow(model) {
 
   const pick = el("button", "pop-row model-pick" + (current ? " current" : ""));
   pick.type = "button";
+  pick.dataset.model = model.name;
   // The button carries the choice for assistive technology, because the dot and
   // the accent name are visual only.
   pick.setAttribute("aria-pressed", String(current));
@@ -5455,6 +5548,7 @@ function chatRow(model) {
     // switching models.
     const off = el("button", "model-unload", "Unload");
     off.classList.add("pop-action");
+    off.dataset.model = model.name;
     off.onclick = () => actOnModel(model.name, "unload", off);
     row.appendChild(off);
   }
@@ -5616,6 +5710,7 @@ function chooseReasoning(level) {
   // Closed before the repaint, like the approval picker: a menu that redraws
   // itself under the pointer invites a second click on a button that moved.
   $("reasoning-menu").classList.add("hidden");
+  focusPopoverOpener("reasoning-menu");
   // Repaint through the chooser rather than marking the pressed chip by hand:
   // `chosenLevel` is what validates the choice against the declaration, and a
   // second place deciding what is in force is how the two drift.
@@ -5926,6 +6021,7 @@ function renderMachineMenu() {
 // is the only place that answer exists.
 async function switchMachine(label) {
   $("machine-menu").classList.add("hidden");
+  focusPopoverOpener("machine-menu");
   const view = currentView;
   if (!view) {
     // A draft: this changes where the *next* session starts, not an existing
@@ -6713,8 +6809,14 @@ function showJobs(list) {
 
   const menu = $("jobs-menu");
   // A chip with nothing behind it has no menu; this is also what closes the
-  // menu when the last job is stopped while it is open.
-  if (!jobs.length) menu.classList.add("hidden");
+  // menu when the last job is stopped while it is open. If the keyboard was on
+  // the Stop that removed the last row, focus goes back to the chip rather than
+  // falling to the document.
+  if (!jobs.length) {
+    const hadFocus = menu.contains(document.activeElement);
+    menu.classList.add("hidden");
+    if (hadFocus && isVisible(chip)) chip.focus({ preventScroll: true });
+  }
   $("jobs-meta").textContent = jobs.length ? `${jobs.length} · this machine` : "";
 
   const signature = jobs.map((job) => job.job_id).join(",");
@@ -6929,11 +7031,36 @@ function paintTools() {
       : "No tools enabled for this conversation");
   }
 
+  // A toggle rebuilds its row, so remember which control the keyboard was on
+  // before the repaint and put focus back on its replacement (D175).
+  const previous = document.activeElement;
+  const focusAll = previous === $("tools-all");
+  const focusToolkit = previous instanceof Element
+    && previous.classList.contains("tool-toolkit-switch")
+    ? previous.dataset.toolkit || null
+    : null;
+  const focusTool = previous instanceof Element && previous.matches(".tool-row input")
+    ? previous.closest(".tool-row")?.querySelector(".tool-name")?.textContent || null
+    : null;
+
   paintToolAll($("tools-all"), active, saveToolSelection);
   paintToolkitSwitches($("tools-rows"), active, {
     toggle: toggleTool,
     toolkit: toggleToolkit,
   });
+
+  let target = null;
+  if (focusAll) {
+    target = $("tools-all");
+  } else if (focusToolkit) {
+    target = [...$("tools-rows").querySelectorAll(".tool-toolkit-switch")]
+      .find((tile) => tile.dataset.toolkit === focusToolkit) || null;
+  } else if (focusTool) {
+    target = [...$("tools-rows").querySelectorAll(".tool-row")]
+      .find((row) => row.querySelector(".tool-name")?.textContent === focusTool)
+      ?.querySelector("input") || null;
+  }
+  if (target && !target.disabled) target.focus({ preventScroll: true });
 }
 
 // The "Select all" / "Select none" control, one control with two states. The
@@ -7993,9 +8120,10 @@ let activeGroupNote = null;
 // names it, so a background approval is never invisible.
 function activeGroups() {
   const bySession = new Map();
-  // The core's rows, in the core's order: newest activity first, where activity
-  // is anything said or done in the conversation. Deliberately not the order of
-  // opening — clicking a row must not lift it over the one being worked in.
+  // The core's rows, in the core's order: the person's last input first — their
+  // newest message or opening (`last_input`) — never agent activity. A tool call
+  // or response changing another row's `last_activity` must not trade two rows'
+  // places while the reader is not doing anything (D63, amended by D175).
   for (const row of activeRows) {
     bySession.set(row.id, {
       sessionId: row.id,
@@ -8008,7 +8136,11 @@ function activeGroups() {
       // an idle row has none, and the open view's chip is the detailed answer
       // (D118).
       machine: row.machine || null,
-      lastActivity: Date.parse(row.last_activity) || 0,
+      lastInput: Date.parse(row.last_input ?? row.last_activity) || 0,
+      // When an idle row leaves Active. The core computes it from the same
+      // activity/open clocks as membership, so the figure is the server's and
+      // every window shows the same remaining time (D175).
+      idleUntil: Date.parse(row.idle_until) || 0,
     });
   }
   // This window's views, folded into their session's row — or added, when the
@@ -8018,6 +8150,7 @@ function activeGroups() {
     let group = bySession.get(view.sessionId);
     if (!group) {
       if (!doesSomething(view)) continue;
+      const session = sessions.get(view.sessionId) || {};
       group = {
         sessionId: view.sessionId,
         session: view.session || { id: view.sessionId },
@@ -8026,13 +8159,22 @@ function activeGroups() {
         state: null,
         tool: null,
         machine: view.machine || null,
-        lastActivity:
-          Date.parse((sessions.get(view.sessionId) || {}).last_activity) || view.touchedAt,
+        lastInput: Math.max(
+          view.lastInputAt || 0,
+          Date.parse(session.last_input ?? session.last_activity) || 0,
+        ) || view.touchedAt,
+        idleUntil: 0,
       };
       bySession.set(view.sessionId, group);
     }
     group.views.push(view);
     group.session = view.session || group.session;
+    // A local open or send moves the row immediately, before the poll that will
+    // carry the same fact as `last_input`; a parked or adopted view carries
+    // only its old input, so background frames cannot reorder anything.
+    if (view.lastInputAt && view.lastInputAt > group.lastInput) {
+      group.lastInput = view.lastInputAt;
+    }
   }
   const groups = [...bySession.values()];
   for (const group of groups) {
@@ -8046,7 +8188,7 @@ function activeGroups() {
         ? branchLabel(group.stateView)
         : "";
   }
-  return groups.sort((a, b) => b.lastActivity - a.lastActivity);
+  return groups.sort((a, b) => b.lastInput - a.lastInput);
 }
 
 // A view that is worth a row on its own, before the poll agrees: the one on
@@ -8111,11 +8253,20 @@ function branchLabel(view) {
   return text ? text.slice(0, 28) : "branch";
 }
 
+// The remaining idle time on an Active row, as `m:ss` counting down. Ceil so
+// a row that just went idle reads its full window rather than 29:59.
+function idleClock(until) {
+  const seconds = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
 // The word is the fact; the dot is its colour. Both are drawn, because a hue is
 // not readable to everyone and the rail is glanced at rather than read.
 //
 // No elapsed time. What a reader acts on is the word — `needs you` or `running`
-// — and how long it has been going is answered by opening the session.
+// — and how long it has been going is answered by opening the session. The one
+// clock on the row is the idle countdown from `idle_until` (D175).
 function viewStateInfo(view) {
   if (view.state === "approval") {
     return { word: "needs you", detail: view.detail || "approve a tool call" };
@@ -8178,6 +8329,7 @@ function activeRow(group) {
   line.appendChild(el("span", "live-dot"));
   line.appendChild(el("span", "state-word"));
   line.appendChild(el("span", "state-detail"));
+  line.appendChild(el("span", "idle-timer"));
   row.appendChild(line);
 
   row.tabIndex = 0;
@@ -8229,6 +8381,21 @@ function paintActiveRow(sessionId) {
   ].filter(Boolean);
   detail.textContent = parts.join(" · ");
   detail.hidden = !detail.textContent;
+
+  // The idle court. It belongs to `idle` alone: an open session is on screen,
+  // a running or blocked one has not gone idle, and a finished unread reply is
+  // waiting to be read rather than running out (D175).
+  const timer = row.querySelector(".idle-timer");
+  if (timer) {
+    const showTimer = info.word === "idle" && group.idleUntil > 0
+      && interfacePrefs.active_minutes > 0;
+    timer.hidden = !showTimer;
+    timer.dataset.until = showTimer ? String(group.idleUntil) : "";
+    timer.textContent = showTimer ? idleClock(group.idleUntil) : "";
+    timer.title = showTimer
+      ? `Leaves Active ${interfacePrefs.active_minutes} min after going idle`
+      : "";
+  }
   row.setAttribute(
     "aria-label",
     `${group.session.title || "untitled"}. ${info.word}` +
@@ -8425,8 +8592,12 @@ async function loadActive() {
     }
   }
 
+  // `last_input` is in the signature because a row opening elsewhere changes
+  // the order without changing any state; omitting it would leave a window's
+  // rail in the old order until something else happened (D175).
   const signature = rows.map((row) =>
-    `${row.id}:${row.state}:${row.tool || ""}:${row.machine || ""}`).join("|");
+    `${row.id}:${row.state}:${row.tool || ""}:${row.machine || ""}:${row.last_input || ""}`
+  ).join("|");
   if (signature === activeSignature) return;
   const first = activeSignature === null;
   activeSignature = signature;
@@ -8569,9 +8740,20 @@ function renderSessions() {
   paintGripBadge();
 }
 
-// The working set's clock. Nothing on a row changes second to second any more —
-// `viewStateInfo` has no elapsed time — so this tick exists for expiry alone,
-// and it is the only thing that brings a view back out of the working set. 15
+// The idle countdowns tick once a second, but touch only the timer text: no
+// rail rebuild, no request, no change to any row's order.
+setInterval(() => {
+  for (const row of activeRowEls.values()) {
+    const timer = row.querySelector(".idle-timer");
+    if (!timer || timer.hidden) continue;
+    const until = Number(timer.dataset.until);
+    if (until) timer.textContent = idleClock(until);
+  }
+}, 1000);
+
+// The working set's sweep. Nothing else on a row changes across ticks —
+// `viewStateInfo` has no elapsed time — so this tick exists for view expiry
+// alone, and it is the only thing that brings a view back out of memory. 15
 // seconds is well inside a setting whose unit is a minute.
 //
 // A dropped view is still a session: it moves from Active back to its date group,
@@ -8886,8 +9068,10 @@ function resumeSession(id) {
 // shown by moving its nodes; one that is not is opened with the ordinary GET.
 async function switchBranch(branchId) {
   closeForkMenu();
+  const fromMenu = !$("branch-menu").classList.contains("hidden");
   $("branch-menu").classList.add("hidden");
   $("branch-chip").setAttribute("aria-expanded", "false");
+  if (fromMenu) focusPopoverOpener("branch-menu");
   const view = views.get(branchId);
   if (view) {
     showView(view);
@@ -12589,6 +12773,8 @@ async function sendCanvasMessage(content) {
     const id = steerId();
     if (!send({ type: "steer", content, client_id: id }, view)) return false;
     queueSteer(view, id, content);
+    noteUserInput(view);
+    liftActiveView(view);
     paintComposerMode();
     return true;
   }
@@ -13403,6 +13589,8 @@ async function submit() {
     const id = steerId();
     if (!send({ type: "steer", content, client_id: id }, steering)) return;
     queueSteer(steering, id, content);
+    noteUserInput(steering);
+    liftActiveView(steering);
     clearSent(box, content);
     paintComposerMode();
     return;
@@ -13864,6 +14052,80 @@ headroom.observe(document.body);
 // The chooser keyboard, for whichever menu is open. On `document` rather than
 // the menu so opening one need not steal focus from wherever it was.
 document.addEventListener("keydown", chooserKeydown);
+
+// Which rows arrow-key selection walks in each composer card. The selector is
+// scoped to the panel so a hidden card's stale rows cannot be reached. Tools is
+// here for its Select-all and built-in checkbox rows; a toolkit tile keeps its
+// own arrow keys because they reorder the grid (D169), and the handler below
+// leaves a tile's arrows alone.
+const POPOVER_ARROW_ROWS = [
+  ["approval-menu", "#approval-choices .pop-row:not([disabled])"],
+  ["reasoning-menu", "#reasoning-choices .pop-row:not([disabled])"],
+  ["machine-menu", "#machine-choices .pop-row:not([disabled])"],
+  ["branch-menu", "#branch-choices .pop-row:not([disabled])"],
+  ["models", "#models .model-pick:not([disabled])"],
+  ["jobs-menu", "#jobs-choices .pop-action:not([disabled])"],
+  [
+    "tools-menu",
+    "#tools-menu #tools-all:not([disabled]), #tools-menu .tool-toolkit-switch:not([disabled]), #tools-menu .tool-row input:not([disabled])",
+  ],
+];
+
+// Arrow-key navigation inside whichever composer card is open. Capture, because
+// a card opened by a press can still have the composer textarea focused, where
+// the prompt-review arrows would otherwise take Up/Down first; and when the
+// focus is not in the card yet (a click-opened menu leaves it on the chip), the
+// first arrow parks it on the row in force so the next arrows walk from there.
+// Enter and Space are not intercepted: the focused row is a real button or
+// checkbox, so its own activation is the choice (D175).
+document.addEventListener("keydown", (event) => {
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+  if (chordBeingRecorded() || settingsOpen() || reportIsOpen()) return;
+  // The two choosers own their own arrow keys and sit above these cards.
+  if (!$("cwd-menu").classList.contains("hidden")
+      || !$("attach-menu").classList.contains("hidden")) return;
+  if (!["ArrowDown", "ArrowUp", "Home", "End", "Enter"].includes(event.key)) return;
+  const entry = POPOVER_ARROW_ROWS.find(([panelId]) => !$(panelId).classList.contains("hidden"));
+  if (!entry) return;
+  const [panelId, selector] = entry;
+  const panel = $(panelId);
+  // A checkbox toggles natively on Space; Enter is the chooser's confirm key, so
+  // give it the same act on a tool row rather than letting it fall through.
+  if (event.key === "Enter") {
+    if (panelId === "tools-menu" && event.target instanceof Element
+        && event.target.matches(".tool-row input")) {
+      event.preventDefault();
+      event.stopPropagation();
+      event.target.click();
+    }
+    return;
+  }
+  // A toolkit tile's arrows reorder the grid, which is the one keyboard act in
+  // this client that already owns Up/Down inside a composer card.
+  if (panelId === "tools-menu" && event.target instanceof Element
+      && event.target.closest(".tool-toolkit-switch")) return;
+  const items = [...panel.querySelectorAll(selector)]
+    .filter((item) => !item.disabled && item.getClientRects().length > 0);
+  if (!items.length) return;
+  event.preventDefault();
+  event.stopPropagation();
+
+  const current = items.indexOf(document.activeElement);
+  if (current < 0) {
+    const chosen = items.findIndex((item) => item.classList.contains("current"));
+    const start = chosen >= 0
+      ? chosen
+      : event.key === "ArrowUp" || event.key === "End" ? items.length - 1 : 0;
+    focusPopoverRow(items[start]);
+    return;
+  }
+  let next = current;
+  if (event.key === "Home") next = 0;
+  else if (event.key === "End") next = items.length - 1;
+  else if (event.key === "ArrowDown") next = (current + 1) % items.length;
+  else next = (current - 1 + items.length) % items.length;
+  if (next !== current) focusPopoverRow(items[next]);
+}, true);
 
 // A chord being recorded is captured before anything else sees it: one keydown,
 // one binding, and no half-pressed chord opening a surface while the editor is

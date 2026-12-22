@@ -112,7 +112,10 @@ at every width now, so the list goes *over* what you are reading and leaves the
 transcript and the composer exactly where they were. A fixed grip on its edge
 folds it, and the whole right edge drags to resize it: the grip is a fold button
 and a resize handle, the edge is a resize handle only. Because it floats it
-dismisses the way the popovers do — a press outside it, or Escape.
+dismisses the way the popovers do — a press outside it, or Escape. The fixed
+head and workspace switcher cast shadows over the scrolling middle, which takes
+a darker `--surface-inset` ground and its own inner shadows, so the list reads as
+passing behind the controls rather than stopping at two hairlines (D171, D175).
 
 **Its width is a constant, with the window as a ceiling.** `min(16rem,
 calc(100vw - var(--rail-strip)))`: the reading measure the rail carries, and only
@@ -1464,6 +1467,17 @@ Alt+letter for its own menu bar, so a default can be eaten there; the editor is
 the way out, and the map follows the account rather than the browser (D53,
 D126).
 
+**An open chooser takes the arrows and Enter.** A chord opens its card with
+focus on the row in force — the current approval mode, reasoning level, model,
+machine, branch or command — and Up/Down (Home/End too) walk the rows; Enter
+activates the focused row and Escape closes it back to the chip. A pointer-opened
+card parks focus on its current row on the first arrow. Approval, reasoning,
+model, machine, branch, running-command and tool rows share this; the working-
+directory and attachment choosers keep their own keyboard (D123), and a toolkit
+tile keeps its arrows for reordering the grid (D169). Built-in tool checkboxes
+take Enter as well as Space. There is no footer telling the reader which keys do
+this: the focus ring moving down the rows is the affordance (D122, D175).
+
 ## The choosers
 
 The working-directory and attachment menus share one implementation. **The
@@ -1753,20 +1767,24 @@ replay would flash the last complete reply or lose the reader's place.
 
 **Active sits above Pinned, and it is the account's list.** A session is in it
 while a turn is running in it, while a reply is newer than the last time
-somebody looked at it, or while it was opened or last had anything said or done
-in it inside the window the account set — **Keep sessions active for**, 30
-minutes by default, 0 for keep nothing, changed in Settings › Sessions. The core
-answers it (`GET /api/active`), so every window and every device draw the same
-rows in the same order; the only thing this window adds is the word `open` for
-the session it has on screen, and `idle` for the rest. That is the working set
-rather than an arrangement of history, so it comes first. **The order is the
-conversation's**: the row sits where the last thing said or done in it puts it,
-so clicking an old session adds it to the list without lifting it over the one
-you are working in. The row carries a second line under the title: a dot, a word
-and what the turn is on. There is no clock: the row says what is happening, and
-how long it has been happening is not something a reader acts on from a list —
-it was a counter ticking at a row nobody was reading. `thinking` and `running`
-pulse in the accent, `needs you` is amber and names what it is waiting for, and
+somebody looked at it, or for **Keep sessions active for** — 30 minutes by
+default, 0 for keep nothing, changed in Settings › Sessions — after it went
+idle: the later of the last thing done in it and the last time it was opened. A
+turn in flight does not age out while it runs; its final event advances the
+clock when it ends. The core answers it (`GET /api/active`), so every window and
+every device draw the same rows in the same order; the only thing this window
+adds is the word `open` for the session it has on screen, and `idle` for the
+rest. That is the working set rather than an arrangement of history, so it comes
+first. **The order is the person's last input**: the newer of their newest
+message in the session and the last time they opened it. Opening an old session
+or sending in it lifts the row; tool calls, responses and turn ends never
+reorder rows, so background work cannot make two rows trade places. The row
+carries a second line under the title: a dot, a word and what the turn is on.
+An `idle` row also carries the time left before the account's window removes it,
+right-aligned as an `m:ss` countdown from the core's `idle_until`; `open`,
+`running`, `needs you` and `finished` carry no clock, and how long a turn has been
+running is answered by opening the session. `thinking` and `running` pulse in
+the accent, `needs you` is amber and names what it is waiting for, and
 `finished` is green and says `reply ready` until somebody reads it; those three
 states stay until they are dealt with, whatever the window says. The heading says
 whether anything in the section needs a human before it counts what is running,
