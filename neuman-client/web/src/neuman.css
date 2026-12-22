@@ -52,7 +52,8 @@
        radius, one translucent panel, one edge and one elevation. They are the
        two places that leave the page plane, so they leave it the same way in
        every palette. The lane is written by the canvas geometry code when the
-       window opens or is resized; zero is the closed state. */
+       window is pinned and open, resized or unpinned; zero is the closed or
+       floating state (D165, D172). */
     --float-radius: 18px;
     --float-panel: color-mix(in srgb, var(--panel) 94%, transparent);
     --float-edge: color-mix(in srgb, var(--line) 82%, var(--text) 18%);
@@ -98,10 +99,12 @@
      Security workspace turns it into the card beneath its dashboard (D168). */
   #chat-surface { display: contents; }
   /* The canvas is a floating window, not a grid track (D165). While it is open
-     on a wide window the body reserves a lane on the right, which keeps the
-     resting window off the chat and the composer without making the reading
-     measure a second column. Once dragged it may cover the chat, and minimizing
-     gives the whole width back. */
+     and pinned on a wide window the body reserves a lane on the right, which
+     keeps the resting window off the chat and the composer without making the
+     reading measure a second column. Unpinned, the lane is zero: the window is
+     a pure overlay and resizing it never moves the chat (D172). Once dragged a
+     pinned window may cover the chat, and minimizing gives the whole width
+     back. */
   body { transition: padding-right 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
   @media (min-width: 900px) {
     body.canvas-open { padding-right: var(--canvas-lane, 0px); }
@@ -3316,30 +3319,9 @@
     border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line));
     box-shadow: inset 0 1px 0 color-mix(in srgb, var(--lift) 9%, transparent);
   }
-  .win-id { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-  .win-eyebrow {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--dim);
-    font: 600 9.5px/1.3 ui-monospace, monospace;
-    letter-spacing: 0.085em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .win-live-dot {
-    flex: none;
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: var(--accent);
-    box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--accent) 18%, transparent);
-  }
-  .win-eyebrow.is-empty .win-live-dot,
-  .canvas-foot.is-empty .win-live-dot { background: var(--dim); box-shadow: none; }
+  .win-id { flex: 1; min-width: 0; }
   .win-title {
+    display: block;
     font-size: 13.5px;
     font-weight: 650;
     letter-spacing: -0.01em;
@@ -3456,28 +3438,6 @@
       inset 0 1px 0 color-mix(in srgb, var(--lift) 10%, transparent);
   }
   .canvas-empty-art svg { stroke-width: 1.3; }
-  .canvas-empty h2 {
-    margin: 0 0 8px;
-    font-size: 21px;
-    font-weight: 670;
-    letter-spacing: -0.025em;
-    color: var(--text);
-  }
-  .canvas-empty p {
-    margin: 0 0 21px;
-    max-width: 43ch;
-    color: var(--dim);
-    font-size: 13px;
-    line-height: 1.55;
-  }
-  .canvas-empty p strong { color: var(--text); font-weight: 600; }
-  .canvas-empty-label {
-    margin-bottom: 9px;
-    color: var(--dim);
-    font: 600 9.5px/1.3 ui-monospace, monospace;
-    letter-spacing: 0.13em;
-    text-transform: uppercase;
-  }
   .canvas-prompts { width: min(100%, 388px); display: flex; flex-direction: column; gap: 7px; }
   .canvas-prompt {
     display: flex;
@@ -3629,10 +3589,12 @@
     }
     #canvas-head { height: 52px; padding: 0 6px 0 11px; gap: 8px; cursor: default; touch-action: auto; }
     #canvas-actions button { width: 32px; height: 32px; }
+    /* A sheet has no side lane to reserve, so pinning has no meaning here
+       (D172); the window is always a free-floating frame over the chat. */
+    #canvas-pin { display: none; }
     .canvas-foot { padding-right: 12px; }
     .canvas-grip, .canvas-resize { display: none; }
     .canvas-empty { padding: 24px 20px 28px; }
-    .canvas-empty h2 { font-size: 20px; }
   }
   @media (min-width: 900px) {
     #canvas-scrim { display: none !important; }

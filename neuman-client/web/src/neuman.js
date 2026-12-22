@@ -11931,16 +11931,19 @@ function toolCard(proposal, { deferred = false, animate = true } = {}) {
 // The browser loads a fixed shell from the client, fetches the document from the
 // core as JSON, and posts it into the shell; the shell's CSP, not this page,
 // decides whether its inline scripts run. On a wide window the window floats
-// over the chat and the closed state is an easel launcher on the composer; on a
-// small window the window is a sheet with a scrim. Its header and footer are
-// outside the iframe, so generated content cannot cover the fact that it is
-// generated.
+// over the chat and the closed state is an easel launcher on the composer. It is
+// pinned by default, reserving a lane beside the chat so the chat and composer
+// stay clear of it; unpinning turns it into a pure overlay whose width no longer
+// moves the chat (D172). On a small window the window is always a sheet with a
+// scrim and no pin, since there is no side lane to reserve. Its header and
+// footer are outside the iframe, so generated content cannot cover the fact that
+// it is generated.
 //
 // The window exists whether or not a branch has a canvas: the launcher is always
-// present, so the empty state can explain the surface before the model first
-// uses it. Geometry and the open/minimized choice are preferences of this
-// browser, kept in localStorage the way the rail width is (D53); the documents
-// themselves stay in the log.
+// present, so the surface is in place before the model first uses it. Geometry,
+// the open/minimized choice and the pin are preferences of this browser, kept in
+// localStorage the way the rail width is (D53); the documents themselves stay in
+// the log.
 let canvasState = null;
 let canvasOpenSeq = 0;
 let canvasFit = null;
@@ -11959,7 +11962,7 @@ function canvasClamp(value, low, high) {
 }
 
 function readCanvasPrefs() {
-  const empty = { rect: null, open: false, dismissed: false };
+  const empty = { rect: null, open: false, dismissed: false, pinned: true };
   let raw;
   try {
     raw = JSON.parse(localStorage.getItem(CANVAS_PREFS) || "null");
@@ -11972,7 +11975,14 @@ function readCanvasPrefs() {
     Number.isFinite(stored[key]))
     ? { left: stored.left, top: stored.top, width: stored.width, height: stored.height }
     : null;
-  return { rect, open: raw.open === true, dismissed: raw.dismissed === true };
+  return {
+    rect,
+    open: raw.open === true,
+    dismissed: raw.dismissed === true,
+    // Pinned is the default so a browser upgrading from prefs that predate the
+    // pin keeps the lane reservation it already had.
+    pinned: raw.pinned !== false,
+  };
 }
 
 const canvasPrefs = readCanvasPrefs();
@@ -11983,6 +11993,7 @@ function saveCanvasPrefs() {
       rect: canvasPrefs.rect,
       open: canvasPrefs.open,
       dismissed: canvasPrefs.dismissed,
+      pinned: canvasPrefs.pinned,
     }));
   } catch {
     // A browser that refuses storage still gets the window for this page; the
@@ -12072,9 +12083,12 @@ function applyCanvasGeometry(rect, { lane = true } = {}) {
   panel.style.top = `${Math.round(rect.top)}px`;
   panel.style.width = `${Math.round(rect.width)}px`;
   panel.style.height = `${Math.round(rect.height)}px`;
+  // Only a pinned window reserves the lane; an unpinned one floats over the
+  // chat and resizing it leaves the chat's margins alone (D172).
+  const reserve = lane && canvasPrefs.pinned;
   document.body.style.setProperty(
     "--canvas-lane",
-    lane ? `${Math.round(rect.width) + CANVAS_LANE_GAP}px` : "0px",
+    reserve ? `${Math.round(rect.width) + CANVAS_LANE_GAP}px` : "0px",
   );
 }
 
@@ -12116,20 +12130,36 @@ function paintCanvasPanelRole() {
   );
 }
 
+function paintCanvasPin() {
+  const pin = $("canvas-pin");
+  const pinned = canvasPrefs.pinned;
+  pin.classList.toggle("on", pinned);
+  pin.setAttribute("aria-pressed", String(pinned));
+  const label = pinned ? "Unpin canvas" : "Pin canvas to the side";
+  pin.title = label;
+  pin.setAttribute("aria-label", label);
+}
+
+function toggleCanvasPin() {
+  // A small-window sheet has no side lane; pinning is a wide-window control.
+  if (!CANVAS_WIDE.matches) return;
+  canvasPrefs.pinned = !canvasPrefs.pinned;
+  saveCanvasPrefs();
+  paintCanvasPin();
+  if (document.body.classList.contains("canvas-open")) layoutCanvasWindow();
+}
+
 function paintCanvasChrome() {
   const state = canvasState;
   const has = Boolean(state);
-  $("canvas-title").textContent = has ? state.title : "Nothing shown yet";
+  $("canvas-title").textContent = has ? state.title : "";
   $("canvas-title").title = has ? state.title : "";
-  $("canvas-eyebrow-text").textContent = has
-    ? "Canvas · Neuman is showing"
-    : "Canvas · nothing being shown";
-  $("canvas-eyebrow").classList.toggle("is-empty", !has);
-  $("canvas-foot").classList.toggle("is-empty", !has);
+  $("canvas-title").classList.toggle("hidden", !has);
+  $("canvas-foot").classList.toggle("hidden", !has);
   $("canvas-foot-text").textContent = has
-    ? `Neuman is showing generated HTML · ${state.interactive ? "interactive" : "static"}` +
+    ? `Generated HTML · ${state.interactive ? "interactive" : "static"}` +
       ` · revision ${state.revision}`
-    : "Canvas ready · the easel on the composer opens it";
+    : "";
   const source = $("canvas-source");
   source.disabled = !has;
   $("canvas-reload").disabled = !has;
@@ -12139,6 +12169,7 @@ function paintCanvasChrome() {
   source.setAttribute("aria-label", label);
   $("canvas-empty").classList.toggle("hidden", has);
   $("canvas-frame-host").classList.toggle("hidden", !has);
+  paintCanvasPin();
   paintCanvasPanelRole();
 }
 
@@ -12718,9 +12749,11 @@ window.addEventListener("pointerup", endCanvasPointer);
 window.addEventListener("pointercancel", endCanvasPointer);
 
 window.addEventListener("message", canvasMessage);
+$("canvas-pin").onclick = toggleCanvasPin;
 $("canvas-minimize").onclick = () => minimizeCanvas(true);
 $("canvas-source").onclick = showCanvasSource;
 $("canvas-reload").onclick = reloadCanvasFrame;
+paintCanvasPin();
 $("canvas-launcher").onclick = () => {
   if (canvasPanelOpen()) minimizeCanvas(true);
   else reopenCanvas();

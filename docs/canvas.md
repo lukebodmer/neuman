@@ -169,43 +169,50 @@ wrong, when a branch is viewed elsewhere.
 
 ## The window
 
-**Wide:** a floating window over the chat (D165). It rests near the right edge
-and `body.canvas-open` reserves a lane for it, so the chat and composer stay
-beside it without becoming a second grid column. The header drags the window;
-all eight resize handles (edges and corners) resize it; double-clicking the
-header fits it to the viewport and restores it; Escape or the one minimize
-button collapses it. There is no close button: the canvas is a persistent
-surface, and minimizing returns it to the easel chip in the composer's status
-line.
+**Wide:** a floating window over the chat (D165). It is pinned by default
+(D172): a pin button beside minimize in the header keeps `body.canvas-open`
+reserving a lane the width of the window plus a gap, so the chat and composer
+stay beside it and resizing the window moves the chat's margins. Unpinning
+sets the lane to zero and leaves the window as a pure overlay: dragging or
+resizing it no longer moves the chat. The header drags the window; all eight
+resize handles (edges and corners) resize it; double-clicking the header fits
+it to the viewport and restores it; Escape or the one minimize button collapses
+it. There is no close button: the canvas is a persistent surface, and
+minimizing returns it to the easel chip in the composer's status line.
 
 **The launcher is always there.** The easel is a quiet status-line chip
 (`#canvas-launcher`) in the composer footer, between the context gauge and the
 tools chip, on wide and small windows and in the draft. It stays visible while
 the window is open, where pressing it minimizes with the same reader dismissal
 as the window's minus button; when closed it opens an empty canvas if the
-branch has no Show — "Nothing being shown right now" with three example
-prompts — so the surface does not depend on the model having used it first. It
-is a static glyph, not a live thumbnail, so a minimized canvas runs no scripts
-and plays no audio. The accent tint and a dot mark a revision that arrived
-while minimized. The icon is one SVG symbol reused by the launcher, the window
-mark and the empty state (D165, D170).
+branch has no Show — a minimal empty state with three example prompts — so the
+surface does not depend on the model having used it first. It is a static
+glyph, not a live thumbnail, so a minimized canvas runs no scripts and plays no
+audio. The accent tint and a dot mark a revision that arrived while minimized.
+The icon is one SVG symbol reused by the launcher, the window mark and the
+empty state (D165, D170).
 
 **Small:** the same window as a sheet, inset 8px on every side with a scrim;
-minimize returns it to the same launcher. The header and footer stay host chrome
-in both layouts: the easel mark, `Canvas · Neuman is showing` (or `Nothing being
-shown`), the title, Source, Reload, minimize, and a footer naming the generated
-HTML, mode and revision. Source replaces the iframe with the fetched HTML as
-`textContent` and stops the scripts; Preview reloads the shell. The generated
-content can never cover the fact that it is generated.
+minimize returns it to the same launcher. A sheet has no side lane to reserve,
+so it is always a free-floating frame and has no pin control (D172); the stored
+pin preference is left untouched for the next wide window. The header and
+footer stay host chrome in both layouts: the easel mark, the document title,
+Source, Reload, pin (wide only) and minimize, and a footer that appears with a
+document and names `Generated HTML` plus its mode and revision. The empty
+state shows only the easel mark and the example prompts, with no explanatory
+heading, paragraph or footer copy. Source replaces the iframe with the fetched
+HTML as `textContent` and stops the scripts; Reload reloads the shell. The
+generated content can never cover the fact that it is generated.
 
 **Geometry and open state persist per browser.** `localStorage` key
-`neuman.canvas.window.v1` stores `{rect, open, dismissed}`. The rect is clamped
-on read and again when a smaller window applies it; `open` restores the window on
-the draft and on the next session opened; `dismissed` records that the reader
-chose minimize. A stored open window reloads the branch's canvas when that
-branch is opened; replay remembers each tool result's `canvas` metadata before
-any deferred card is expanded, otherwise a reopened session would start with an
-empty launcher and no way to restore the window.
+`neuman.canvas.window.v1` stores `{rect, open, dismissed, pinned}`. The rect is
+clamped on read and again when a smaller window applies it; `open` restores the
+window on the draft and on the next session opened; `dismissed` records that
+the reader chose minimize; `pinned` defaults to true so preferences saved before
+the pin keep the lane they had. A stored open window reloads the branch's
+canvas when that branch is opened; replay remembers each tool result's `canvas`
+metadata before any deferred card is expanded, otherwise a reopened session
+would start with an empty launcher and no way to restore the window.
 
 `present=true` asks the client to open the window if the reader has not
 explicitly minimized it. A reader's minimize wins until they press the launcher.

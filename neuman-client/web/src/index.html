@@ -786,6 +786,10 @@
     <path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6" />
   </symbol>
   <symbol id="icon-minus" viewBox="0 0 24 24"><path d="M5 12h14" /></symbol>
+  <symbol id="icon-pin" viewBox="0 0 24 24">
+    <path d="M9 4h6l-.9 5.6 2.9 2.4v1.5H7v-1.5l2.9-2.4z" />
+    <path d="M12 13.5V20" />
+  </symbol>
   <symbol id="icon-chart" viewBox="0 0 24 24">
     <path d="M4 19V5M4 19h16M8 15l4-5 3 3 4-6" />
   </symbol>
@@ -867,13 +871,15 @@
 </svg>
 
 <!-- The branch's one generated document, in a window that floats over the chat
-     rather than taking a grid column. On a wide window body.canvas-open reserves
-     a lane beside the chat so the resting window does not cover the composer;
-     the window itself is fixed and can be dragged, resized and minimized. On a
-     small window it is a sheet inset from the edges with a scrim. Its header and
-     footer are host chrome, always outside the iframe, so generated content
-     cannot cover the fact that it is generated. The easel launcher is the
-     status-line chip in #context's composer footer (D165, D170). -->
+     rather than taking a grid column. On a wide window the window is pinned by
+     default: body.canvas-open reserves a lane beside the chat so the resting
+     window does not cover the composer, and unpinning makes it a pure overlay
+     that leaves the chat full width (D165, D172). The window itself is fixed and
+     can be dragged, resized and minimized. On a small window it is always a
+     sheet inset from the edges with a scrim and no pin. Its header and footer
+     are host chrome, always outside the iframe, so generated content cannot
+     cover the fact that it is generated. The easel launcher is the status-line
+     chip in #context's composer footer (D165, D170). -->
 <div id="canvas-scrim" class="hidden"></div>
 <aside id="canvas-panel" class="hidden" role="complementary" aria-label="Canvas">
   <div id="canvas-head">
@@ -881,11 +887,7 @@
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-easel" /></svg>
     </span>
     <div class="win-id">
-      <span class="win-eyebrow is-empty" id="canvas-eyebrow">
-        <span class="win-live-dot"></span>
-        <span id="canvas-eyebrow-text">Canvas · nothing being shown</span>
-      </span>
-      <span class="win-title" id="canvas-title">Nothing shown yet</span>
+      <span class="win-title hidden" id="canvas-title"></span>
     </div>
     <div id="canvas-actions">
       <button id="canvas-source" type="button" title="View generated source"
@@ -897,6 +899,10 @@
         <svg class="icon" aria-hidden="true"><use href="#icon-reload" /></svg>
       </button>
       <span class="canvas-sep" aria-hidden="true"></span>
+      <button id="canvas-pin" type="button" class="on" aria-pressed="true"
+              title="Unpin canvas" aria-label="Unpin canvas">
+        <svg class="icon" aria-hidden="true"><use href="#icon-pin" /></svg>
+      </button>
       <button id="canvas-minimize" type="button"
               title="Minimize to the easel on the composer" aria-label="Minimize canvas">
         <svg class="icon" aria-hidden="true"><use href="#icon-minus" /></svg>
@@ -909,11 +915,6 @@
       <div class="canvas-empty-art" aria-hidden="true">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-easel" /></svg>
       </div>
-      <h2>Nothing being shown right now</h2>
-      <p>Neuman uses the canvas when it has something to <strong>show</strong> you — a
-        chart, a diagram, a page, a video. It opens here, and you can move it aside
-        while you keep talking.</p>
-      <div class="canvas-empty-label">Try asking for something like</div>
       <div class="canvas-prompts">
         <button class="canvas-prompt" type="button"
                 data-prompt="Show me this quarter's numbers as a chart.">
@@ -939,9 +940,8 @@
       <div id="canvas-loading" class="canvas-loading">Loading canvas…</div>
     </div>
   </div>
-  <div id="canvas-foot" class="canvas-foot is-empty">
-    <span class="win-live-dot" aria-hidden="true"></span>
-    <span class="canvas-foot-text" id="canvas-foot-text">Canvas ready · the easel on the composer opens it</span>
+  <div id="canvas-foot" class="canvas-foot hidden">
+    <span class="canvas-foot-text" id="canvas-foot-text"></span>
     <span class="canvas-grip" aria-hidden="true"></span>
   </div>
   <div class="canvas-resize n" data-dir="n"></div><div class="canvas-resize s" data-dir="s"></div>

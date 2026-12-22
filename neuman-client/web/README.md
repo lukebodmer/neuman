@@ -595,12 +595,15 @@ panel, so the transcript is the history.
 window and the composer share one translucent panel, edge, radius and elevation
 token set, so the two elevated things in the window agree. It opens at a rest
 position on the right (44% of the width, clamped 430–600px, 64px below the top)
-and `body.canvas-open` reserves a lane of its width plus a gap so the chat and
-composer sit beside it. The window is fixed above the page; the header drags it
-(kept wholly on screen), every edge and corner resizes it (380×340 minimum),
-double-clicking the header fits it to the viewport and restores it, and Escape
-or the one minimize button (`−`, no close button) collapses it. A fitted window
-sets the lane to zero because it deliberately covers the chat.
+and is pinned by default (D172): the pin button beside minimize keeps
+`body.canvas-open` reserving a lane of the window's width plus a gap so the chat
+and composer sit beside it, and resizing moves the chat's margins. Unpinning
+sets the lane to zero and leaves a pure overlay whose resizing leaves the chat
+unchanged. The window is fixed above the page; the header drags it (kept wholly
+on screen), every edge and corner resizes it (380×340 minimum), double-clicking
+the header fits it to the viewport and restores it, and Escape or the one
+minimize button (`−`, no close button) collapses it. A fitted window sets the
+lane to zero because it deliberately covers the chat.
 
 **The launcher is always present, with or without a canvas.** A quiet easel
 chip (`#canvas-launcher`) sits in the composer footer's `#status-end` between
@@ -609,38 +612,41 @@ visible while the window is open; pressing it opens an empty canvas if the
 branch has no Show, and minimizes the open window the same way its minus button
 does (D165, D170). A tint and the tooltip name the current Show; a dot marks a
 revision that arrived while minimized. Pressing it with no canvas opens the
-empty surface — "Nothing being shown right now" with three example prompts
-that stage text in the composer — so the canvas is a permanent part of the
-interface rather than a button that exists only after the model uses it. The
-easel symbol (`#icon-easel`) is reused by the launcher, the window mark and the
-empty state; the first drawing read as a train and was redrawn as a framed
-picture on a tray and legs (D166).
+empty surface — just the easel mark and three example prompts that stage text
+in the composer, with no explanatory heading, paragraph or footer copy — so the
+canvas is a permanent part of the interface rather than a button that exists
+only after the model uses it. The easel symbol (`#icon-easel`) is reused by the
+launcher, the window mark and the empty state; the first drawing read as a
+train and was redrawn as a framed picture on a tray and legs (D166).
 
 **On a small window the same window is a sheet.** Eight pixels in from the
 edges, 24px corners, over a scrim; minimize returns it to the same easel chip
-in the composer footer. It is a static glyph, not a live thumbnail, so a closed
-canvas runs no scripts and plays no audio.
+in the composer footer. There is no side lane to reserve, so the sheet is
+always a free-floating frame and the pin button is hidden (D172). It is a
+static glyph, not a live thumbnail, so a closed canvas runs no scripts and plays
+no audio.
 
 **The header and footer are host chrome, outside the iframe.** The header is
-the easel mark, `Canvas · Neuman is showing` (or `Canvas · nothing being
-shown`), the title, icon buttons for Source and Reload, and minimize. The footer
-says `Neuman is showing generated HTML · interactive|static · revision N`, or
-`Canvas ready` when empty. Generated content cannot cover the fact that it is
-generated. Source replaces the iframe with the fetched HTML as `textContent`,
-which also stops the scripts; Preview reloads the shell.
+the easel mark, the document title when one is shown, icon buttons for Source
+and Reload, pin (wide only) and minimize. The footer appears only with a
+document and says `Generated HTML · interactive|static · revision N`. Generated
+content cannot cover the fact that it is generated. Source replaces the iframe
+with the fetched HTML as `textContent`, which also stops the scripts; Reload
+reloads the shell.
 
 **The window remembers where it was and whether it was open.** One
-`localStorage` key, `neuman.canvas.window.v1`, holds `{rect, open, dismissed}`
-per browser — the same reason the rail's width lives there rather than on the
-account (D53). `rect` is the reader's dragged/resized geometry, clamped on read
-and clamped again when applied to a smaller window; `open` restores the window
-on the draft and on the next session that opens; `dismissed` records that the
-reader pressed minimize, which is what makes a later `present=true` mark the
-launcher's dot instead of reopening over them. A model-requested `present=false`
+`localStorage` key, `neuman.canvas.window.v1`, holds `{rect, open, dismissed,
+pinned}` per browser — the same reason the rail's width lives there rather than
+on the account (D53). `rect` is the reader's dragged/resized geometry, clamped
+on read and clamped again when applied to a smaller window; `open` restores the
+window on the draft and on the next session that opens; `dismissed` records
+that the reader pressed minimize, which is what makes a later `present=true`
+mark the launcher's dot instead of reopening over them; `pinned` defaults to
+true for prefs saved before the pin existed. A model-requested `present=false`
 minimizes without setting `dismissed`, so the next `present=true` may reopen.
 The geometry is applied as inline pixels on wide windows only; below 900px the
-stylesheet owns the sheet's inset and the stored rect is kept for the next wide
-window.
+stylesheet owns the sheet's inset, the pin is ignored and the stored rect and
+pin are kept for the next wide window.
 
 **The shell is fixed; the document is data.** The iframe loads a shell route
 served by the client at the canvas URL. The parent fetches the HTML as JSON

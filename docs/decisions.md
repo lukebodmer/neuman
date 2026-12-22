@@ -5461,8 +5461,12 @@ Final until explicitly reversed here, with a new entry.
   surface exists before the model first shows anything. On a small window the
   same window is an inset sheet with a scrim. Geometry, open state and whether
   the reader explicitly minimized are kept per browser in
-  `localStorage["neuman.canvas.window.v1"]` as `{rect, open, dismissed}`;
-  *Amended by D170:* the launcher is a quiet status-line chip in the composer
+  `localStorage["neuman.canvas.window.v1"]` as `{rect, open, dismissed, pinned}`;
+  *Amended by D172:* the lane is reserved only while the window is pinned (the
+  default on wide windows); unpinning makes the window a pure overlay and the
+  small-window sheet has no pin, and the empty-state copy is reduced to the
+  easel mark and example prompts. *Amended by D170:* the launcher is a quiet
+  status-line chip in the composer
   footer, not a floating square above it, and stays present while the window is
   open as a toggle. `present=false` minimizes without setting `dismissed` so a
   later `present=true`
@@ -5632,6 +5636,31 @@ Final until explicitly reversed here, with a new entry.
   accent wash.** Even a faint wash still ties the rail's surface and edge to the
   accent and leaves selection as tint-on-tint; the neutral plane is the point,
   not a smaller dose of the old one.
+
+- **D172 — The canvas reserves a chat lane only while pinned, and its chrome
+  is minimal.** *Amends D165.* On a wide window the canvas window opens pinned
+  by default: a pin button beside minimize in the header keeps the lane the
+  width of the window plus its gap, so resizing the window moves the chat's
+  margins. Unpinning sets the lane to zero and leaves the window as a pure
+  overlay; dragging or resizing it then leaves the chat unchanged. The pin is
+  stored with the other browser preferences as `{rect, open, dismissed,
+  pinned}` and defaults on for prefs that predate it, preserving the previous
+  behavior. A small window is always the free-floating sheet with no pin
+  control, because there is no side lane to reserve; its pref is kept for the
+  next wide window. The empty header/footer copy ("Canvas · nothing being
+  shown", "Nothing shown yet", "Canvas ready · the easel on the composer opens
+  it") and the empty-state heading and paragraph are gone: the empty canvas
+  keeps the easel mark and three example prompts, and the footer appears only
+  with a document, naming `Generated HTML` plus its mode and revision. **Why:**
+  moving the chat's margins with a floating window is only coherent while the
+  window is pinned beside the chat; as a free-floating overlay it should not
+  reflow the transcript, and the empty-state text restated what the launcher
+  and window already show. **Cost:** the chat only narrows beside a pinned
+  window (the default), and pinning is unavailable on a small window; an
+  unpinned window can cover the chat and composer until moved or minimized; the
+  pref gains a field older prefs omit; and the generated-content warning is
+  carried only by the always-present header chrome and the shown-content
+  footer instead of being repeated in an eyebrow.
 
 ## Platform ground truth
 

@@ -8721,12 +8721,12 @@ def test_the_canvas_tool_card_never_draws_the_document():
 
 
 def test_the_canvas_floats_with_a_persistent_easel_launcher():
-    """D165, D170: a floating window, one minimize, and an easel that is always there.
+    """D165, D170, D172: a floating window, one minimize, and an easel that is always there.
 
     The canvas is a permanent part of the interface, not a button that appears
     only after the model has already used it. The window has no close button and
     no grid column; the launcher is a status-line chip in the composer footer
-    and opens an empty state with examples when the branch has no Show.
+    and opens a minimal empty state with examples when the branch has no Show.
     """
 
     markup = (WEB / "index.html").read_text()
@@ -8766,8 +8766,25 @@ def test_the_canvas_floats_with_a_persistent_easel_launcher():
             f"{gone} belongs to the removed column/close layout"
         )
     assert 'id="canvas-minimize"' in markup
-    assert "Nothing being shown right now" in markup
+    actions = markup[markup.index('id="canvas-actions"') : markup.index('id="canvas-note"')]
+    assert 'id="canvas-pin"' in actions, "the pin belongs in the window's action row"
+    assert actions.index('id="canvas-pin"') < actions.index('id="canvas-minimize"'), (
+        "the pin sits beside the minimize button"
+    )
+    assert 'aria-pressed="true"' in actions
+    assert 'href="#icon-pin"' in actions, "the pin control has no pin glyph"
     assert markup.count('class="canvas-prompt"') == 3, "the empty canvas has no examples"
+    for gone in (
+        "Nothing being shown right now",
+        "Nothing shown yet",
+        "Canvas · nothing being shown",
+        "Canvas · Neuman is showing",
+        "Canvas ready",
+        "canvas-eyebrow",
+        "win-live-dot",
+        "canvas-empty-label",
+    ):
+        assert gone not in markup, f"the canvas still shows unnecessary chrome: {gone}"
 
     panel = re.search(r"\n  #canvas-panel\s*\{([^}]*)\}", styles)
     assert panel, "#canvas-panel has no rule"
@@ -8776,7 +8793,16 @@ def test_the_canvas_floats_with_a_persistent_easel_launcher():
     assert "var(--float-radius)" in panel.group(1)
     assert "var(--float-shadow)" in panel.group(1)
     assert "body.canvas-open { padding-right: var(--canvas-lane, 0px); }" in styles, (
-        "the open window must reserve its lane without returning to a grid column"
+        "the pinned window must reserve its lane without returning to a grid column"
+    )
+    canvas_css = styles[styles.index("/* -- canvas") :]
+    mobile = canvas_css[
+        canvas_css.index("@media (max-width: 899px)") : canvas_css.index(
+            "@media (min-width: 900px)"
+        )
+    ]
+    assert "#canvas-pin { display: none; }" in mobile, (
+        "a small-window sheet has no side lane to pin beside"
     )
     assert 'grid-template-areas:\n        "log canvas"' not in styles, (
         "the canvas is a floating window again, not a second column"
@@ -8811,7 +8837,7 @@ def test_the_canvas_floats_with_a_persistent_easel_launcher():
 
 
 def test_the_canvas_window_remembers_geometry_and_open_state():
-    """D165: geometry and open/minimized state persist per browser.
+    """D165, D172: geometry, pin and open/minimized state persist per browser.
 
     A window that forgets where it was is not a window; `open` restores it, and
     `dismissed` is the reader's explicit minimize that wins over later shows.
@@ -8825,9 +8851,13 @@ def test_the_canvas_window_remembers_geometry_and_open_state():
     assert (
         "raw.rect" in read and "raw.open === true" in read and "raw.dismissed === true" in read
     )
+    assert "pinned: true" in read and "pinned: raw.pinned !== false" in read, (
+        "the pin defaults on for prefs stored before the pin existed"
+    )
     store = _function(script, "saveCanvasPrefs")
     assert "localStorage.setItem(CANVAS_PREFS" in store
     assert "dismissed: canvasPrefs.dismissed" in store
+    assert "pinned: canvasPrefs.pinned" in store
 
     minimize = _function(script, "minimizeCanvas")
     assert "if (user) canvasPrefs.dismissed = true;" in minimize
@@ -8851,6 +8881,37 @@ def test_the_canvas_window_remembers_geometry_and_open_state():
     assert 'canvasHead.addEventListener("pointerdown"' in script
     assert 'querySelectorAll(".canvas-resize")' in script
     assert "toggleCanvasFit" in script
+
+
+def test_the_canvas_pin_controls_the_chat_lane():
+    """D172: resizing moves the chat margins only while the window is pinned.
+
+    Pinned, the window owns a lane and the chat centers in what is left. Unpinned,
+    it is a pure overlay: the lane is zero and resizing it leaves the chat alone.
+    A small window is always the free-floating sheet and never offers the pin.
+    """
+
+    script = (WEB / "neuman.js").read_text()
+    geometry = _function(script, "applyCanvasGeometry")
+    assert "lane && canvasPrefs.pinned" in geometry, "an unpinned window still writes a lane"
+    assert '"0px"' in geometry
+    pin = _function(script, "paintCanvasPin")
+    assert "canvasPrefs.pinned" in pin and "aria-pressed" in pin
+    assert 'classList.toggle("on", pinned)' in pin
+    toggle = _function(script, "toggleCanvasPin")
+    assert "if (!CANVAS_WIDE.matches) return;" in toggle, (
+        "a small-window sheet has no lane to pin"
+    )
+    assert "canvasPrefs.pinned = !canvasPrefs.pinned" in toggle
+    assert "saveCanvasPrefs()" in toggle
+    assert (
+        'if (document.body.classList.contains("canvas-open")) layoutCanvasWindow();' in toggle
+    )
+    assert '$("canvas-pin").onclick = toggleCanvasPin;' in script
+    chrome = _function(script, "paintCanvasChrome")
+    assert "paintCanvasPin()" in chrome
+    assert "Generated HTML" in chrome, "the shown-content footer still names generated HTML"
+    assert "Canvas ready" not in chrome and "Nothing shown yet" not in chrome
 
 
 def test_the_composer_is_one_floating_card_with_the_canvas_window():
