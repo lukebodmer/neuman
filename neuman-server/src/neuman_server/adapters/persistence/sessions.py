@@ -165,6 +165,11 @@ class AgentSessionRow:
     # The task run this session is an agent step of, or None for a
     # conversation. Such a session is the task's, never chat's (D99).
     task_run_id: str | None = None
+    # The task this *conversation* is anchored to, or None for an ordinary
+    # chat. Unlike `task_run_id`, a task chat is a normal session and stays in
+    # every listing; the anchor only tells the task view and the turn's prompt
+    # what the conversation is about (D167).
+    task_id: str | None = None
 
     @classmethod
     def of(cls, row: dict[str, Any]) -> AgentSessionRow:
@@ -182,6 +187,7 @@ class AgentSessionRow:
             open_branch_id=row.get("open_branch_id"),
             unread=bool(row.get("unread")),
             task_run_id=row.get("task_run_id"),
+            task_id=row.get("task_id"),
         )
 
 
@@ -287,6 +293,7 @@ class AgentSessionStore:
         title: str | None = None,
         machine: str,
         task_run_id: str | None = None,
+        task_id: str | None = None,
     ) -> tuple[AgentSessionRow, BranchRow]:
         """Create a session and its root branch, together.
 
@@ -301,6 +308,10 @@ class AgentSessionStore:
 
         `task_run_id` makes it a task's agent step rather than a conversation:
         every chat read below leaves it out (D99).
+
+        `task_id` anchors an ordinary conversation to a task in the Tasks
+        workspace (D167). It is never set beside `task_run_id`: one is a
+        conversation about a task, the other is a step inside its run.
         """
 
         session_id = uuid.uuid4().hex
@@ -308,11 +319,11 @@ class AgentSessionStore:
         async with self._conn.transaction():
             cursor = await self._conn.execute(
                 """
-                INSERT INTO agent_sessions (id, account_id, title, task_run_id)
-                VALUES (%s, %s, %s, %s)
+                INSERT INTO agent_sessions (id, account_id, title, task_run_id, task_id)
+                VALUES (%s, %s, %s, %s, %s)
                 RETURNING *
                 """,
-                (session_id, account_id, title, task_run_id),
+                (session_id, account_id, title, task_run_id, task_id),
             )
             session = AgentSessionRow.of(await cursor.fetchone())
             cursor = await self._conn.execute(
@@ -329,6 +340,29 @@ class AgentSessionStore:
     async def get(self, session_id: str) -> AgentSessionRow | None:
         cursor = await self._conn.execute(
             "SELECT * FROM agent_sessions WHERE id = %s", (session_id,)
+        )
+        row = await cursor.fetchone()
+        return AgentSessionRow.of(row) if row else None
+
+    async def find_for_task(self, account_id: str, task_id: str) -> AgentSessionRow | None:
+        """The visible conversation anchored to one task, if there is one.
+
+        Newest first rather than relying on there being only one: the create
+        route checks then inserts, so two windows opening a task in the same
+        second can leave two rows. Picking the newest keeps both windows on the
+        same conversation afterwards rather than one of them appearing to lose
+        its history.
+        """
+
+        cursor = await self._conn.execute(
+            """
+            SELECT * FROM agent_sessions
+             WHERE task_id = %s AND account_id = %s
+               AND removed_at IS NULL AND task_run_id IS NULL
+             ORDER BY created_at DESC, id
+             LIMIT 1
+            """,
+            (task_id, account_id),
         )
         row = await cursor.fetchone()
         return AgentSessionRow.of(row) if row else None

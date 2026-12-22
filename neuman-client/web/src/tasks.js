@@ -93,6 +93,13 @@ const tasksState = {
   catalog: null,
   timer: null,
   signature: "",
+  // The task whose chat is open in the bottom card, and the session backing it
+  // (D167). The session is an ordinary one; these fields only stop the task
+  // view opening a second conversation for the same task or applying a stale
+  // open after the reader has moved on.
+  chatTaskId: null,
+  chatSessionId: null,
+  chatToken: 0,
 };
 
 // -- small helpers ------------------------------------------------------------
@@ -128,23 +135,6 @@ function taskPressable(node, onPress) {
   });
   return node;
 }
-
-function taskIcon(path, viewBox = "0 0 16 16") {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", viewBox);
-  svg.setAttribute("aria-hidden", "true");
-  svg.innerHTML = path;
-  return svg;
-}
-
-const TASK_PLAY = '<path d="M4 2.6v10.8L13 8z" fill="currentColor"/>';
-const TASK_GRID =
-  '<path d="M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z" ' +
-  'fill="none" stroke="currentColor" stroke-width="1.4"/>';
-const TASK_DOTS =
-  '<circle cx="3.5" cy="8" r="1.3" fill="currentColor"/>' +
-  '<circle cx="8" cy="8" r="1.3" fill="currentColor"/>' +
-  '<circle cx="12.5" cy="8" r="1.3" fill="currentColor"/>';
 
 function taskTime(date) {
   return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -425,6 +415,7 @@ function tasksSignedIn() {
 
 function tasksSignedOut() {
   tasksClose();
+  tasksChatDetach();
   clearTimeout(tasksState.timer);
   Object.assign(tasksState, {
     started: false,
@@ -436,6 +427,8 @@ function tasksSignedOut() {
     draft: null,
     catalog: null,
     signature: "",
+    chatTaskId: null,
+    chatSessionId: null,
   });
   tasksState.transcripts.clear();
   $("tasks-badge").classList.add("hidden");
@@ -446,7 +439,13 @@ function tasksIsOpen() {
 }
 
 function tasksShow() {
-  if (tasksState.open) return;
+  if (tasksState.open) {
+    // Returning from another workspace re-activates the same view rather than
+    // leaving its chat class off; `tasksClose` is only the Chat link.
+    workspaceActivate("tasks");
+    tasksChatSync();
+    return;
+  }
   if (typeof extensionsIsOpen === "function" && extensionsIsOpen()) extensionsClose();
   tasksState.open = true;
   tasksState.filter = workspaceState.filters.tasks || "";
@@ -454,12 +453,14 @@ function tasksShow() {
   tasksState.signature = "";
   tasksPaint();
   tasksTick();
+  tasksChatSync();
 }
 
 function tasksClose() {
   if (!tasksState.open) return;
   workspaceState.filters.tasks = $("sessions-filter").value;
   tasksState.open = false;
+  tasksChatDetach();
   workspaceActivate("chat");
 }
 
@@ -470,6 +471,7 @@ function tasksFilter(text) {
 }
 
 function tasksOverview() {
+  tasksChatDetach();
   Object.assign(tasksState, { view: "overview", taskId: null, draft: null, menu: false });
   tasksState.signature = "";
   tasksPaint();
@@ -493,6 +495,7 @@ async function tasksOpen(id) {
   tasksState.signature = "";
   tasksPaint();
   $("tasks-view").scrollTop = 0;
+  tasksChatSync();
   try {
     await tasksLoadOpen();
   } catch (error) {
@@ -511,6 +514,144 @@ async function tasksOpen(id) {
   tasksState.signature = "";
   tasksPaint();
   tasksTick();
+}
+
+// -- the task chat -------------------------------------------------------------------
+//
+// A task's chat is an ordinary session anchored to the task (D167). The task view
+// does not draw a second chat: it borrows the chat window's own `#log` and
+// `#context`, shown in the bottom card by `body.workspace-tasks.task-chat`. So
+// this file only finds or creates the task's session and makes sure the session
+// on screen is the one the card belongs to; framing, streaming, tool cards and
+// the composer stay the chat window's.
+
+function tasksChatDetach() {
+  tasksState.chatToken += 1;
+  document.body.classList.remove("task-chat");
+}
+
+function tasksChatWanted(task) {
+  return Boolean(
+    task &&
+    task.id &&
+    task.id !== "new" &&
+    !(tasksState.draft && !tasksState.draft.id)
+  );
+}
+
+function tasksChatReveal(task) {
+  if (!tasksChatWanted(task)) return;
+  if (!tasksState.open || workspaceState.current !== "tasks") return;
+  if (!currentView || currentView.sessionId !== tasksState.chatSessionId) return;
+  document.body.classList.add("task-chat");
+}
+
+async function tasksChatSync() {
+  const task = tasksState.view === "task" ? taskById(tasksState.taskId) : null;
+  if (!tasksChatWanted(task)) {
+    tasksChatDetach();
+    return;
+  }
+  const token = ++tasksState.chatToken;
+  const same = tasksState.chatTaskId === task.id && Boolean(tasksState.chatSessionId);
+  if (!same) document.body.classList.remove("task-chat");
+  try {
+    if (same) {
+      if (currentView && currentView.sessionId === tasksState.chatSessionId) {
+        tasksChatReveal(task);
+        if (token !== tasksState.chatToken) return;
+        return;
+      }
+      const session = sessions.get(tasksState.chatSessionId);
+      await openSession(
+        tasksState.chatSessionId,
+        session ? session.open_branch_id : null
+      );
+    } else {
+      const machine = await chooserMachine();
+      if (token !== tasksState.chatToken) return;
+      if (!machine) {
+        note("This window has not heard which computer it is from yet. Try again in a moment.");
+        return;
+      }
+      // Get-or-create on the server: opening the same task on another window
+      // lands on this conversation rather than minting a second one.
+      const created = await api("POST", "/api/sessions", { task_id: task.id, machine });
+      if (token !== tasksState.chatToken) return;
+      tasksState.chatTaskId = task.id;
+      tasksState.chatSessionId = created.id;
+      await openSession(created.id, created.branch ? created.branch.id : null);
+    }
+    if (token !== tasksState.chatToken) return;
+    if (!tasksState.open || workspaceState.current !== "tasks") return;
+    if (tasksState.view !== "task" || tasksState.taskId !== task.id) return;
+    if (!tasksChatWanted(task)) return;
+    if (!currentView || currentView.sessionId !== tasksState.chatSessionId) return;
+    document.body.classList.add("task-chat");
+  } catch (error) {
+    if (token !== tasksState.chatToken) return;
+    note(`Could not open the task chat: ${error.message}`);
+  }
+}
+
+// Open a draft the model proposed in a task chat's tool result. The draft was
+// validated by the server before it reached the browser; it is still only an
+// editor draft until the person presses Save.
+async function tasksOpenProposal(taskId, draft) {
+  if (!draft || typeof draft !== "object") return;
+  if (!tasksState.open) tasksShow();
+  let catalogError = null;
+  try {
+    await tasksLoadCatalog();
+  } catch (error) {
+    catalogError = error;
+  }
+  try {
+    if (taskId) {
+      await tasksLoad();
+      if (!taskById(taskId)) {
+        const data = await api("GET", `/api/tasks/${taskId}`);
+        if (data && data.task) tasksState.tasks.push(data.task);
+      }
+      await tasksOpen(taskId);
+    } else {
+      Object.assign(tasksState, {
+        view: "task",
+        taskId: "new",
+        runs: [],
+        runIndex: 0,
+        draft: null,
+        openStep: null,
+        settingsStep: null,
+        adding: false,
+        menu: false,
+        confirmDelete: false,
+        showAllRuns: false,
+        message: "",
+      });
+      tasksChatDetach();
+      tasksState.signature = "";
+      tasksPaint();
+    }
+    const next = tasksDraftOf(draft);
+    if (taskId) next.id = taskId;
+    else delete next.id;
+    if (!Array.isArray(next.inputs)) next.inputs = [];
+    if (!Array.isArray(next.outputs)) next.outputs = [];
+    if (next.enabled === undefined) next.enabled = true;
+    if (!next.machine) next.machine = localMachine || "";
+    Object.assign(tasksState, {
+      draft: next,
+      openStep: null,
+      adding: !next.steps || !next.steps.length,
+      message: catalogError ? catalogError.message : "",
+    });
+    tasksState.signature = "";
+    tasksPaint();
+    $("tasks-view").scrollTop = 0;
+  } catch (error) {
+    note(`Could not open the draft: ${error.message}`);
+  }
 }
 
 // -- painting -----------------------------------------------------------------------
@@ -564,7 +705,6 @@ function tasksPaint() {
       : tasksOverviewView();
   $("tasks-content").replaceChildren(...content);
   view.scrollTop = top;
-  tasksPaintDock();
 }
 
 // The Tasks link's count, drawn in either mode: it is how a person in a
@@ -581,7 +721,7 @@ function tasksPaintRail() {
   const rows = [];
   const overview = taskPressable(el("div", "row overview"), () => tasksOverview());
   overview.classList.toggle("current", tasksState.view === "overview");
-  overview.append(taskIcon(TASK_GRID), el("span", "title", "Overview"));
+  overview.append(icon("overview"), el("span", "title", "Overview"));
   rows.push(overview);
 
   if (tasksState.draft && !tasksState.draft.id) {
@@ -876,7 +1016,14 @@ function tasksTaskView(task) {
   }[status] || TASK_WORD[status];
   titleRow.append(el("span", `tasks-chip tone-${taskTone(status) || "none"}`, chipWord));
   const spacer = el("span", "tasks-spacer");
+  const active = taskActive(taskLatest(task));
   titleRow.append(spacer, tasksSwitch(task.enabled, () => tasksSetEnabled(task)));
+  if (active) titleRow.append(taskButton("", "Stop run", () => tasksStop(task)));
+  const runNow = taskButton("primary tasks-run-now", null, () => tasksRun(task), {
+    disabled: active || tasksState.busy ? "" : null,
+  });
+  runNow.append(icon("play"), active ? "Running" : "Run now");
+  titleRow.append(runNow);
   titleRow.append(taskButton("", "Edit", () => tasksEdit(task)));
   titleRow.append(tasksMenu(task));
   head.append(titleRow);
@@ -893,6 +1040,40 @@ function tasksTaskView(task) {
   }
   sub.append(el("span", "mono", task.workspace));
   head.append(sub);
+
+  // Inputs stay at the top with Run now, where the act they qualify lives; the
+  // bottom of the task view is the task's chat now (D167).
+  if ((task.inputs || []).length) {
+    const inputs = el("div", "tasks-run-inputs");
+    for (const item of task.inputs || []) {
+      const label = el("label", "tasks-input");
+      label.append(item.name);
+      let control;
+      if (item.values && item.values.length) {
+        control = document.createElement("select");
+        if (!item.required) control.append(taskNode("option", null, "—", { value: "" }));
+        for (const value of item.values) {
+          const option = taskNode("option", null, value, { value });
+          if (value === item.default) option.selected = true;
+          control.append(option);
+        }
+      } else {
+        control = taskNode("input", null, undefined, {
+          value: item.default || "",
+          placeholder: item.required ? "required" : "optional",
+          spellcheck: "false",
+        });
+      }
+      control.dataset.input = item.name;
+      control.setAttribute("aria-label", item.name);
+      label.append(control);
+      inputs.append(label);
+    }
+    head.append(inputs);
+  }
+  if (tasksState.message) {
+    head.append(el("div", "tasks-inline-error", tasksState.message));
+  }
   nodes.push(head);
 
   const aside = el("span", "tasks-aside");
@@ -972,7 +1153,7 @@ function tasksMenu(task) {
     tasksState.confirmDelete = false;
     tasksPaint();
   }, { "aria-label": "More", "aria-expanded": tasksState.menu ? "true" : "false" });
-  toggle.append(taskIcon(TASK_DOTS));
+  toggle.append(icon("more"));
   wrap.append(toggle);
   if (tasksState.menu) {
     const menu = el("div", "tasks-menu");
@@ -1275,7 +1456,7 @@ function tasksSetEnabled(task) {
 
 function tasksRun(task) {
   const inputs = {};
-  for (const control of $("tasks-dock").querySelectorAll("[data-input]")) {
+  for (const control of $("tasks-view").querySelectorAll("[data-input]")) {
     const value = control.value.trim();
     if (value) inputs[control.dataset.input] = value;
   }
@@ -1300,76 +1481,13 @@ function tasksDelete(task) {
   tasksAct(async () => {
     await api("DELETE", `/api/tasks/${task.id}`);
     await tasksLoad();
+    if (tasksState.chatTaskId === task.id) {
+      tasksState.chatTaskId = null;
+      tasksState.chatSessionId = null;
+    }
     Object.assign(tasksState, { view: "overview", taskId: null, menu: false, confirmDelete: false });
+    tasksChatDetach();
   });
-}
-
-// -- the dock: the composer's place ---------------------------------------------------
-
-function tasksPaintDock() {
-  const dock = $("tasks-dock");
-  const task = tasksState.view === "task" ? taskById(tasksState.taskId) : null;
-  if (!tasksState.open || (!task && !tasksState.draft)) {
-    dock.classList.add("hidden");
-    dock.replaceChildren();
-    return;
-  }
-  dock.classList.remove("hidden");
-  const bar = el("div", "tasks-bar");
-  const lead = el("div", "tasks-bar-lead");
-  if (tasksState.message) {
-    lead.append(el("span", "tasks-bar-error", tasksState.message));
-  }
-  if (tasksState.draft) {
-    if (!tasksState.message) {
-      lead.append(tasksState.draft.id ? "Editing. Nothing changes until you save." : "New task, not saved yet.");
-    }
-    bar.append(
-      lead,
-      taskButton("", "Cancel", () => tasksCancelEdit()),
-      taskButton("primary", tasksState.busy ? "Saving…" : "Save", () => tasksSave(), {
-        disabled: tasksState.busy ? "" : null,
-      })
-    );
-    dock.replaceChildren(bar);
-    return;
-  }
-  const active = taskActive(taskLatest(task));
-  if (!tasksState.message) {
-    if (!(task.inputs || []).length) lead.append(el("span", "dim", "Runs on its schedule, or now."));
-    for (const item of task.inputs || []) {
-      const label = el("label", "tasks-input");
-      label.append(item.name);
-      let control;
-      if (item.values && item.values.length) {
-        control = document.createElement("select");
-        if (!item.required) control.append(taskNode("option", null, "—", { value: "" }));
-        for (const value of item.values) {
-          const option = taskNode("option", null, value, { value });
-          if (value === item.default) option.selected = true;
-          control.append(option);
-        }
-      } else {
-        control = taskNode("input", null, undefined, {
-          value: item.default || "",
-          placeholder: item.required ? "required" : "optional",
-          spellcheck: "false",
-        });
-      }
-      control.dataset.input = item.name;
-      control.setAttribute("aria-label", item.name);
-      label.append(control);
-      lead.append(label);
-    }
-  }
-  bar.append(lead);
-  if (active) bar.append(taskButton("", "Stop run", () => tasksStop(task)));
-  const run = taskButton("primary tasks-run-now", null, () => tasksRun(task), {
-    disabled: active || tasksState.busy ? "" : null,
-  });
-  run.append(taskIcon(TASK_PLAY), active ? "Running" : "Run now");
-  bar.append(run);
-  dock.replaceChildren(bar);
 }
 
 // -- the editor -------------------------------------------------------------------------
@@ -1431,6 +1549,7 @@ async function tasksEdit(task) {
 
 async function tasksNew(from) {
   if (!tasksState.open) tasksShow();
+  tasksChatDetach();
   try {
     await tasksLoadCatalog();
   } catch (error) {
@@ -1518,6 +1637,13 @@ function tasksPaintEditor() {
     draft.enabled = draft.enabled === false;
     tasksPaintEditor();
   }));
+  if (tasksState.message) {
+    titleRow.append(el("span", "tasks-inline-error", tasksState.message));
+  }
+  titleRow.append(taskButton("", "Cancel", () => tasksCancelEdit()));
+  titleRow.append(taskButton("primary", tasksState.busy ? "Saving…" : "Save", () => tasksSave(), {
+    disabled: tasksState.busy ? "" : null,
+  }));
   head.append(titleRow);
   nodes.push(head);
 
@@ -1565,7 +1691,6 @@ function tasksPaintEditor() {
   nodes.push(tasksSection("Steps", [rail]));
 
   $("tasks-content").replaceChildren(...nodes);
-  tasksPaintDock();
 }
 
 function tasksSentences(draft) {
@@ -1836,12 +1961,14 @@ async function tasksSave() {
     body = tasksBody(draft);
   } catch (error) {
     tasksState.message = error.message;
-    tasksPaintDock();
+    tasksState.signature = "";
+    tasksPaint();
     return;
   }
   tasksState.busy = true;
   tasksState.message = "";
-  tasksPaintDock();
+  tasksState.signature = "";
+  tasksPaint();
   try {
     const saved = draft.id
       ? await api("PATCH", `/api/tasks/${draft.id}`, body)
@@ -1853,7 +1980,8 @@ async function tasksSave() {
   } catch (error) {
     tasksState.busy = false;
     tasksState.message = error.message;
-    tasksPaintDock();
+    tasksState.signature = "";
+    tasksPaint();
   }
 }
 

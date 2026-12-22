@@ -23,23 +23,6 @@ const SEC_RISKY_SERVICES = new Set([
   "vnc",
 ]);
 
-function secIcon(paths) {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.7");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-  for (const d of paths) {
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", d);
-    svg.appendChild(path);
-  }
-  return svg;
-}
-
 function secWhen(iso) {
   if (!iso) return "";
   const stamp = Date.parse(iso);
@@ -143,13 +126,7 @@ function secDeviceRow(host, findings) {
   const row = el("div", "ext-device");
   const identity = el("div", "ext-host");
   const mark = el("div", "ext-host-mark");
-  mark.append(
-    secIcon([
-      "M5 4h14v7H5z",
-      "M5 13h14v7H5z",
-      "M8 7.5h.01M8 16.5h.01",
-    ])
-  );
+  mark.append(icon("servers"));
   const text = el("div");
   text.append(el("strong", null, secHostName(host)));
   const address =
@@ -528,12 +505,7 @@ function securityPaint(ctx) {
   if (state.error && !state.files.length) {
     const empty = el("div", "ext-empty");
     const mark = el("div", "ext-empty-icon");
-    mark.append(
-      secIcon([
-        "M12 3l7 3v5.4c0 4.3-2.9 7.7-7 9.6-4.1-1.9-7-5.3-7-9.6V6z",
-        "M9 12l2 2 4-4",
-      ])
-    );
+    mark.append(icon("shield-check"));
     empty.append(
       mark,
       el("p", null, "The Security extension is not available on this machine."),
@@ -555,12 +527,7 @@ function securityPaint(ctx) {
   if (!files.length) {
     const empty = el("div", "ext-empty");
     const mark = el("div", "ext-empty-icon");
-    mark.append(
-      secIcon([
-        "M12 3l7 3v5.4c0 4.3-2.9 7.7-7 9.6-4.1-1.9-7-5.3-7-9.6V6z",
-        "M9 12l2 2 4-4",
-      ])
-    );
+    mark.append(icon("shield-check"));
     empty.append(
       mark,
       el(

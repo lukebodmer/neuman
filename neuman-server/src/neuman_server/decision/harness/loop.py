@@ -827,6 +827,7 @@ class Harness:
         working_dir: str | None = None,
         attachments: list[str] | None = None,
         account_prompt: str = "",
+        task_context: str | None = None,
         reasoning: str | None = None,
         approval: str | None = None,
         tool_selection: tuple[str, ...] | None = None,
@@ -845,6 +846,11 @@ class Harness:
         a user's choice about one question — the same question asked twice in
         one session can deserve different answers — which is the same category
         as `auto_accept` and a different one from the window or the costs.
+
+        `task_context` is the task this conversation is anchored to, when it is
+        a Tasks workspace chat (D167). Passed in for the same reason as
+        `account_prompt`: the harness does not touch tables (D7), and the web
+        bridge reads it fresh at turn start so an edit reaches the next message.
 
         `account_prompt` is the signed-in user's own standing instructions, read
         from their account row at turn start (D65). Passed in rather than read
@@ -876,6 +882,7 @@ class Harness:
                 working_dir=working_dir,
                 attachments=attachments,
                 account_prompt=account_prompt,
+                task_context=task_context,
                 reasoning=reasoning,
                 approval=approval,
                 tool_selection=tool_selection,
@@ -930,6 +937,7 @@ class Harness:
         working_dir: str | None = None,
         attachments: list[str] | None = None,
         account_prompt: str = "",
+        task_context: str | None = None,
         reasoning: str | None = None,
         approval: str | None = None,
         tool_selection: tuple[str, ...] | None = None,
@@ -1169,6 +1177,7 @@ class Harness:
                 operator_prompt=self.config.operator_prompt,
                 account_prompt=account_prompt,
                 project_context=project_context,
+                task_context=task_context,
                 environment_note=environment_note,
                 # The reach the model is told about must be the reach a
                 # dispatch will actually get, which means expanded the same

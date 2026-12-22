@@ -86,6 +86,10 @@ function workspaceActivate(name) {
     document.body.classList.remove(`workspace-${id}`);
   }
   document.body.classList.add(`workspace-${name}`);
+  // The task chat card is part of the Tasks workspace's layout; leaving it on
+  // while another workspace activates would be a class with no visual effect
+  // that reappears as a surprise on the next Tasks visit (D167).
+  if (name !== "tasks") document.body.classList.remove("task-chat");
 
   for (const [id, item] of Object.entries(WORKSPACES)) {
     const list = $(item.list);
@@ -94,9 +98,6 @@ function workspaceActivate(name) {
     const view = $(item.view);
     if (view) view.classList.toggle("hidden", id !== name);
   }
-  const dock = $("tasks-dock");
-  if (dock) dock.classList.toggle("hidden", name !== "tasks");
-
   for (const [id, item] of Object.entries(WORKSPACES)) {
     const link = $(item.link);
     if (!link) continue;
@@ -168,21 +169,6 @@ function workspaceNew() {
   if (!ctx) return false;
   if (ctx.renderer.new) ctx.renderer.new(ctx);
   return true;
-}
-
-function workspaceGripIcon() {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 10 16");
-  svg.setAttribute("aria-hidden", "true");
-  for (const [cx, cy] of [[3, 3], [7, 3], [3, 8], [7, 8], [3, 13], [7, 13]]) {
-    const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-    dot.setAttribute("cx", String(cx));
-    dot.setAttribute("cy", String(cy));
-    dot.setAttribute("r", "1.2");
-    dot.setAttribute("fill", "currentColor");
-    svg.append(dot);
-  }
-  return svg;
 }
 
 function workspaceSaveOrder() {
@@ -290,7 +276,7 @@ function workspaceRow(button, id) {
   grip.type = "button";
   grip.title = `Reorder ${label}`;
   grip.setAttribute("aria-label", `Reorder ${label}`);
-  grip.append(workspaceGripIcon());
+  grip.append(icon("grip"));
   grip.addEventListener("pointerdown", (event) => startWorkspaceDrag(event, row));
   grip.addEventListener("keydown", (event) => {
     if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
@@ -328,17 +314,7 @@ function extensionWorkspaceButton(def) {
   const button = el("button", "workspace-extension-link");
   button.type = "button";
   button.id = def.link;
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 16 16");
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute("d", "M8 2.3 13.2 4v3.6c0 3.2-2.1 5.1-5.2 6.1-3.1-1-5.2-2.9-5.2-6.1V4z");
-  path.setAttribute("fill", "none");
-  path.setAttribute("stroke", "currentColor");
-  path.setAttribute("stroke-width", "1.4");
-  path.setAttribute("stroke-linejoin", "round");
-  svg.append(path);
-  button.append(svg, el("span", null, def.label));
+  button.append(icon("shield"), el("span", null, def.label));
   button.addEventListener("click", () => workspaceSwitch(def.id));
   return button;
 }

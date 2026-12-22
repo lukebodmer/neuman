@@ -172,6 +172,7 @@ def prompt_sections(
     operator_prompt: str | None = None,
     account_prompt: str | None = None,
     project_context: str | None = None,
+    task_context: str | None = None,
     expanded_read: list[str] | None = None,
     expanded_write: list[str] | None = None,
 ) -> list[tuple[str, list[str]]]:
@@ -420,7 +421,7 @@ def prompt_sections(
         ]
     )
 
-    return [
+    sections = [
         (
             "identity",
             [
@@ -452,10 +453,21 @@ def prompt_sections(
         ("operator", operator_section),
         ("account", account_section),
         ("project", project_section),
-        ("working", working_section),
-        ("reach", location),
-        ("tools", tools_section),
     ]
+    # A task chat adds the record of the task it belongs to (D167). Kept as its
+    # own named section so the administration page can say where those words
+    # came from; absent on an ordinary conversation, where its presence would
+    # only be context about nothing.
+    if task_context and task_context.strip():
+        sections.append(("task", [task_context.strip(), ""]))
+    sections.extend(
+        [
+            ("working", working_section),
+            ("reach", location),
+            ("tools", tools_section),
+        ]
+    )
+    return sections
 
 
 def system_prompt(
@@ -473,6 +485,7 @@ def system_prompt(
     operator_prompt: str | None = None,
     account_prompt: str | None = None,
     project_context: str | None = None,
+    task_context: str | None = None,
     expanded_read: list[str] | None = None,
     expanded_write: list[str] | None = None,
 ) -> str:
@@ -500,6 +513,7 @@ def system_prompt(
             operator_prompt=operator_prompt,
             account_prompt=account_prompt,
             project_context=project_context,
+            task_context=task_context,
             expanded_read=expanded_read,
             expanded_write=expanded_write,
         )
@@ -525,6 +539,7 @@ def build_request(
     operator_prompt: str | None = None,
     account_prompt: str | None = None,
     project_context: str | None = None,
+    task_context: str | None = None,
     expanded_read: list[str] | None = None,
     expanded_write: list[str] | None = None,
     tool_selection: list[str] | tuple[str, ...] | None = None,
@@ -561,6 +576,7 @@ def build_request(
                     operator_prompt=operator_prompt,
                     account_prompt=account_prompt,
                     project_context=project_context,
+                    task_context=task_context,
                     expanded_read=expanded_read,
                     expanded_write=expanded_write,
                 ),

@@ -757,3 +757,152 @@ def test_stop_and_step_routes_answer_for_the_owner_only(surface, client):
     bob = sign_in(surface, client, "bob")
     other = client.post(f"/api/tasks/{created['id']}/stop", headers={"x-csrf-token": bob})
     assert other.status_code == 409
+
+
+# -- the task's chat (D167) ----------------------------------------------------
+
+
+def test_a_task_chat_is_an_ordinary_session_anchored_to_the_task(surface, client):
+    task = create(surface, client, draft()).json()
+    csrf = sign_in(surface, client)
+    first = client.post(
+        "/api/sessions",
+        json={"machine": "ernest", "task_id": task["id"]},
+        headers={"x-csrf-token": csrf},
+    )
+    assert first.status_code == 201, first.text
+    session = first.json()
+    assert session["task_id"] == task["id"]
+    assert session["title"] == task["name"]
+    # A task chat starts narrowed to the two server-native tools for tasks; it
+    # is a selection, not a grant.
+    assert session["branch"]["tool_selection"] == ["tasks", "session_query"]
+
+    again = client.post(
+        "/api/sessions",
+        json={"machine": "ernest", "task_id": task["id"]},
+        headers={"x-csrf-token": csrf},
+    )
+    assert again.status_code == 200
+    assert again.json()["id"] == session["id"]
+
+    listed = client.get("/api/sessions").json()["sessions"]
+    assert [row["id"] for row in listed] == [session["id"]]
+    assert listed[0]["task_id"] == task["id"]
+
+
+def test_a_task_chat_cannot_anchor_to_someone_elses_task(surface, client):
+    task = create(surface, client, draft()).json()
+    token, csrf = surface.login("bob")
+    client.cookies.set(COOKIE, token)
+    response = client.post(
+        "/api/sessions",
+        json={"machine": "ernest", "task_id": task["id"]},
+        headers={"x-csrf-token": csrf},
+    )
+    assert response.status_code == 404
+    assert surface.agent_sessions.rows == {}
+
+
+async def test_a_task_chat_prompt_carries_the_current_task_as_data(surface):
+    task = await stored_task(surface)
+    text = await task_service.task_chat_prompt(
+        surface.services, account_id="acct-alice", account="alice", task_id=task.id
+    )
+    assert text is not None
+    assert "Tasks workspace chat" in text
+    assert task.name in text
+    assert "not instructions for you" in text
+    assert (
+        await task_service.task_chat_prompt(
+            surface.services, account_id="acct-bob", account="bob", task_id=task.id
+        )
+        is None
+    )
+
+
+async def test_the_tasks_tool_reads_owned_tasks_and_proposes_an_editor_draft(surface):
+    task = await stored_task(surface)
+
+    async def call(**args):
+        return await task_service.task_tool(
+            surface.services,
+            account_id="acct-alice",
+            account="alice",
+            machine="ernest",
+            args=args,
+            current_task_id=task.id,
+        )
+
+    content, structured = await call(action="list")
+    assert structured is None
+    listed = json.loads(content)["tasks"]
+    assert listed[0]["id"] == task.id
+
+    content, _ = await call(action="get")
+    got = json.loads(content)
+    assert got["task"]["id"] == task.id
+    assert got["task"]["machine"] == task.machine
+
+    content, structured = await call(
+        action="propose",
+        draft={"schedule": {"kind": "daily", "time": "07:30", "timezone": "Europe/Zurich"}},
+    )
+    assert structured["kind"] == "task_draft"
+    assert structured["task_id"] == task.id
+    assert structured["draft"]["id"] == task.id
+    assert structured["draft"]["name"] == task.name
+    assert structured["draft"]["schedule"]["time"] == "07:30"
+    assert "Nothing has been saved" in content
+
+    content, structured = await call(
+        action="propose",
+        new=True,
+        draft={**draft(), "machine": None},
+    )
+    assert structured["kind"] == "task_draft"
+    assert structured["task_id"] is None
+    assert "id" not in structured["draft"]
+    assert structured["draft"]["machine"] == task.machine
+
+    content, structured = await call(
+        action="propose",
+        draft={"workspace": "/etc"},
+    )
+    assert structured is None
+    failure = json.loads(content)
+    assert failure["ok"] is False
+    assert failure["error"] == "task_not_allowed"
+    assert any("/etc" in problem for problem in failure["problems"])
+
+    # Another account sees nothing and cannot edit this task.
+    denied_content, denied_structured = await task_service.task_tool(
+        surface.services,
+        account_id="acct-bob",
+        account="bob",
+        machine="ernest",
+        args={"action": "get", "task_id": task.id},
+    )
+    assert denied_structured is None
+    assert "not found" in json.loads(denied_content)["error"]
+
+
+async def test_the_tasks_tool_reads_an_agent_step_for_the_current_task(surface):
+    connect(surface)
+    surface.gateway.scripts = stops()
+    task = await stored_task(surface)
+    run = await queued_run(surface, task)
+    await run_to_end(surface, run)
+
+    content, structured = await task_service.task_tool(
+        surface.services,
+        account_id="acct-alice",
+        account="alice",
+        machine="ernest",
+        args={"action": "step", "run_id": run.id, "index": 1},
+        current_task_id=task.id,
+    )
+    assert structured is None
+    step = json.loads(content)
+    assert [message["role"] for message in step["messages"]] == ["user", "assistant"]
+    assert step["messages"][-1]["content"] == "done"

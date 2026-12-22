@@ -44,6 +44,8 @@ let
           "shell"
           # The one generated page per branch, answered in the core.
           "canvas"
+          # Read the Tasks workspace and propose task changes in its chat.
+          "tasks"
           # A command past its two-minute wait keeps running as a job the
           # model can follow and stop, rather than being killed (D98).
           "job_output"

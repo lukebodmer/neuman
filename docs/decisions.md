@@ -634,9 +634,10 @@ Final until explicitly reversed here, with a new entry.
   `neuman-admin` is the only way to administer a running appliance. The admin
   socket is server-local, and the identity it authenticates by is the connecting
   *uid* — which a server-native handler, running as the server, does not carry.
-  An admin has the CLI at a shell. `session_query` remains the one server-native
-  tool, and it needs no authority check because it answers about the caller's own
-  sessions and has no wider scope to gate.
+  An admin has the CLI at a shell. Server-native tools (`session_query` was the
+  first; `canvas` and `tasks` joined it in D148 and D167) need no authority check
+  here because each answers only about the caller's own records and has no wider
+  scope to gate.
 
   The socket still authenticates by **peer credentials**, so the kernel reports
   the connecting uid, and authority stays `require_admin` inside the server.
@@ -5469,6 +5470,61 @@ Final until explicitly reversed here, with a new entry.
   without overwriting the preference until the reader moves it; and the flat
   theme still forbids gradients, so the elevation comes from shadow, edge and
   surface tokens rather than a gradient sheen.
+
+- **D166 — One semantic icon set in a single sprite, named by call sites.** The
+  client's UI glyphs live in one inline `<svg class="icon-sprite">` at the top
+  of `index.html` as 24×24 `<symbol id="icon-…">` definitions. Markup refers
+  to them with `<use href="#icon-…">`; JS draws them only through `icon(name,
+  className)` in `icons.js`; `.icon` in `neuman.css` owns the stroke,
+  `currentColor`, caps and joins, and each slot owns the size. A solid glyph
+  sets `fill="currentColor" stroke="none"` inside its symbol, so no rule
+  outside the set needs to know which glyphs are filled. The canvas easel was
+  redrawn as a framed picture on a tray and legs, because the first bar-on-legs
+  drawing read as a train. **Why:** the old set was 45 inline `<svg>` blocks in
+  `index.html` plus path strings and SVG builders across six scripts; one glyph
+  could drift between surfaces and a different look meant editing every call
+  site. Replacing the sprite with another set that keeps the names and grid now
+  swaps the whole UI, and a test holds the contract: unique symbols on the
+  grid, resolved references, no raw icon path outside the sprite. The brand
+  mark (the glider in `favicon.svg`) and third-party marks in `logos/` are
+  separate asset classes and are not part of the swappable set. **Cost:** a
+  replacement set must keep the ids and the 24-grid optical weight; an
+  outline-to-filled replacement needs per-glyph fill/stroke flags and tuning for
+  the 13–16px slots; the sprite is inline, so swapping it means replacing the
+  block in `index.html` rather than dropping in a separate file; and there is
+  no per-person icon theme — choosing a set is a product/brand decision, unlike
+  a palette (D53).
+
+- **D167 — A task's chat is an ordinary session anchored to the task.** The
+  Tasks workspace puts a normal Neuman chat beneath the open task. It is not a
+  separate assistant or a second transcript implementation: the server creates
+  or returns one ordinary session per task, anchored by nullable
+  `agent_sessions.task_id` (a foreign key with `ON DELETE SET NULL`, because a
+  conversation about a task outlives a deleted task as an ordinary chat). The
+  client borrows the real `#log`, `#queued` and `#context` inside the bottom
+  card, so framing, streaming, tool cards, steering, replay and the composer
+  all stay the chat window's. The session starts narrowed to `tasks` and
+  `session_query` (a branch selection, never a grant; the user can widen it in
+  Chat), and appears in Chat like any other conversation so it can be reopened
+  or continued there. The prompt is rebuilt each turn from the task's current
+  record, wrapped as untrusted data, telling the model it may inspect and
+  propose but never save, enable, delete or run a task. The third
+  server-native tool, `tasks`, reads the account's own tasks, runs and agent
+  steps, and `propose` validates a draft against the contract and live policy
+  then returns it as structured `task_draft` metadata; the client renders an
+  **Open in editor** card and the person's Save stays the only mutation. Run
+  now and the run inputs moved to the task header, and the editor's Save/Cancel
+  are its header buttons, because the bottom of the task view is now the chat.
+  **Why:** a natural-language path to authoring and diagnosing tasks is most
+  useful beside the task it is about, while the chat itself should not fork
+  into a second harness, a second policy path or a second transcript UI. **Cost:**
+  the account's role must grant `tasks` (like `canvas`, it is not automatic);
+  the task chat card hides the status line, attachments and canvas easel, so
+  those controls live in the full Chat workspace; a task chat is visible in
+  Chat's list under the task's name; and concurrent opens of one task can race
+  the find-before-create and leave an extra empty session, which the newest-row
+  lookup then hides. There is still one chat per task only by convention, not by
+  a uniqueness constraint.
 
 ## Platform ground truth
 

@@ -336,6 +336,11 @@ more.
   status is its exit code or how its agent finished, and the run record lists
   which declared outputs exist. A checking step the owner writes, or a person,
   decides whether they are right.
+- **A task chat can read and propose, never save or run.** The `tasks`
+  server-native tool scopes every read to the acting account, and `propose`
+  only validates a draft against the same contract and live policy a save would;
+  the draft opens in the editor and the person's Save through the task route is
+  still the mutation (D167).
 - **Browsing uses the client's own browser.** A Neuman-owned profile is the
   default; copying the person's own profile, with their signed-in sessions, is
   an explicit opt-in (D31). Opening a local mockup takes a path argument, not a

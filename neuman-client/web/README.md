@@ -90,6 +90,21 @@ child's `margin-top: auto` takes the free space, so a new chat starts where the
 message box is and the work stage is at the bottom from its first step. Once the
 log overflows the auto margin is zero and the scroll range is the content's own.
 
+**The tail is pinned to the transcript's viewport, not only to its content.**
+`#log` owns the `1fr` row and `#context` the `auto` row beneath it, so a
+multi-line draft — or an attachment chip, a wrapped status line, a banner or a
+window resize — shortens `#log` from the bottom without mutating a transcript
+node. `followTail` was acted on by `grow()` only when content changed, so the
+boundary moved while `scrollTop` stayed put: the newest lines were clipped and
+the jump-live arrow stayed hidden because the flag still said true (N235). A
+`ResizeObserver` on `#log` re-pins a follower with `followBottom()` before
+paint, skipping a pinned reserve or a folding stage; a reader who scrolled up
+keeps their place but has the arrow repainted. Observing the viewport rather
+than the composer catches every cause of the boundary moving at once. The cost
+is one observer callback on each composer line and window resize and a
+`paintJumpLive()` check for a non-follower; the callback does not scroll a
+reader who left the tail or a stage fold holding its blank.
+
 **The rail is an overlay, not a column.** It was a grid track once, and a track
 displaces: opening a glance beside the transcript squeezed the transcript, and
 dragging the rail wide squeezed it harder. It is `position: fixed` with a shadow
@@ -246,6 +261,26 @@ switched everything off. Ticking the last tool back on stores `null` rather than
 a list naming everything, because those are identical today and diverge
 tomorrow. It is per branch and persists until changed, like the working
 directory.
+
+## The Tasks workspace and its chat
+
+The Tasks workspace draws its overview and tasks in the transcript's place, but
+an open task also has a conversation beneath it (D167). It is not a second chat
+implementation: the same `#log`, `#queued` and `#context` elements move into a
+bounded card under the task when `body.workspace-tasks.task-chat` is set, and go
+back to the ordinary grid with `display: contents` when Chat activates. `#chat-surface`
+is only a grouping element in Chat and the card in Tasks. A task's chat is an
+ordinary session anchored by `task_id`; the client asks the server to get or
+create it for the task, so two windows land on the same conversation, and the
+session stays visible in Chat. Its composer hides the status line, attachments
+and canvas easel because they are Chat's chrome, not this card's; the model
+value the shared composer reads is still populated.
+
+The task header carries **Run now** and the run inputs now that the bottom is
+the chat, and the editor carries Save and Cancel in the same row. A `tasks`
+tool result with structured `task_draft` metadata renders a proposal card whose
+**Open in editor** button switches to Tasks and opens that draft; saving it is
+still the person's act. The tests hold the grid and wiring to these names.
 
 ## The timeline and its stage
 
@@ -546,8 +581,10 @@ and the tooltip name the current Show; a dot marks a revision that arrived
 while minimized. Pressing it with no canvas opens the empty surface — "Nothing
 being shown right now" with three example prompts that stage text in the
 composer — so the canvas is a permanent part of the interface rather than a
-button that exists only after the model uses it. The easel is one SVG symbol
-(`#icon-easel`) reused by the launcher, the window mark and the empty state.
+button that exists only after the model uses it. The easel symbol (`#icon-easel`)
+is reused by the launcher, the window mark and the empty state; the first
+drawing read as a train and was redrawn as a framed picture on a tray and legs
+(D166).
 
 **On a small window the same window is a sheet.** Eight pixels in from the
 edges, 24px corners, over a scrim; minimize returns it to the same launcher
@@ -706,12 +743,12 @@ directly now, Sign out is the last item in the dialog's sidebar, and one
 floating surface is gone (D51).
 
 The gear was a *typed pictograph* while everything around it is drawn — the rail's
-grip is a path, the composer's icons are inline SVG — and
+grip and the composer's icons are symbols from the shared icon set — and
 U+2699 is a character whose weight, baseline and colour the appliance does not
 decide: a font stack is free to substitute an emoji face for it, which is the
-failure the composer's icons were moved to SVG to avoid. And it named neither of
-the two things it led to. A gear is a picture of "settings"; what has a name, a
-policy and a session to end is *the account*.
+failure the composer's icons were moved to drawn glyphs to avoid. And it named
+neither of the two things it led to. A gear is a picture of "settings"; what has
+a name, a policy and a session to end is *the account*.
 
 **That rule is written down in more than one comment and broken in several
 places** — see "Glyphs" below. The gear was one instance of the general problem,
@@ -958,12 +995,26 @@ nobody can reach.
 ## Glyphs
 
 This client has a rule, stated in more than one comment: **an icon is drawn, not
-typed.** The composer's icons are inline SVG, the rail's fold grip is a drawn
-path, and the reason given is that a typed character renders at a different
-weight, baseline and colour in every font the appliance
+typed.** The composer's icons, the rail's fold grip and every other glyph are
+symbols from the shared icon set, and the reason given is that a typed character
+renders at a different weight, baseline and colour in every font the appliance
 might fall back to — and on some platforms arrives in full colour whatever the
 theme. (The header's CSS-bars hamburger was once the other example; the header is
-gone and the rail's grip is an SVG.)
+gone and the rail's grip is a symbol.)
+
+**One sprite, semantic names (D166).** The `<svg class="icon-sprite">` at the
+top of `index.html` holds every 24×24 `<symbol id="icon-…">`; `.icon` in
+`neuman.css` paints the stroke in `currentColor` and each slot sets the size. A
+solid glyph sets `fill="currentColor" stroke="none"` inside its symbol.
+`icons.js` is the only JS that builds an SVG: `icon(name, className)` returns the
+`<use>` box for a semantic name, and `EXTENSION_ICONS` maps extension fallback
+ids onto symbols. Replacing the sprite with another set that keeps the names and
+the grid swaps the whole UI — a product/brand decision, not a per-person
+preference like a palette, because a different drawing weight has to be tuned
+for the 13–16px slots. The brand mark (`favicon.svg`, the glider) and third-party
+marks in `logos/` are separate assets and are not part of the swappable set. A
+test holds the contract: unique symbols on the 24 grid, every reference resolved,
+and no raw icon path outside the sprite.
 
 Two of the characters those comments name are **no longer in the code at all**:
 the paperclip was replaced by a plus, for a reason that was never about rendering
@@ -985,15 +1036,17 @@ The table names the function or element rather than a line number, because the
 line numbers it used to carry had drifted twice — a reference that points at the
 wrong line is worse than one that names the function it lives in.
 
-The folder was the one that mattered. `#cwd-pick` in the composer is a **drawn SVG
-folder**, and the chooser rows used to carry the same thing as a pictograph a few
-hundred pixels away in the same view. Both are drawn paths now, and the row's
-check is the same drawing as the current mark on every popover row.
+The folder was the one that mattered. `#cwd-pick` in the composer uses the shared
+`icon-folder` symbol, and the chooser rows used to carry the same thing as a
+pictograph a few hundred pixels away in the same view. Both use the symbol now,
+and the row's check is the same `icon-check` symbol as the current mark on every
+popover row.
 
 What is *not* established here is how any of the five actually render on the
 appliance's font stack. That has not been measured, and the case for changing them
 is consistency with the rule rather than a screenshot of them misbehaving. The fix
-is small: each becomes a path, as the chooser's folder and check now do.
+is small: each becomes a symbol in the sprite, as the chooser's folder and check
+now are.
 
 ## The popovers
 
@@ -1210,11 +1263,11 @@ and the buttons have no box of their own. `:focus-within` is what moves the ring
 — the textarea has the focus, the field shows it, which is what anyone looking
 at it believes is happening anyway.
 
-The icons are **inline SVG**, for the reason every icon here is drawn rather than
-typed: 📎 and ⏹ render at a different weight, baseline and colour on every
-platform, and one of them arrives in full colour whatever the theme.
-`currentColor` then lets one icon carry each button's state — dim at rest, the
-attach hue, red while stopping — with no second asset.
+The icons are **symbols from the shared icon sprite** (D166), for the reason
+every icon here is drawn rather than typed: 📎 and ⏹ render at a different
+weight, baseline and colour on every platform, and one of them arrives in full
+colour whatever the theme. `currentColor` then lets one icon carry each button's
+state — dim at rest, the attach hue, red while stopping — with no second asset.
 
 Attach is a **plus**, not a paperclip: it means "add something to this message",
 and the clip was a picture of a physical act nobody performs. It keeps the warm

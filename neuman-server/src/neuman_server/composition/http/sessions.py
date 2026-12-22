@@ -25,6 +25,7 @@ from ...adapters.persistence import (
     GrantStore,
     ImageStore,
     MachineStore,
+    TaskStore,
 )
 from ...adapters.persistence.machines import MACHINE_LABEL
 from ...decision.harness import PROJECTION_KINDS, project
@@ -33,6 +34,7 @@ from ...decision.policy import gate
 from ...decision.policy.fragments import AUTO_ACCEPT_MODES, auto_accept_rank
 from ...decision.policy.ops import preview_policy
 from ...decision.policy.paths import attachable, expand_paths, within_reach
+from ..tasks import TASK_CHAT_TOOLS
 from .deps import (
     Unauthorized,
     connection,
@@ -125,6 +127,11 @@ def _session_json(row: Any, *, snippet: str = "") -> dict[str, Any]:
         # row shows. The branch's settings are read with the branch, not here.
         "branch_count": row.branch_count,
         "open_branch_id": row.open_branch_id,
+        # The task a Tasks workspace conversation is anchored to; null for an
+        # ordinary chat. The client uses it to keep the task's chat panel on
+        # the session it opened, and to find the row after another window
+        # created it (D167).
+        "task_id": getattr(row, "task_id", None),
     }
     # Only when searching, and only when the match was in the conversation: a
     # title-only hit has no fragment to show and an empty string would render as
@@ -399,6 +406,11 @@ async def _create_session(request: Request) -> Response:
         if title is not None and (not isinstance(title, str) or len(title) > _MAX_TITLE):
             return JSONResponse({"error": "invalid_request"}, status_code=400)
 
+        raw_task = body.get("task_id") if isinstance(body, dict) else None
+        if raw_task is not None and (not isinstance(raw_task, str) or not raw_task.strip()):
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        task_id = raw_task.strip() if isinstance(raw_task, str) else None
+
         # Where the conversation starts, and it is not optional. The window names
         # the machine — its own by default, but another it is granted is equally
         # a valid answer (D118) — and a window that cannot name one gets no
@@ -450,9 +462,44 @@ async def _create_session(request: Request) -> Response:
                 status_code=403,
             )
 
+        task = None
+        if task_id is not None:
+            # A task chat is anchored to a task this account owns. Refused as
+            # `not_found` for another account's task, so the route is not a
+            # probe for task ids (D167).
+            task = await TaskStore(conn).get_for_account(task_id, principal.account_id)
+            if task is None:
+                return JSONResponse({"error": "not_found"}, status_code=404)
+            sessions = AgentSessionStore(conn)
+            existing = await sessions.find_for_task(principal.account_id, task_id)
+            if existing is not None:
+                branch = await BranchStore(conn).open_for_session(existing.id)
+                if branch is not None:
+                    return JSONResponse(
+                        {
+                            **_session_json(replace(existing, open_branch_id=branch.id)),
+                            "branch": _branch_json(branch),
+                        }
+                    )
+
+        if title is None and task is not None:
+            # The task's name is the conversation's name until the person
+            # renames it, so the Chat workspace row reads as what it is about.
+            title = task.name
+
         session, branch = await AgentSessionStore(conn).create(
-            account_id=principal.account_id, title=title, machine=machine
+            account_id=principal.account_id,
+            title=title,
+            machine=machine,
+            task_id=task_id,
         )
+        if task_id is not None:
+            # A task chat starts narrowed to the tools that read the task and
+            # propose a draft. This is a selection, never a grant: the policy
+            # gate still intersects it, and the person may widen it in Chat.
+            branches = BranchStore(conn)
+            await branches.set_tool_selection(branch.id, TASK_CHAT_TOOLS)
+            branch = await branches.get(branch.id) or branch
 
     # The session is the resource the caller created; its root branch rides
     # along because the socket it opens next is a branch, and a second GET to

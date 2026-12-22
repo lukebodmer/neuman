@@ -5760,6 +5760,38 @@ alternative on a machine with no third-party apt source is no browser at all.
   workspace card classes need their view prefix to stay clear of the admin
   sheet.
 
+### N235 — A multi-line draft moved the sticky edge without moving the transcript tail
+- **What:** with the transcript following a live reply, typing enough into the
+  composer for the textarea to wrap clipped the newest messages below the
+  composer edge. The jump-to-live arrow stayed hidden because the client still
+  considered itself at the bottom, and the transcript only caught up on the next
+  streamed token — then clipped again as the draft grew another line.
+- **Cause:** `#log` is the grid's `1fr` row and `#context` sits in an `auto` row
+  below it. `autosize()` grows the textarea, the composer row grows upward, and
+  `#log`'s `clientHeight` shrinks while its `scrollTop` is left at the old
+  position. The `followTail` state was only consulted by `grow()` when a
+  transcript node mutated, and a composer resize mutates none. `paintJumpLive()`
+  was not called either, so its `followTail` short-circuit left the arrow hidden
+  even though the tail was out of view. An idle transcript could stay clipped
+  indefinitely; during streaming the next token hid it briefly until the next
+  composer growth.
+- **Fix:** a `ResizeObserver` on `#log` now runs after layout and before paint.
+  When the reader is following, with no pinned reserve or folding stage, it
+  calls `followBottom()` to snap the tail to the new boundary; a reader who
+  scrolled up keeps their position, and `paintJumpLive()` runs in both cases so
+  overflow changes update the arrow. Observing the viewport rather than the
+  textarea covers attachments, wrapped status lines, banner rows and window
+  resizes as well. A test pins the observer's target, guards and snap.
+- **The lesson:** "content grew" and "the viewport shrank" are two different
+  ways to leave the tail. A state flag is only useful if every layout change
+  that invalidates the position consults it; watching the boundary itself is
+  more durable than remembering to call a helper from each control that can move
+  it.
+- **The cost:** the observer pays one callback on every composer line and window
+  resize, and a non-following reader still pays a `paintJumpLive()` class check;
+  the observer deliberately skips scrolling while a reserve is pinned so a stage
+  fold keeps its own invariant.
+
 ### N236 — A reopened session forgot its canvas before the card was opened
 - **What:** opening a session from history that already had a Show left the
   canvas launcher neutral ("nothing being shown yet"), and a persisted open

@@ -358,7 +358,8 @@ def test_the_working_directory_chip_is_a_20_character_abbreviation():
         "the empty state still states a default nobody chose"
     )
     assert '<span id="cwd-label"></span>' in markup
-    assert 'class="folder"' in markup, "the chip has no folder glyph"
+    assert 'class="icon folder"' in markup, "the chip has no folder glyph"
+    assert 'href="#icon-folder"' in markup, "the chip is not the shared folder symbol"
     # The bar is always present: the icon-only state is the unset state, not a
     # hidden row.
     bar = re.search(r'<span id="cwd-bar"[^>]*>', markup)
@@ -1175,6 +1176,49 @@ def test_following_the_tail_is_read_before_the_element_grows():
     assert read < mutate, (
         "grow() reads followTail after mutating; a listener firing on the write's "
         "own layout can clear it first, and the reader is pinned to the tail again"
+    )
+
+
+def test_the_tail_follows_a_composer_that_grows():
+    """A taller composer moves the sticky edge, so the tail has to move with it.
+
+    `followTail` used to be acted on only inside `grow()`, when a transcript node
+    changed. A multi-line draft grows `#context`, and the `1fr` transcript row
+    shrinks without mutating the transcript: `clientHeight` falls while
+    `scrollTop` stays put, clipping the newest lines and hiding the arrow because
+    the flag still says true (N235). The viewport itself is the boundary to watch;
+    observing the composer would miss attachments, banners and window resizes.
+    """
+
+    script = (WEB / "neuman.js").read_text()
+    code = re.sub(r"//.*", "", script)
+
+    observer = re.search(
+        r"const (\w+) = new ResizeObserver\(\(\) => \{(.*?)\n\}\);\s*\n"
+        r'\1\.observe\(\$\("log"\)\);',
+        code,
+        re.S,
+    )
+    assert observer, "no ResizeObserver watches the transcript viewport"
+    body = observer.group(2)
+
+    assert "mounting" in body and "isLiveRender()" in body, (
+        "the viewport observer must ignore stashing and hidden-view frames"
+    )
+    assert "followTail && pinned === null" in body, (
+        "a viewport resize must snap only a follower with no pinned reserve"
+    )
+    assert "foldingStage" in body, (
+        "the viewport observer can fight a folding stage's reserved blank"
+    )
+    assert "followBottom();" in body, (
+        "a growing composer moves the edge without re-pinning the tail"
+    )
+    assert "glideToTail" not in body, (
+        "a viewport change is a layout move, not streamed text; it must snap"
+    )
+    assert re.search(r"\}\n\s*paintJumpLive\(\);", body), (
+        "a non-follower also needs the jump-live arrow repainted on a viewport change"
     )
 
 
@@ -3606,8 +3650,9 @@ def test_the_branch_chip_is_a_glyph_and_the_menu_holds_the_titles():
 
     chip = re.search(r'<button id="branch-chip".*?</button>', markup, re.S)
     assert chip, "the branch chip is gone; this test would pass vacuously"
-    assert '<svg class="fork" viewBox="0 0 16 16"' in chip.group(0), (
-        "the chip is not the drawn branch symbol"
+    assert '<svg class="icon fork"' in chip.group(0), "the chip is not the drawn branch symbol"
+    assert '<use href="#icon-branch" />' in chip.group(0), (
+        "the chip draws its own branch path instead of the shared symbol"
     )
     assert "⑂" not in chip.group(0), (
         "the chip is a typed character again, so its weight and baseline belong "
@@ -3652,7 +3697,10 @@ def test_the_machine_chip_is_a_glyph_and_the_menu_holds_the_names():
 
     chip = re.search(r'<button id="machine-chip".*?</button>', markup, re.S)
     assert chip, "the machine chip is gone; this test would pass vacuously"
-    assert 'class="where"' in chip.group(0), "the chip is not the monitor glyph"
+    assert 'class="icon where"' in chip.group(0), "the chip is not the monitor glyph"
+    assert 'href="#icon-machine"' in chip.group(0), (
+        "the chip draws its own monitor path instead of the shared symbol"
+    )
     assert 'id="machine-label"' not in markup, "the chip still carries a hostname"
     assert 'class="chev"' not in chip.group(0), "a one-glyph chip has no menu to point at"
 
@@ -4091,7 +4139,10 @@ def test_the_new_session_button_is_quiet_and_still_the_primary_act():
         "the accent fill is back; it out-shouts every control around it"
     )
     assert "<svg" in tag.group(0), "the plus is typed rather than drawn"
-    assert 'stroke="currentColor"' in tag.group(0), (
+    assert 'href="#icon-plus"' in tag.group(0), "the plus is not the shared icon symbol"
+    icon_rule = re.search(r"\n  \.icon \{([^}]*)\}", styles)
+    assert icon_rule, "the shared icon paint rule is gone"
+    assert "stroke: currentColor" in icon_rule.group(1), (
         "the icon does not take the button's ink, so it cannot follow its state"
     )
 
@@ -5561,6 +5612,33 @@ def test_the_extensions_workspace_card_does_not_collide_with_the_admin_card():
     ).group(0)
     assert 'class="dim admin-hint ext-hint"' not in section
     assert "admin-ext-hint" in section
+
+
+def test_a_task_chat_reuses_the_chat_window_in_a_bottom_card():
+    """D167: the task chat is the real chat elements in a bounded Tasks card."""
+
+    markup = (WEB / "index.html").read_text()
+    tasks = (WEB / "tasks.js").read_text()
+    neuman = (WEB / "neuman.js").read_text()
+    css = (WEB / "tasks.css").read_text()
+    spaces = (WEB / "workspaces.css").read_text()
+
+    assert 'id="chat-surface"' in markup
+    surface = markup.index('id="chat-surface"')
+    assert surface < markup.index('id="log"')
+    assert surface < markup.index('id="queued"')
+    assert surface < markup.index('id="context"')
+    assert 'id="tasks-dock"' not in markup
+    assert "#chat-surface { display: contents; }" in (WEB / "neuman.css").read_text()
+
+    assert "body.workspace-tasks.task-chat #chat-surface" in css
+    assert "body.workspace-tasks:not(.task-chat) #log" in spaces
+    assert 'api("POST", "/api/sessions", { task_id: task.id, machine })' in tasks
+    assert "tasksOpenProposal" in tasks
+    assert "tasks: tasksOutput" in neuman
+    assert "task_draft" in neuman
+    assert "Runs on its schedule" not in tasks
+    assert 'taskButton("primary tasks-run-now"' in tasks
 
 
 def test_workspace_views_center_on_the_transcript_measure():
@@ -7523,7 +7601,7 @@ def test_back_to_accounts_keeps_its_arrow():
     page = (WEB / "index.html").read_text()
 
     back = re.search(r'<button id="account-back".*?</button>', page, re.S).group(0)
-    assert re.search(r"<path.*</svg>", back), "the back arrow is gone"
+    assert 'href="#icon-arrow-left"' in back, "the back arrow is gone"
     assert "←" not in back
 
 
@@ -8729,7 +8807,7 @@ def test_extension_cards_use_program_marks_and_carry_no_paragraph():
     assert (WEB / "logos" / "blender.png").is_file()
     assert (WEB / "logos" / "slicer.png").is_file()
     assert "function extensionLogo(" in extensions
-    assert "toolkitLogo({ id: entry.id, title: entry.title }" in extensions
+    assert "icon(extensionIconName(entry.id))" in extensions
     assert '"Toolkits"' in extensions and '"Workspaces"' in extensions
     assert "ext-card-desc" not in extensions and "ext-card-desc" not in ext_css
     card = _function(extensions, "extensionCard")
@@ -8740,7 +8818,7 @@ def test_extension_cards_use_program_marks_and_carry_no_paragraph():
     assert "extensionMark(extension)" in admin_card
     assert 'element("p"' not in admin_card, "the admin card still carries a paragraph"
     assert ".ext-description" not in admin_css and ".ext-summary" not in admin_css
-    assert "logo(extension.id, extension.title, fallback)" in admin
+    assert 'icon("shield-check")' in admin
 
 
 def test_the_extensions_tab_installs_an_archive_and_asks_before_trusting_a_key():
@@ -8769,3 +8847,81 @@ def test_the_extensions_tab_installs_an_archive_and_asks_before_trusting_a_key()
         'api("DELETE", `/api/admin/extensions/${encodeURIComponent(extension.id)}`)' in script
     )
     assert ".ext-trust" in styles and ".ext-card" in styles
+
+
+def test_every_icon_is_a_named_symbol_in_one_sprite():
+    """D166: one vocabulary and one sprite, with no path data at a call site.
+
+    Icons used to live inline in index.html and as raw paths in five scripts.
+    Every glyph is now a 24x24 symbol in one sprite, named semantically; markup
+    and JS both reference the name, so replacing the sprite with another set of
+    the same names swaps the whole UI. This holds that contract: symbols are
+    unique and on the grid, every reference resolves, JS builds only through
+    `icon()`, every symbol is named somewhere, and no inline drawing remains.
+    """
+
+    markup = (WEB / "index.html").read_text()
+    helper = (WEB / "icons.js").read_text()
+    scripts = {
+        name: (WEB / name).read_text()
+        for name in (
+            "neuman.js",
+            "workspaces.js",
+            "tasks.js",
+            "extensions.js",
+            "security.js",
+            "admin.js",
+        )
+    }
+
+    sprite = re.search(r'<svg class="icon-sprite".*?</svg>', markup, re.S)
+    assert sprite, "the icon sprite is gone"
+    blocks = re.findall(r'<symbol id="(icon-[a-z0-9-]+)"([^>]*)>', sprite.group(0))
+    assert len(blocks) >= 40, "the sprite lost most of the icon set"
+    symbols = [name for name, _ in blocks]
+    assert len(symbols) == len(set(symbols)), "two symbols share an id"
+    for name, attrs in blocks:
+        assert 'viewBox="0 0 24 24"' in attrs, f"{name} is off the 24x24 grid"
+
+    refs = set(re.findall(r'href="#(icon-[a-z0-9-]+)"', markup))
+    assert refs <= set(symbols), f"unresolved icon references: {sorted(refs - set(symbols))}"
+
+    outside = markup.replace(sprite.group(0), "")
+    for block in re.findall(r"<svg\b.*?</svg>", outside, re.S):
+        assert '<use href="#icon-' in block, f"an inline drawing is left: {block[:80]}"
+        assert not re.search(r"<(?:path|circle|rect|line|polyline|polygon|ellipse)\b", block), (
+            "an icon outside the sprite still carries path data"
+        )
+
+    assert 'src="icons.js"' in markup and 'src="neuman.js"' in markup
+    assert markup.index('src="icons.js"') < markup.index('src="neuman.js"'), (
+        "the icon helper must load before the scripts that use it"
+    )
+    assert "function icon(name, className)" in helper
+    assert 'use.setAttribute("href", `#icon-${name}`)' in helper
+    assert "function extensionIconName(id)" in helper
+
+    all_js = "\n".join(scripts.values())
+    for name, code in scripts.items():
+        live = re.sub(r"//.*", "", code)
+        assert "createElementNS" not in live, (
+            f"{name} builds an SVG directly instead of calling icon()"
+        )
+        for drawing in re.findall(r'<path[^>]*\bd="([^"]*)"', live):
+            assert "${x}" in drawing, f"{name} still carries a raw icon path: {drawing[:48]}"
+
+    requested = set(re.findall(r'\bicon\("([a-z0-9-]+)"', all_js))
+    mapping = re.search(r"const EXTENSION_ICONS = \{(.*?)\n\};", helper, re.S)
+    assert mapping, "the extension fallback map is gone"
+    requested |= set(re.findall(r': "([a-z0-9-]+)"', mapping.group(1)))
+    requested.add("extension-generic")
+    known = {name.removeprefix("icon-") for name in symbols}
+    missing = requested - known
+    assert not missing, f"JS asks for icons that are not in the sprite: {sorted(missing)}"
+
+    haystack = markup + helper + "\n" + all_js
+    for name in symbols:
+        short = name.removeprefix("icon-")
+        assert f'href="#{name}"' in haystack or f'"{short}"' in haystack, (
+            f"{name} is in the sprite but no call site names it"
+        )

@@ -159,10 +159,7 @@
          different weight, baseline and colour in every font the appliance might
          fall back to. -->
     <button id="new">
-      <svg viewBox="0 0 16 16" aria-hidden="true">
-        <path d="M8 3.5v9M3.5 8h9" fill="none" stroke="currentColor"
-              stroke-width="1.6" stroke-linecap="round" />
-      </svg>
+      <svg class="icon" aria-hidden="true"><use href="#icon-plus" /></svg>
       <span id="new-label">New chat</span>
     </button>
     <!-- The search and the sort, on one row because both order what is under
@@ -179,10 +176,7 @@
              aria-label="Search conversations" />
       <button id="sessions-sort" type="button" aria-haspopup="menu" aria-expanded="false"
               title="Sort sessions" aria-label="Sort sessions">
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M2.5 4h11M2.5 8h7M2.5 12h4" fill="none" stroke="currentColor"
-                stroke-width="1.6" stroke-linecap="round" />
-        </svg>
+        <svg class="icon" aria-hidden="true"><use href="#icon-sort" /></svg>
       </button>
       <!-- The two dates a session has. `Last activity` is the default and the
            one the list shows when it opens: the row you want is almost always
@@ -207,43 +201,43 @@
   <div id="admin-list" class="hidden">
     <nav id="admin-tabs" class="admin-nav" aria-label="Administration sections">
           <button type="button" data-tab="overview" aria-current="page" title="Overview">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.6" /><rect x="14" y="3" width="7" height="7" rx="1.6" /><rect x="3" y="14" width="7" height="7" rx="1.6" /><rect x="14" y="14" width="7" height="7" rx="1.6" /></svg>
+            <svg class="icon" aria-hidden="true"><use href="#icon-overview" /></svg>
             <span class="admin-nav-label">Overview</span>
           </button>
 
           <p class="admin-nav-group">Access</p>
           <button type="button" data-tab="accounts" aria-current="false" title="Accounts">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5" /><path d="M5 20c0-3.3 3.1-5.6 7-5.6s7 2.3 7 5.6" /></svg>
+            <svg class="icon" aria-hidden="true"><use href="#icon-accounts" /></svg>
             <span class="admin-nav-label">Accounts</span>
             <span class="admin-nav-badge hidden" data-badge="accounts"></span>
           </button>
           <button type="button" data-tab="roles" aria-current="false" title="Roles">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5.4c0 4.3-2.9 7.7-7 9.6-4.1-1.9-7-5.3-7-9.6V6z" /></svg>
+            <svg class="icon" aria-hidden="true"><use href="#icon-shield" /></svg>
             <span class="admin-nav-label">Roles</span>
             <span class="admin-nav-badge hidden" data-badge="roles"></span>
           </button>
           <button type="button" data-tab="groups" aria-current="false" title="Groups">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2" /><path d="M2.6 19.5c0-3 2.8-5 6.4-5s6.4 2 6.4 5" /><path d="M16.2 5.3a3.2 3.2 0 0 1 0 5.4" /><path d="M17.6 14.7c2.3.6 3.8 2.2 3.8 4.8" /></svg>
+            <svg class="icon" aria-hidden="true"><use href="#icon-groups" /></svg>
             <span class="admin-nav-label">Groups</span>
           </button>
 
           <p class="admin-nav-group">Agent</p>
           <button type="button" data-tab="providers" aria-current="false" title="Providers">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18h10a4.2 4.2 0 0 0 .4-8.4A5.6 5.6 0 0 0 6.8 9.4 4.4 4.4 0 0 0 7 18z" /></svg>
+            <svg class="icon" aria-hidden="true"><use href="#icon-cloud" /></svg>
             <span class="admin-nav-label">Providers</span>
             <span class="admin-nav-badge hidden" data-badge="providers"></span>
           </button>
           <button type="button" data-tab="models" aria-current="false" title="Models">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3l1.7 4.6L17 9.3l-4.3 1.7L11 15.6l-1.7-4.6L5 9.3l4.3-1.7z" /><path d="M18 15l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7z" /></svg>
+            <svg class="icon" aria-hidden="true"><use href="#icon-sparkles" /></svg>
             <span class="admin-nav-label">Models</span>
             <span class="admin-nav-badge hidden" data-badge="models"></span>
           </button>
           <button type="button" data-tab="extensions" aria-current="false" title="Extensions">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4a2 2 0 0 1 4 0v1h3a1 1 0 0 1 1 1v3h1a2 2 0 0 1 0 4h-1v3a1 1 0 0 1-1 1h-3v1a2 2 0 0 1-4 0v-1H7a1 1 0 0 1-1-1v-3H5a2 2 0 0 1 0-4h1V6a1 1 0 0 1 1-1h3z" /></svg>
+            <svg class="icon" aria-hidden="true"><use href="#icon-extensions" /></svg>
             <span class="admin-nav-label">Extensions</span>
           </button>
           <button type="button" data-tab="prompt" aria-current="false" title="Prompt">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16" /><path d="M4 12h13" /><path d="M4 17h8" /></svg>
+            <svg class="icon" aria-hidden="true"><use href="#icon-prompt" /></svg>
             <span class="admin-nav-label">Prompt</span>
           </button>
 
@@ -253,11 +247,11 @@
                configuration, not a record of what happened. -->
           <p class="admin-nav-group">Network</p>
           <button type="button" data-tab="connections" aria-current="false" title="Connections">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M3 12h18" /><path d="M12 3c2.4 2.6 3.7 5.6 3.7 9s-1.3 6.4-3.7 9c-2.4-2.6-3.7-5.6-3.7-9S9.6 5.6 12 3z" /></svg>
+            <svg class="icon" aria-hidden="true"><use href="#icon-globe" /></svg>
             <span class="admin-nav-label">Connections</span>
           </button>
           <button type="button" data-tab="machines" aria-current="false" title="Machines">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="1.8" /><path d="M9 20h6" /><path d="M12 16v4" /></svg>
+            <svg class="icon" aria-hidden="true"><use href="#icon-machine" /></svg>
             <span class="admin-nav-label">Machines</span>
           </button>
 
@@ -266,24 +260,24 @@
                records: a report from a window. Its badge is the same count the
                overview's Needs attention card names. -->
           <button type="button" data-tab="reports" aria-current="false" title="Reports">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4z" /><path d="M4 13h4l2 3h4l2-3h4" /></svg>
+            <svg class="icon" aria-hidden="true"><use href="#icon-reports" /></svg>
             <span class="admin-nav-label">Reports</span>
             <span class="admin-nav-badge hidden" data-badge="reports"></span>
           </button>
           <button type="button" data-tab="sessions" aria-current="false" title="Sessions">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5a2.5 2.5 0 0 1-2.5 2.5H8l-4 3.5V6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5z" /></svg>
+            <svg class="icon" aria-hidden="true"><use href="#icon-chat" /></svg>
             <span class="admin-nav-label">Sessions</span>
           </button>
           <button type="button" data-tab="usage" aria-current="false" title="Usage">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h18" /><path d="M6.5 20v-6" /><path d="M12 20V6" /><path d="M17.5 20v-9" /></svg>
+            <svg class="icon" aria-hidden="true"><use href="#icon-usage" /></svg>
             <span class="admin-nav-label">Usage</span>
           </button>
           <button type="button" data-tab="audit" aria-current="false" title="Audit">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /><path d="M9 13h6" /><path d="M9 17h4" /></svg>
+            <svg class="icon" aria-hidden="true"><use href="#icon-audit" /></svg>
             <span class="admin-nav-label">Audit</span>
           </button>
           <button type="button" data-tab="events" aria-current="false" title="Events">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.4-6 4.2 12 2.4-6h5" /></svg>
+            <svg class="icon" aria-hidden="true"><use href="#icon-events" /></svg>
             <span class="admin-nav-label">Events</span>
             <span class="admin-nav-badge hidden" data-badge="events"></span>
           </button>
@@ -309,38 +303,20 @@
          window shows rather than leaving it, and the count beside it is how a
          run that needs a look reaches someone in a conversation (D99). -->
     <button id="chat-link" type="button">
-      <svg viewBox="0 0 16 16" aria-hidden="true">
-        <path d="M3 3.5h10v7H7l-3 2.5v-2.5H3z" fill="none" stroke="currentColor"
-              stroke-width="1.5" stroke-linejoin="round" />
-      </svg>
+      <svg class="icon" aria-hidden="true"><use href="#icon-chat" /></svg>
       Chat
     </button>
     <button id="tasks-link" type="button">
-      <svg viewBox="0 0 16 16" aria-hidden="true">
-        <circle cx="8" cy="8" r="5.2" fill="none" stroke="currentColor"
-                stroke-width="1.6" />
-        <path d="M8 5v3.2l2.1 1.3" fill="none" stroke="currentColor"
-              stroke-width="1.6" stroke-linecap="round" />
-      </svg>
+      <svg class="icon" aria-hidden="true"><use href="#icon-tasks" /></svg>
       Tasks
       <span id="tasks-badge" class="hidden"></span>
     </button>
     <button id="extensions-link" type="button">
-      <svg viewBox="0 0 16 16" aria-hidden="true">
-        <path d="M6 2h4v2.2h2.2v3.6H10V10H6V7.8H3.8V4.2H6z" fill="none"
-              stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
-      </svg>
+      <svg class="icon" aria-hidden="true"><use href="#icon-extensions" /></svg>
       Extensions
     </button>
     <button id="admin-link" type="button" class="hidden">
-      <svg viewBox="0 0 16 16" aria-hidden="true">
-        <path d="M2.5 5h6M11.5 5h2M2.5 11h2M7.5 11h6" fill="none" stroke="currentColor"
-              stroke-width="1.6" stroke-linecap="round" />
-        <circle cx="10" cy="5" r="1.6" fill="none" stroke="currentColor"
-                stroke-width="1.6" />
-        <circle cx="6" cy="11" r="1.6" fill="none" stroke="currentColor"
-                stroke-width="1.6" />
-      </svg>
+      <svg class="icon" aria-hidden="true"><use href="#icon-manage" /></svg>
       <span id="admin-link-label">Manage Neuman</span>
     </button>
   </div>
@@ -350,7 +326,7 @@
      It drags to set the rail's width and folds it on a click that does not move. -->
 <button id="sessions-grip" type="button" aria-expanded="true" aria-controls="sessions"
         title="Hide the session list" aria-keyshortcuts="Alt+S">
-  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7z"/></svg>
+  <svg class="icon" aria-hidden="true"><use href="#icon-fold" /></svg>
   <!-- The rail folded is the one state where a turn in flight has no other
        surface. The count is the number of running sessions other than the one on
        screen — its transcript is its own indicator — and it turns amber with a
@@ -724,13 +700,168 @@
   </div>
 </aside>
 
-<!-- The one glyph the canvas repeats: an easel with a stretched canvas on it.
-     A symbol so the launcher, the window's mark and the empty state cannot
-     drift into three drawings of the same thing. -->
+<!-- The Neuman icon set: one 24x24 stroke symbol per semantic name. Every call
+     site references a name, never a path, so replacing this block with another
+     set that keeps the ids and the grid swaps every icon in the client. Solid
+     marks carry `fill="currentColor" stroke="none"`; the rest take their paint
+     from `.icon` in neuman.css. `icons.js` is the one way JS draws one. -->
 <svg class="icon-sprite" aria-hidden="true" focusable="false">
+  <symbol id="icon-chat" viewBox="0 0 24 24">
+    <path d="M5 5h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-7l-4.5 3.5V16H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" />
+    <path d="M8 9.5h8M8 12.7h5" />
+  </symbol>
+  <symbol id="icon-tasks" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M12 7.5v5l3.2 2" />
+  </symbol>
+  <symbol id="icon-extensions" viewBox="0 0 24 24">
+    <path d="M10 4a2 2 0 0 1 4 0v1h3a1 1 0 0 1 1 1v3h1a2 2 0 0 1 0 4h-1v3a1 1 0 0 1-1 1h-3v1a2 2 0 0 1-4 0v-1H7a1 1 0 0 1-1-1v-3H5a2 2 0 0 1 0-4h1V6a1 1 0 0 1 1-1h3z" />
+  </symbol>
+  <symbol id="icon-manage" viewBox="0 0 24 24">
+    <path d="M4 8h8M17 8h3M4 16h3M12 16h8" />
+    <circle cx="14.5" cy="8" r="2.1" />
+    <circle cx="9.5" cy="16" r="2.1" />
+  </symbol>
   <symbol id="icon-easel" viewBox="0 0 24 24">
-    <rect x="6" y="3.5" width="12" height="10" rx="1" />
-    <path d="M8 13.5 5 21M16 13.5l3 7.5M6.4 18.2h11.2" />
+    <rect x="5" y="3.5" width="14" height="10" rx="1.4" />
+    <circle cx="15.3" cy="6.8" r="1" />
+    <path d="M7.5 11.2 10.2 8.4l2.1 2 1.5-1.4 2.7 2.2" />
+    <path d="M6.5 15h11" />
+    <path d="M12 15v6M8.5 15l-4 6M15.5 15l4 6" />
+  </symbol>
+  <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></symbol>
+  <symbol id="icon-sort" viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h6" /></symbol>
+  <symbol id="icon-overview" viewBox="0 0 24 24">
+    <rect x="3" y="3" width="7" height="7" rx="1.6" /><rect x="14" y="3" width="7" height="7" rx="1.6" />
+    <rect x="3" y="14" width="7" height="7" rx="1.6" /><rect x="14" y="14" width="7" height="7" rx="1.6" />
+  </symbol>
+  <symbol id="icon-fold" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7Z" fill="currentColor" stroke="none" /></symbol>
+  <symbol id="icon-accounts" viewBox="0 0 24 24">
+    <circle cx="12" cy="8" r="3.5" />
+    <path d="M5 20c0-3.3 3.1-5.6 7-5.6s7 2.3 7 5.6" />
+  </symbol>
+  <symbol id="icon-shield" viewBox="0 0 24 24">
+    <path d="M12 3l7 3v5.4c0 4.3-2.9 7.7-7 9.6-4.1-1.9-7-5.3-7-9.6V6z" />
+  </symbol>
+  <symbol id="icon-shield-check" viewBox="0 0 24 24">
+    <path d="M12 3l7 3v5.4c0 4.3-2.9 7.7-7 9.6-4.1-1.9-7-5.3-7-9.6V6z" />
+    <path d="M9 12l2 2 4-4" />
+  </symbol>
+  <symbol id="icon-groups" viewBox="0 0 24 24">
+    <circle cx="9" cy="8" r="3.2" /><path d="M2.6 19.5c0-3 2.8-5 6.4-5s6.4 2 6.4 5" />
+    <path d="M16.2 5.3a3.2 3.2 0 0 1 0 5.4" /><path d="M17.6 14.7c2.3.6 3.8 2.2 3.8 4.8" />
+  </symbol>
+  <symbol id="icon-cloud" viewBox="0 0 24 24">
+    <path d="M7 18h10a4.2 4.2 0 0 0 .4-8.4A5.6 5.6 0 0 0 6.8 9.4 4.4 4.4 0 0 0 7 18z" />
+  </symbol>
+  <symbol id="icon-sparkles" viewBox="0 0 24 24">
+    <path d="M11 3l1.7 4.6L17 9.3l-4.3 1.7L11 15.6l-1.7-4.6L5 9.3l4.3-1.7z" />
+    <path d="M18 15l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7z" />
+  </symbol>
+  <symbol id="icon-prompt" viewBox="0 0 24 24"><path d="M4 7h16M4 12h13M4 17h8" /></symbol>
+  <symbol id="icon-globe" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="9" /><path d="M3 12h18" />
+    <path d="M12 3c2.4 2.6 3.7 5.6 3.7 9s-1.3 6.4-3.7 9c-2.4-2.6-3.7-5.6-3.7-9S9.6 5.6 12 3z" />
+  </symbol>
+  <symbol id="icon-machine" viewBox="0 0 24 24">
+    <rect x="3" y="4" width="18" height="12" rx="1.8" />
+    <path d="M9 20h6M12 16v4" />
+  </symbol>
+  <symbol id="icon-reports" viewBox="0 0 24 24">
+    <path d="M4 5h16v14H4z" /><path d="M4 13h4l2 3h4l2-3h4" />
+  </symbol>
+  <symbol id="icon-usage" viewBox="0 0 24 24">
+    <path d="M3 20h18M6.5 20v-6M12 20V6M17.5 20v-9" />
+  </symbol>
+  <symbol id="icon-audit" viewBox="0 0 24 24">
+    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+    <path d="M14 3v5h5M9 13h6M9 17h4" />
+  </symbol>
+  <symbol id="icon-events" viewBox="0 0 24 24"><path d="M3 12h4l2.4-6 4.2 12 2.4-6h5" /></symbol>
+  <symbol id="icon-code" viewBox="0 0 24 24">
+    <path d="m8 7-5 5 5 5M16 7l5 5-5 5M13.5 4l-3 16" />
+  </symbol>
+  <symbol id="icon-reload" viewBox="0 0 24 24">
+    <path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6" />
+  </symbol>
+  <symbol id="icon-minus" viewBox="0 0 24 24"><path d="M5 12h14" /></symbol>
+  <symbol id="icon-chart" viewBox="0 0 24 24">
+    <path d="M4 19V5M4 19h16M8 15l4-5 3 3 4-6" />
+  </symbol>
+  <symbol id="icon-diagram" viewBox="0 0 24 24">
+    <path d="M4 8h10a3 3 0 1 0-3-3M4 12h15a3 3 0 1 1-3 3M4 16h7" />
+  </symbol>
+  <symbol id="icon-video" viewBox="0 0 24 24">
+    <rect x="3" y="5" width="13" height="14" rx="2" /><path d="m16 10 5-3v10l-5-3z" />
+  </symbol>
+  <symbol id="icon-arrow-left" viewBox="0 0 24 24"><path d="M10 6l-6 6 6 6M4 12h16" /></symbol>
+  <symbol id="icon-arrow-right" viewBox="0 0 24 24"><path d="M14 6l6 6-6 6M20 12H4" /></symbol>
+  <symbol id="icon-arrow-down" viewBox="0 0 24 24"><path d="M12 4.5v15M6.5 14l5.5 5.5 5.5-5.5" /></symbol>
+  <symbol id="icon-chevron-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" /></symbol>
+  <symbol id="icon-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></symbol>
+  <symbol id="icon-check" viewBox="0 0 24 24"><path d="m5 12.4 4.4 4.4L19 7.2" /></symbol>
+  <symbol id="icon-branch" viewBox="0 0 24 24">
+    <circle cx="12" cy="5.5" r="2.2" fill="currentColor" stroke="none" />
+    <circle cx="6.5" cy="18" r="2.2" fill="currentColor" stroke="none" />
+    <circle cx="17.5" cy="18" r="2.2" fill="currentColor" stroke="none" />
+    <path d="M12 7.7v4.1M12 11.8H6.5v3.9M12 11.8h5.5v3.9" />
+  </symbol>
+  <symbol id="icon-folder" viewBox="0 0 24 24">
+    <path d="M3.5 7a2 2 0 0 1 2-2h3.6l2 2.2h7.4a2 2 0 0 1 2 2v7.3a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />
+  </symbol>
+  <symbol id="icon-file" viewBox="0 0 24 24">
+    <path d="M6 3.5h7.5l4.5 4.5v12.5H6z" /><path d="M13.5 3.5v4.5h4.5" />
+  </symbol>
+  <symbol id="icon-terminal" viewBox="0 0 24 24">
+    <rect x="3.5" y="5" width="17" height="14.5" rx="1.6" />
+    <path d="M7 10l3 2.4-3 2.4M12.5 14.8h4.5" />
+  </symbol>
+  <symbol id="icon-wrench" viewBox="0 0 24 24">
+    <path transform="scale(1.5)" fill="currentColor" stroke="none" d="M10.16 2.46a3.38 3.38 0 0 0-3.17 4.54L2.46 11.53a1.01 1.01 0 0 0 0 1.44l.58.58a1.01 1.01 0 0 0 1.44 0l4.54-4.54A3.38 3.38 0 0 0 13.54 5.84l-1.73 1.73-1.94-1.94L11.6 3.9a3.38 3.38 0 0 0-1.44-1.44z" />
+  </symbol>
+  <symbol id="icon-stop" viewBox="0 0 24 24">
+    <rect x="5.5" y="5.5" width="13" height="13" rx="2.4" fill="currentColor" stroke="none" />
+  </symbol>
+  <symbol id="icon-send" viewBox="0 0 24 24"><path d="M12 19V5M6.5 10.5 12 5l5.5 5.5" /></symbol>
+  <symbol id="icon-pencil" viewBox="0 0 24 24">
+    <path d="M14.9 4.4 19.6 9.1 8.8 19.9 3.4 21.1 4.6 15.7Z" /><path d="m12.9 6.4 4.7 4.7" />
+  </symbol>
+  <symbol id="icon-play" viewBox="0 0 24 24">
+    <path d="M7.5 4.5v15L20 12Z" fill="currentColor" stroke="none" />
+  </symbol>
+  <symbol id="icon-more" viewBox="0 0 24 24">
+    <g fill="currentColor" stroke="none"><circle cx="5.5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="18.5" cy="12" r="1.8" /></g>
+  </symbol>
+  <symbol id="icon-grip" viewBox="0 0 24 24">
+    <g fill="currentColor" stroke="none">
+      <circle cx="9" cy="5" r="1.6" /><circle cx="15" cy="5" r="1.6" />
+      <circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" />
+      <circle cx="9" cy="19" r="1.6" /><circle cx="15" cy="19" r="1.6" />
+    </g>
+  </symbol>
+  <symbol id="icon-upload" viewBox="0 0 24 24">
+    <path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
+  </symbol>
+  <symbol id="icon-servers" viewBox="0 0 24 24">
+    <rect x="4" y="4" width="16" height="6.5" rx="1.2" /><rect x="4" y="13.5" width="16" height="6.5" rx="1.2" />
+    <path d="M8 7.3h.01M8 16.8h.01" />
+  </symbol>
+  <symbol id="icon-extension-home-lab" viewBox="0 0 24 24">
+    <path d="M4 11l8-7 8 7v9H4z" /><path d="M9.5 20v-6h5v6" />
+  </symbol>
+  <symbol id="icon-extension-blender" viewBox="0 0 24 24">
+    <path d="M12 4c3.3 0 6 2.7 6 6s-2.7 6-6 6-6-2.7-6-6 2.7-6 6-6z" />
+    <path d="M5 20c1-4 3.8-6 7-6s6 2 7 6" />
+  </symbol>
+  <symbol id="icon-extension-slicer" viewBox="0 0 24 24">
+    <rect x="5" y="5" width="14" height="14" rx="1.4" /><path d="M9 12h6M12 9v6" />
+  </symbol>
+  <symbol id="icon-extension-change-review" viewBox="0 0 24 24">
+    <path d="M4 6h16v12H9l-5 3z" /><path d="M8 11h8M8 14h5" />
+  </symbol>
+  <symbol id="icon-extension-generic" viewBox="0 0 24 24">
+    <path d="M7 5h10a2 2 0 0 1 2 2v7h-4.5a2 2 0 0 0 0 4H9a2 2 0 0 1-2-2V5z" />
+    <path d="M7 9H4v8a2 2 0 0 0 2 2h7v-3" />
   </symbol>
 </svg>
 
@@ -746,7 +877,7 @@
 <aside id="canvas-panel" class="hidden" role="complementary" aria-label="Canvas">
   <div id="canvas-head">
     <span class="win-mark" aria-hidden="true">
-      <svg viewBox="0 0 24 24"><use href="#icon-easel" /></svg>
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-easel" /></svg>
     </span>
     <div class="win-id">
       <span class="win-eyebrow is-empty" id="canvas-eyebrow">
@@ -758,16 +889,16 @@
     <div id="canvas-actions">
       <button id="canvas-source" type="button" title="View generated source"
               aria-label="View generated source" disabled>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M13.5 4l-3 16" /></svg>
+        <svg class="icon" aria-hidden="true"><use href="#icon-code" /></svg>
       </button>
       <button id="canvas-reload" type="button" title="Reload the shown page"
               aria-label="Reload the shown page" disabled>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6" /></svg>
+        <svg class="icon" aria-hidden="true"><use href="#icon-reload" /></svg>
       </button>
       <span class="canvas-sep" aria-hidden="true"></span>
       <button id="canvas-minimize" type="button"
               title="Minimize to the easel above the message box" aria-label="Minimize canvas">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>
+        <svg class="icon" aria-hidden="true"><use href="#icon-minus" /></svg>
       </button>
     </div>
   </div>
@@ -775,7 +906,7 @@
   <div id="canvas-body" class="canvas-body">
     <div id="canvas-empty" class="canvas-empty">
       <div class="canvas-empty-art" aria-hidden="true">
-        <svg viewBox="0 0 24 24"><use href="#icon-easel" /></svg>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-easel" /></svg>
       </div>
       <h2>Nothing being shown right now</h2>
       <p>Neuman uses the canvas when it has something to <strong>show</strong> you — a
@@ -785,19 +916,19 @@
       <div class="canvas-prompts">
         <button class="canvas-prompt" type="button"
                 data-prompt="Show me this quarter's numbers as a chart.">
-          <span class="canvas-prompt-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h16M8 15l4-5 3 3 4-6" /></svg></span>
+          <span class="canvas-prompt-ico" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#icon-chart" /></svg></span>
           <span class="canvas-prompt-text"><strong>“Show me this quarter's numbers”</strong><small>A one-page visual summary</small></span>
           <span class="canvas-prompt-go" aria-hidden="true">→</span>
         </button>
         <button class="canvas-prompt" type="button"
                 data-prompt="Draw a diagram that explains how a heat pump works.">
-          <span class="canvas-prompt-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 8h10a3 3 0 1 0-3-3M4 12h15a3 3 0 1 1-3 3M4 16h7" /></svg></span>
+          <span class="canvas-prompt-ico" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#icon-diagram" /></svg></span>
           <span class="canvas-prompt-text"><strong>“Draw how a heat pump works”</strong><small>An annotated diagram</small></span>
           <span class="canvas-prompt-go" aria-hidden="true">→</span>
         </button>
         <button class="canvas-prompt" type="button"
                 data-prompt="Show me a short visual explainer that uses an image or video.">
-          <span class="canvas-prompt-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="13" height="14" rx="2" /><path d="m16 10 5-3v10l-5-3z" /></svg></span>
+          <span class="canvas-prompt-ico" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#icon-video" /></svg></span>
           <span class="canvas-prompt-text"><strong>“Show a clip with an image or video”</strong><small>A page with local media</small></span>
           <span class="canvas-prompt-go" aria-hidden="true">→</span>
         </button>
@@ -818,6 +949,7 @@
   <div class="canvas-resize se" data-dir="se"></div><div class="canvas-resize sw" data-dir="sw"></div>
 </aside>
 
+<div id="chat-surface">
 <div id="log" class="hidden"></div>
 
 <!-- Steering messages this window has sent but the core has not logged yet.
@@ -827,6 +959,544 @@
      at the foot of the chat, always visible while the tool card it will land
      after runs. -->
 <div id="queued" class="hidden" aria-label="Steering messages waiting to be added"></div>
+
+<!-- Everything between the transcript and the message box answers one question:
+     what will the model see? The working directory, the attached files, and the
+     message being typed, in that order — so the context a turn carries reads
+     bottom-up as one group rather than being split across the window.
+
+     Both selectors open *upward* — the working directory from its chip on the
+     status line, the attachment from the plus in the field — because a menu
+     below them would be off the bottom of the viewport.
+
+     Neither is a grant. A working directory outside what policy grants for
+     reading is refused by the server, and an attachment is a path the agent reads
+     with `fs_read` — the sandbox profile is still built from policy either way.
+     A file dropped anywhere on the window becomes one of those paths: the daemon
+     serving this page writes it to its own `drops/` directory (D102). -->
+
+<!-- One container, so the rule above the group belongs to the group. With a
+     border on each of the three instead, whichever ones were visible drew a
+     hairline through a continuous panel. -->
+<div id="context" class="hidden">
+  <!-- The canvas is never out of reach. This launcher lives on the composer card,
+       pinned just above its right edge on every screen size, so it tracks the
+       message box in the draft, in a session and while the canvas is minimized.
+       It opens an empty canvas too: the canvas is part of the interface, not a
+       button that exists only once a model has already used it. -->
+  <button id="canvas-launcher" class="hidden" type="button" aria-label="Open canvas">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-easel" /></svg>
+    <span class="canvas-unseen" aria-hidden="true"></span>
+    <span class="canvas-launcher-tip" id="canvas-launcher-tip" aria-hidden="true">Canvas · nothing being shown yet</span>
+  </button>
+  <!-- The way back to the tail after scrolling up in the transcript. It floats
+       just above this card, inside the transcript's region but outside `#log`'s
+       flow — a control in that flow would add height to the very thing it is
+       meant to scroll. Shown only when the reader has left the bottom and there
+       is more below (N141), and it is the button counterpart to the wheel: one
+       sets the state, the other returns to it. -->
+  <button id="jump-live" class="hidden" title="Jump to latest" aria-label="Jump to latest">
+    <svg class="icon" aria-hidden="true"><use href="#icon-arrow-down" /></svg>
+  </button>
+  <!-- A chooser, not a filesystem browser. The OS file dialog never gives a web
+       page an absolute path, and the server runs as `neuman` so it cannot list a
+       0700 home to draw one itself. What it *can* do is offer the paths policy
+       actually reaches — which has a property a browser lacks, in that it cannot
+       offer something the server will refuse.
+
+       Inside `#context` and absolutely positioned, so a chooser is a card
+       floating above the control that opens it rather than a strip across the
+       window. In flow they were full-bleed bars at the bottom of the screen —
+       furniture belonging to the browser, pushing the composer down as they
+       grew. Anchoring the working-directory chooser to its status-line chip and
+       the attachment chooser to the plus means each opens from the control that
+       names it, and opening one no longer moves the message box. -->
+  <!-- Each chooser is a type-ahead field over a list of rows.
+       The field is a *sibling* of the row list, not inside it: both render
+       functions clear their list with `innerHTML = ""` on every navigation, and
+       an input in that subtree would be destroyed mid-keystroke — losing focus,
+       the caret and whatever had been typed, on the very keystroke that caused
+       the navigation.
+
+       It replaces an invisible filter. Printable keys were already captured and
+       matched against the rows, but with nothing on screen showing what had been
+       typed: the list simply got shorter and Backspace was the only way to find
+       out why. The same keystrokes now land in a field that says what it has.
+
+       It also takes a whole path. Typing or pasting `/srv/eng/docs` and pressing
+       Enter goes there directly, which is the part that makes a deep tree
+       bearable — the alternative was a click per level. -->
+  <div id="cwd-menu" class="hidden" aria-label="Working directory">
+    <div class="pop-head">
+      <span class="pop-title">Working directory</span>
+      <span class="pop-meta">policy roots</span>
+    </div>
+    <div class="pop-body">
+      <input id="cwd-filter" class="chooser-filter" type="text" spellcheck="false"
+             autocomplete="off" autocapitalize="off" placeholder="Filter, or type a path…"
+             aria-label="Filter directories, or type an absolute path"
+             aria-controls="cwd-rows" />
+      <!-- Three panels, one per level: where the directory sits (left), the
+           directory itself (centre), and the contents of the row highlighted there
+           (right). The centre is the only panel a choice is taken from; the sides
+           are context, and they are what stopped the chevron on the right of a row
+           from being the only way into a folder. Each panel scrolls on its own — a
+           filter that scrolls off the top of the list it filters is worse than
+           none.
+
+           The crumb bar is a container rather than a built element because the
+           path and the button change on every navigation and every selection, and
+           `paintCrumbs` is the one writer of both. -->
+      <div id="cwd-crumbs" class="crumbs"></div>
+      <div class="chooser-strip">
+        <div class="chooser-panel left">
+          <div id="cwd-left-head" class="chooser-head"></div>
+          <div id="cwd-left" class="chooser-rows" role="listbox" aria-label="Parent directory"></div>
+        </div>
+        <div class="chooser-panel">
+          <div id="cwd-centre-head" class="chooser-head"></div>
+          <div id="cwd-rows" class="chooser-rows" role="listbox" tabindex="-1"
+               aria-label="Directories"></div>
+        </div>
+        <div class="chooser-panel right">
+          <div id="cwd-right-head" class="chooser-head"></div>
+          <div id="cwd-right" class="chooser-rows" role="listbox"
+               aria-label="Contents of the highlighted folder"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="attach-menu" class="hidden" aria-label="Attach a file">
+    <div class="pop-head">
+      <span class="pop-title">Attach a file</span>
+      <span class="pop-meta">policy paths</span>
+    </div>
+    <div class="pop-body">
+      <input id="attach-filter" class="chooser-filter" type="text" spellcheck="false"
+             autocomplete="off" autocapitalize="off" placeholder="Filter, or type a path…"
+             aria-label="Filter files, or type an absolute path"
+             aria-controls="attach-rows" />
+      <div id="attach-crumbs" class="crumbs"></div>
+      <div class="chooser-strip">
+        <div class="chooser-panel left">
+          <div id="attach-left-head" class="chooser-head"></div>
+          <div id="attach-left" class="chooser-rows" role="listbox" aria-label="Parent directory"></div>
+        </div>
+        <div class="chooser-panel">
+          <div id="attach-centre-head" class="chooser-head"></div>
+          <div id="attach-rows" class="chooser-rows" role="listbox" tabindex="-1"
+               aria-label="Files and directories"></div>
+        </div>
+        <div class="chooser-panel right">
+          <div id="attach-right-head" class="chooser-head"></div>
+          <div id="attach-right" class="chooser-rows" role="listbox"
+               aria-label="Contents of the highlighted folder"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- One input surface, not a row of separate widgets.
+       The border, background and focus ring belong to this element; the textarea
+       inside it is transparent and borderless, and the buttons are bare glyphs
+       on the same field. A bordered box beside a bordered button beside another
+       bordered button is the arrangement that read as a 90s toolbar — the parts
+       are the same, what changed is that only the *group* is drawn.
+
+       The icons are inline SVG rather than emoji or glyph characters: 📎 and ⏹
+       render at a different weight, baseline and colour on every platform, and
+       one of them arrives in full colour whatever the theme. `currentColor` also
+       lets each button carry its own state colour without a second asset. -->
+  <footer class="hidden" id="composer">
+    <!-- The attached files, inside the field rather than in a strip above it.
+         A chip is part of the message being composed — it is what this message
+         carries — and a bar with its own edge said the opposite: that the files
+         belonged to the window and the text belonged to the box.
+
+         Directly above the text they qualify, so the field grows downward from
+         them. `#composer` is a column for exactly this; the controls are the
+         row below. -->
+    <div id="attachments" class="hidden"></div>
+
+    <div id="composer-row">
+    <!-- Attaching is "add something to this message", which is what a plus
+         says. The paperclip was a picture of a physical act nobody performs;
+         this is the same affordance every current chat surface uses. It is the
+         only control on the field now: the working directory moved to its chip
+         on the status line, where it is always on screen and states the scope
+         the message is sent in.
+
+         The chooser is not a native dialog, and that is not a UI choice (gotcha
+         N57): a browser never hands a page an absolute path — `<input
+         type="file">` gives bytes and a bare filename — and an attachment
+         *is* an absolute path the server stores. The chooser produces real
+         paths because the listing runs in the runner as the user. -->
+    <button id="attach" title="Attach a file" aria-label="Attach a file" aria-expanded="false">
+      <svg class="icon" aria-hidden="true"><use href="#icon-plus" /></svg>
+    </button>
+    <textarea id="input" placeholder="Send a message…  (Enter to send, Shift+Enter for a newline)" rows="1"></textarea>
+    <!-- Stopping is control of *this turn*, so it belongs with the box that
+         steers this turn rather than in the header among global controls. Shown
+         only while a turn runs (`setBusy`): a permanently visible, permanently
+         disabled button is furniture.
+
+         A filled square is the stop glyph everywhere a transport control exists,
+         and it reads at this size where the word "Stop" needed room the row did
+         not have once the box became the frame. -->
+    <button id="interrupt" class="danger hidden" disabled title="Stop this turn" aria-label="Stop this turn">
+      <svg class="icon" aria-hidden="true"><use href="#icon-stop" /></svg>
+    </button>
+    <!-- An upward arrow, not the word. Send is the one control whose meaning is
+         fully carried by direction, and the label was the widest thing in a row
+         that is now inside the input itself. `aria-label` keeps the name. -->
+    <button class="primary" id="send" title="Send" aria-label="Send">
+      <svg class="icon" aria-hidden="true"><use href="#icon-send" /></svg>
+    </button>
+    </div>
+  </footer>
+
+  <!-- Token counts, below the composer rather than in the transcript.
+       They were a `note` after every turn, so the log filled with lines that are a
+       running total rather than part of the conversation — and each one pushed the
+       actual exchange further up. A status line is the right shape for a number that
+       is only ever its latest value. -->
+  <!-- The context bar. Hidden until a turn reports both a prompt size and a
+       window, because a bar needs a denominator and a guessed one is worse than
+       none — budgeting against a number nobody had recorded is what ended two
+       sessions (N86). `title` carries the exact figures for anyone who wants
+       them; the bar is for the glance that says "running out". -->
+  <!-- The footer states what is standing, and what the last turn cost.
+       Two kinds of fact, so two ends of one line: on the left the settings that
+       persist across turns — how often Neuman stops to ask, and where it works —
+       and on the right the numbers that are only ever their latest value.
+
+       The working directory moved down here from its own row above the
+       composer, and is a control now rather than the label it was: a press on
+       the path opens the same chooser the folder button in the field opens, so
+       the answer to "where am I" is also the way to change it. -->
+  <div id="status">
+    <!-- Approval, where the decisions are made.
+         It lived in Settings, which is now two clicks away behind the account
+         chip — so the one setting about a person's own attention was the
+         hardest thing in the UI to find, and invisible at the moment it
+         matters: before you send, not when the first card appears.
+
+         A chip rather than the three-button row it replaces. The row is right
+         for a settings panel and wrong here, where three permanently visible
+         buttons would outweigh the message box for a setting changed rarely.
+         The dot carries the state at a glance and the popover carries the
+         choice — which is the same shape as the session row menu, for the same
+         reason: a short list of named acts.
+
+         Not operator-gated, deliberately. `PUT /api/policy/auto-accept` needs
+         only an authenticated session, because this is a preference about the
+         person rather than about the appliance — which is also why it could not
+         move into the Models card, that being operator-only. -->
+    <button id="approval-chip" aria-haspopup="menu" aria-expanded="false"
+            title="Approval level" aria-keyshortcuts="Alt+A">
+      <span class="dot"></span>
+      <span id="approval-mode">safe</span>
+    </button>
+
+    <!-- The model in use, and the way to what is resident and what it costs.
+         It moved down here from the header: the model is a per-turn scope
+         choice, the same family as approval and reasoning, and reasoning levels
+         are the model's own declaration, so the two belong adjacent.
+
+         For an operator the chip opens the models card; for everyone else the
+         plain `<select>` is the whole chooser, because `/api/models/state` is
+         operator-only (D32). One slot, `applyAdmin` swaps which control shows. -->
+    <button id="gpu-toggle" class="hidden" title="Models and GPU" aria-expanded="false"
+            aria-keyshortcuts="Alt+M">
+      <span id="gpu-model">—</span>
+    </button>
+    <!-- Hidden for an operator and shown for everyone else, and still the single
+         source of truth for what a turn sends. The *choosing* moved into the
+         model panel, where a row can say whether a model runs on this GPU and
+         what it costs; moving the value too would mean two places deciding which
+         model is in use. -->
+    <select id="model" title="Model" aria-keyshortcuts="Alt+M"></select>
+
+    <!-- How hard the model thinks: the other per-turn choice on this line.
+         Moved here from the models panel, which is about which model is
+         installed rather than how the next turn runs. The levels are the
+         model's own declaration, so the chip is rebuilt when the model changes
+         and hidden entirely for a model that declares none.
+
+         The mark is a depth meter — one bar per live level, filled to the one in
+         force — and the word beside it is the level's own name. It was a fixed
+         sparkle, and a mark that never changes is decoration: the approval dot a
+         few pixels away is worth a glance precisely because it *is* the state.
+         Not coloured, though, and that is the difference. Approval's three hues
+         are a risk ramp (red stops everything, green stops nothing); a level is
+         not good or bad, so a colour here would invent a judgement and spend
+         red/amber/green where they have to keep meaning danger. A count carries
+         depth with no valence, which is why the bars are filled rather than
+         tinted. They are also shaped unlike the approval dot on purpose: a
+         round dot on this line already means risk. -->
+    <button id="reasoning-chip" class="hidden" aria-haspopup="menu" aria-expanded="false"
+            title="Reasoning level" aria-keyshortcuts="Alt+R">
+      <span class="depth" aria-hidden="true"></span>
+      <span id="reasoning-level"></span>
+    </button>
+
+    <!-- Which computer this conversation's tools run on (D112). Unlike the branch
+         chip it is present for every session, because "where" is a fact about
+         every message and the one thing the person at the window cannot work
+         out: this page is served by the machine they are sitting at, and the
+         branch may name another. The chip is the monitor glyph; the machine's
+         name is its tooltip and the menu. `foreign` is the one state it colours
+         — tools running somewhere other than the computer in front of you. The
+         cost is that which computer you are on is a hover or a press away;
+         naming it took a hostname on a line that is already a row of controls.
+
+         Before the directory, because it is what makes the directory mean
+         something: a path is a path on one computer, and the two were once
+         silently interchangeable. -->
+    <button id="machine-chip" class="hidden" aria-haspopup="menu" aria-expanded="false"
+            title="The computer this conversation runs on"
+            aria-keyshortcuts="Alt+H">
+      <svg class="icon where" aria-hidden="true"><use href="#icon-machine" /></svg>
+    </button>
+
+    <!-- Which branch of this session the next message runs in. The chip is the
+         branch glyph and nothing else: a branch's title is up to 28 characters
+         of the first thing said in it, which truncates to a sentence fragment
+         on this line and says less than the glyph. The titles are in the menu,
+         where there is room for them. The cost is that which branch you are in
+         is no longer readable without hovering or opening the menu. Invisible
+         until there is more than one branch, because a single branch has
+         nothing to switch to. A fork never adds a row to the rail: it adds an
+         entry here. -->
+    <button id="branch-chip" class="hidden" aria-haspopup="menu" aria-expanded="false"
+            title="Branches of this session" aria-keyshortcuts="Alt+B">
+      <svg class="icon fork" aria-hidden="true"><use href="#icon-branch" /></svg>
+    </button>
+
+    <!-- The working directory, always on the status line beside the machine and
+         branch chips. It is the only control that opens the chooser now: the
+         folder button that used to sit in the field is gone.
+
+         Nothing set is the folder icon alone, not the words "no working
+         directory": a line stating a default nobody chose costs the status line
+         room and says nothing. With a directory it is the icon and a path of at
+         most 20 characters, shortened from the left and with long segments cut
+         at the middle (`abbreviatePath`), because the tail is what says where
+         you are and a 20-character chip keeps the line one row even with the
+         context gauge and the tools chip on it.
+
+         The path is a button: a press opens the chooser. Clearing it is the
+         circled ✕ in the chooser's crumb row, not a second control here — the
+         stray-click problem the old ✕ beside the path had belongs behind the
+         press you have already made to open the chooser. -->
+    <span id="cwd-bar">
+      <button id="cwd-current" title="Choose a working directory"
+              aria-label="Choose a working directory" aria-expanded="false"
+              aria-keyshortcuts="Alt+W">
+        <svg class="icon folder" aria-hidden="true"><use href="#icon-folder" /></svg>
+        <span id="cwd-label"></span>
+      </button>
+    </span>
+
+    <!-- The commands still running on this machine (D98). A chip on the status
+         line rather than a row in the field: the field is what this message
+         carries, and a job outlives the message that started it. The same
+         vocabulary as the machine and the directory beside it — a standing
+         fact about where the work is running — rather than the attachment
+         pill's, which says the message carries the thing.
+
+         Hidden until there is one, like the branch chip: a mark that says
+         nothing is running would cost a press on every other turn. The count is
+         the whole of the chip because a command label reaches 60 characters and
+         would take the line; the menu under it names them. It wears the accent
+         because that is the colour the rail's node uses for a live call — this is
+         the same state one level out — and not a risk hue, which on this line
+         already means the approval mode.
+
+         The mark is a shell prompt, drawn rather than typed for the same reason
+         the wrench is: no dependable glyph in the fallback fonts. -->
+    <button id="jobs-chip" class="hidden" aria-haspopup="dialog" aria-expanded="false"
+            title="Commands running on this machine"
+            aria-label="Commands running on this machine"
+            aria-keyshortcuts="Alt+J">
+      <svg class="icon shell" aria-hidden="true"><use href="#icon-terminal" /></svg>
+      <span id="jobs-count"></span>
+    </button>
+
+    <!-- The far end of the line: the context gauge, then the chip that narrows
+         the tool set. The gauge is a control like the chips beside it — a press
+         opens the reading it stands for — because the numbers behind it (the
+         window, the compaction point, the branch's spend today) no longer fit
+         above a 64px bar as a caption (D37).
+
+         One group, because the auto margin that pushes this end as far right as
+         it goes has to belong to something that is always present. The chip is
+         hidden for an account granted fewer than two tools — a permanent state,
+         not a loading one — so a margin on the chip itself would leave the count
+         unpinned for that whole account, and the footer would end in empty space.
+         Held here, the group is pinned whatever the chip is doing. -->
+    <span id="status-end">
+      <button id="context-chip" class="hidden" aria-haspopup="dialog"
+              aria-expanded="false" title="How full the context is"
+              aria-keyshortcuts="Alt+G">
+        <span id="context-bar">
+          <span id="context-fill"></span>
+        </span>
+      </button>
+
+      <!-- Which tools this conversation may use. The one per-turn scope choice
+           that is subtractive, so it sits beside the context bar it protects:
+           every tool advertised is schema in the window whether it is called or
+           not. Deselecting narrows what the model is told exists; it cannot
+           widen anything, because policy is still the ceiling and the gate
+           re-checks every call (D50). Hidden until the tool list has loaded,
+           and hidden for good when there is nothing to choose between. -->
+      <button id="tools-chip" class="hidden" aria-haspopup="dialog" aria-expanded="false"
+              title="Tools this conversation can use"
+              aria-keyshortcuts="Alt+T">
+        <svg class="icon wrench" aria-hidden="true"><use href="#icon-wrench" /></svg>
+        <span id="tools-count"></span>
+      </button>
+    </span>
+  </div>
+
+  <div id="branch-menu" class="hidden" role="menu" aria-label="Branches">
+    <div class="pop-head">
+      <span class="pop-title">Branches</span>
+      <span class="pop-meta" id="branch-count"></span>
+    </div>
+    <div class="pop-body">
+      <div id="branch-choices" class="fork-tree"></div>
+    </div>
+  </div>
+
+  <div id="machine-menu" class="hidden" role="menu" aria-label="Machine">
+    <div class="pop-head">
+      <span class="pop-title">Machine</span>
+      <span class="pop-meta" id="machine-count"></span>
+    </div>
+    <div class="pop-body">
+      <div id="machine-choices"></div>
+    </div>
+  </div>
+
+  <!-- What the running-commands chip opens (D98). A row per command on this
+       machine: the command, how long it has been going, what is left of its
+       lifetime, and its own Stop. Not a row that opens anything — the Stop is
+       the one act, and a press anywhere else on the row would have to guess
+       which of the two it meant.
+
+       Anchored to the chip (`POPOVERS`, "left"), so it opens upward from the
+       mark that states the fact, the same way the machine and branch menus do,
+       rather than from the composer's top edge. -->
+  <div id="jobs-menu" class="hidden" role="dialog" aria-label="Running commands">
+    <div class="pop-head">
+      <span class="pop-title">Running</span>
+      <span class="pop-meta" id="jobs-meta"></span>
+    </div>
+    <div class="pop-body">
+      <div id="jobs-choices"></div>
+      <div class="hint">A command is stopped when it reaches its lifetime.</div>
+    </div>
+  </div>
+
+  <!-- What the gauge is measuring, in figures rather than in a hover. It opens
+       from the gauge itself: the reading the chip can carry, then the counts,
+       the window, the point compaction fires, and what the branch and the
+       session have spent today — a press away. The reading is a figure and a
+       meter; the facts under it are the two sections that answer "how much room
+       is left" and "what today has cost" (D37). -->
+  <div id="context-menu" class="hidden" role="dialog" aria-label="Context"
+       tabindex="-1">
+    <div class="pop-head">
+      <span class="pop-title">Context</span>
+      <span class="pop-meta" id="context-percent"></span>
+    </div>
+    <div class="pop-body">
+      <div class="context-reading">
+        <div class="context-reading-top">
+          <span class="context-figure" id="context-remaining"></span>
+          <span class="context-what" id="context-remaining-label"></span>
+        </div>
+        <div class="context-meter"><span id="context-panel-fill"></span></div>
+        <div class="context-reading-line">
+          <span id="context-in-context"></span>
+          <span id="context-ceiling"></span>
+        </div>
+      </div>
+      <div class="pop-caption">Last model call</div>
+      <dl id="context-facts" class="context-facts"></dl>
+      <div class="pop-caption">Today</div>
+      <dl id="context-costs" class="context-facts"></dl>
+    </div>
+  </div>
+
+  <!-- The three modes, opened from the chip. Rendered by `renderApproval`, the
+       same function that drew the settings row — one renderer, so the mode in
+       force and the ceiling cannot be stated two ways.
+
+       Titled like the machine and branch menus rather than explained: the three
+       rows are the modes and the dot beside each is its state, so a sentence
+       summarising the mode in force restated what the pressed row already says.
+       A mode above the ceiling carries its own "not permitted" trail, so the
+       limit is visible without a caption under the list. -->
+  <div id="approval-menu" class="hidden" role="menu" aria-label="Approval">
+    <div class="pop-head">
+      <span class="pop-title">Approval</span>
+      <span class="pop-meta">this branch</span>
+    </div>
+    <div class="pop-body">
+      <div id="approval-choices"></div>
+    </div>
+  </div>
+
+  <!-- The reasoning levels the current model declares, one button each. A menu
+       rather than a segmented row on the status line: the levels change per
+       model, and a row that grows and shrinks with the model is the layout
+       shift the status line was built to avoid. Titled like the menus beside
+       it; the meter on every row already says what the list is a ramp of, so
+       the sentence explaining it was a caption the rows had outgrown. -->
+  <div id="reasoning-menu" class="hidden" role="menu" aria-label="Reasoning Level">
+    <div class="pop-head">
+      <span class="pop-title">Reasoning Level</span>
+    </div>
+    <div class="pop-body">
+      <div id="reasoning-choices"></div>
+    </div>
+  </div>
+
+  <!-- The tools this conversation may use. Built-in tools are one checkbox
+       each; an enabled package is its own card, with the package's mark and
+       its tools as toggle buttons — the same visual language as the Tools page
+       in the administration panel (D101, D120).
+       A dialog rather than a menu: a menu's items each do a thing and close,
+       and this is a set of independent toggles the user works through before
+       going back to typing. Tools policy does not grant are listed too, shown
+       as unavailable with the reason — the chooser is the one place a person can
+       see the whole surface, and a tool silently absent reads as a missing
+       feature rather than an ungranted one. -->
+  <aside id="tools-menu" class="hidden" role="dialog" aria-label="Tools">
+    <div class="pop-head">
+      <span class="pop-title">Tools</span>
+      <span class="pop-meta" id="tools-meta"></span>
+      <!-- One control, two states. A separate "clear" would mean two buttons
+           where the question is binary, and the label says which way the press
+           goes rather than naming the state it is already in. -->
+      <button id="tools-all" class="pop-action"></button>
+    </div>
+    <div class="pop-body">
+      <div id="tools-rows"></div>
+    </div>
+  </aside>
+
+  <!-- What this appliance serves, what is resident, and what it costs.
+       Operator-only because GPU capacity and the model inventory are appliance
+       topology — an ordinary user picks a name from what policy grants and needs
+       nothing more. It opens *upward* from the model control on the status line,
+       like the other per-turn popovers, rather than hanging from a bar. -->
+  <aside id="models" class="hidden" role="dialog" aria-label="Models and GPU"></aside>
+</div>
+</div>
 
 <!-- The client's own link to the appliance (D111).
 
@@ -853,10 +1523,9 @@
   </div>
 </div>
 
-<!-- The task view, in the transcript's place, and its bar in the composer's:
-     Run now where Send is, Save while editing. Both are drawn by `tasks.js`. -->
+<!-- The task view, in the transcript's place. Its header carries Run now and
+     the editor's Save; the task chat uses the ordinary chat elements above. -->
 <main id="tasks-view" class="hidden" aria-label="Tasks"><div id="tasks-content"></div></main>
-<footer id="tasks-dock" class="hidden"></footer>
 
 <!-- The Extensions workspace and the built-in Manage workspace (D157). -->
 <main id="extensions-view" class="hidden" aria-label="Extensions"><div id="extensions-content"></div></main>
@@ -1022,10 +1691,10 @@
                 <div class="admin-pager">
                   <span id="accounts-page" class="dim"></span>
                   <button id="accounts-prev" type="button" title="Previous page" aria-label="Previous page">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 6l-6 6 6 6" /><path d="M4 12h16" /></svg>
+                    <svg class="icon" aria-hidden="true"><use href="#icon-arrow-left" /></svg>
                   </button>
                   <button id="accounts-next" type="button" title="Next page" aria-label="Next page">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6l6 6-6 6" /><path d="M20 12H4" /></svg>
+                    <svg class="icon" aria-hidden="true"><use href="#icon-arrow-right" /></svg>
                   </button>
                 </div>
               </div>
@@ -1036,7 +1705,7 @@
                    page (D71). -->
               <div id="account-detail" class="hidden">
                 <button id="account-back" type="button" class="admin-back">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 6l-6 6 6 6" /><path d="M4 12h16" /></svg>
+                  <svg class="icon" aria-hidden="true"><use href="#icon-arrow-left" /></svg>
                   Accounts
                 </button>
 
@@ -1048,7 +1717,7 @@
                   <div class="admin-menu-host" id="admin-account-actions-host">
                     <button id="admin-account-actions-trigger" class="admin-menu-trigger" type="button" aria-expanded="false" aria-controls="admin-account-actions">
                       Manage
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+                      <svg class="icon" aria-hidden="true"><use href="#icon-chevron-down" /></svg>
                     </button>
                     <div id="admin-account-actions" class="admin-menu hidden">
                       <button id="account-reset" type="button">Reset password</button>
@@ -1532,544 +2201,6 @@
 
   <div id="tip" class="admin-tooltip hidden" role="tooltip"></div>
 
-
-<!-- Everything between the transcript and the message box answers one question:
-     what will the model see? The working directory, the attached files, and the
-     message being typed, in that order — so the context a turn carries reads
-     bottom-up as one group rather than being split across the window.
-
-     Both selectors open *upward* — the working directory from its chip on the
-     status line, the attachment from the plus in the field — because a menu
-     below them would be off the bottom of the viewport.
-
-     Neither is a grant. A working directory outside what policy grants for
-     reading is refused by the server, and an attachment is a path the agent reads
-     with `fs_read` — the sandbox profile is still built from policy either way.
-     A file dropped anywhere on the window becomes one of those paths: the daemon
-     serving this page writes it to its own `drops/` directory (D102). -->
-
-<!-- One container, so the rule above the group belongs to the group. With a
-     border on each of the three instead, whichever ones were visible drew a
-     hairline through a continuous panel. -->
-<div id="context" class="hidden">
-  <!-- The canvas is never out of reach. This launcher lives on the composer card,
-       pinned just above its right edge on every screen size, so it tracks the
-       message box in the draft, in a session and while the canvas is minimized.
-       It opens an empty canvas too: the canvas is part of the interface, not a
-       button that exists only once a model has already used it. -->
-  <button id="canvas-launcher" class="hidden" type="button" aria-label="Open canvas">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-easel" /></svg>
-    <span class="canvas-unseen" aria-hidden="true"></span>
-    <span class="canvas-launcher-tip" id="canvas-launcher-tip" aria-hidden="true">Canvas · nothing being shown yet</span>
-  </button>
-  <!-- The way back to the tail after scrolling up in the transcript. It floats
-       just above this card, inside the transcript's region but outside `#log`'s
-       flow — a control in that flow would add height to the very thing it is
-       meant to scroll. Shown only when the reader has left the bottom and there
-       is more below (N141), and it is the button counterpart to the wheel: one
-       sets the state, the other returns to it. -->
-  <button id="jump-live" class="hidden" title="Jump to latest" aria-label="Jump to latest">
-    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M5 10.5l5 5 5-5" /></svg>
-  </button>
-  <!-- A chooser, not a filesystem browser. The OS file dialog never gives a web
-       page an absolute path, and the server runs as `neuman` so it cannot list a
-       0700 home to draw one itself. What it *can* do is offer the paths policy
-       actually reaches — which has a property a browser lacks, in that it cannot
-       offer something the server will refuse.
-
-       Inside `#context` and absolutely positioned, so a chooser is a card
-       floating above the control that opens it rather than a strip across the
-       window. In flow they were full-bleed bars at the bottom of the screen —
-       furniture belonging to the browser, pushing the composer down as they
-       grew. Anchoring the working-directory chooser to its status-line chip and
-       the attachment chooser to the plus means each opens from the control that
-       names it, and opening one no longer moves the message box. -->
-  <!-- Each chooser is a type-ahead field over a list of rows.
-       The field is a *sibling* of the row list, not inside it: both render
-       functions clear their list with `innerHTML = ""` on every navigation, and
-       an input in that subtree would be destroyed mid-keystroke — losing focus,
-       the caret and whatever had been typed, on the very keystroke that caused
-       the navigation.
-
-       It replaces an invisible filter. Printable keys were already captured and
-       matched against the rows, but with nothing on screen showing what had been
-       typed: the list simply got shorter and Backspace was the only way to find
-       out why. The same keystrokes now land in a field that says what it has.
-
-       It also takes a whole path. Typing or pasting `/srv/eng/docs` and pressing
-       Enter goes there directly, which is the part that makes a deep tree
-       bearable — the alternative was a click per level. -->
-  <div id="cwd-menu" class="hidden" aria-label="Working directory">
-    <div class="pop-head">
-      <span class="pop-title">Working directory</span>
-      <span class="pop-meta">policy roots</span>
-    </div>
-    <div class="pop-body">
-      <input id="cwd-filter" class="chooser-filter" type="text" spellcheck="false"
-             autocomplete="off" autocapitalize="off" placeholder="Filter, or type a path…"
-             aria-label="Filter directories, or type an absolute path"
-             aria-controls="cwd-rows" />
-      <!-- Three panels, one per level: where the directory sits (left), the
-           directory itself (centre), and the contents of the row highlighted there
-           (right). The centre is the only panel a choice is taken from; the sides
-           are context, and they are what stopped the chevron on the right of a row
-           from being the only way into a folder. Each panel scrolls on its own — a
-           filter that scrolls off the top of the list it filters is worse than
-           none.
-
-           The crumb bar is a container rather than a built element because the
-           path and the button change on every navigation and every selection, and
-           `paintCrumbs` is the one writer of both. -->
-      <div id="cwd-crumbs" class="crumbs"></div>
-      <div class="chooser-strip">
-        <div class="chooser-panel left">
-          <div id="cwd-left-head" class="chooser-head"></div>
-          <div id="cwd-left" class="chooser-rows" role="listbox" aria-label="Parent directory"></div>
-        </div>
-        <div class="chooser-panel">
-          <div id="cwd-centre-head" class="chooser-head"></div>
-          <div id="cwd-rows" class="chooser-rows" role="listbox" tabindex="-1"
-               aria-label="Directories"></div>
-        </div>
-        <div class="chooser-panel right">
-          <div id="cwd-right-head" class="chooser-head"></div>
-          <div id="cwd-right" class="chooser-rows" role="listbox"
-               aria-label="Contents of the highlighted folder"></div>
-        </div>
-      </div>
-    </div>
-  </div>
-  <div id="attach-menu" class="hidden" aria-label="Attach a file">
-    <div class="pop-head">
-      <span class="pop-title">Attach a file</span>
-      <span class="pop-meta">policy paths</span>
-    </div>
-    <div class="pop-body">
-      <input id="attach-filter" class="chooser-filter" type="text" spellcheck="false"
-             autocomplete="off" autocapitalize="off" placeholder="Filter, or type a path…"
-             aria-label="Filter files, or type an absolute path"
-             aria-controls="attach-rows" />
-      <div id="attach-crumbs" class="crumbs"></div>
-      <div class="chooser-strip">
-        <div class="chooser-panel left">
-          <div id="attach-left-head" class="chooser-head"></div>
-          <div id="attach-left" class="chooser-rows" role="listbox" aria-label="Parent directory"></div>
-        </div>
-        <div class="chooser-panel">
-          <div id="attach-centre-head" class="chooser-head"></div>
-          <div id="attach-rows" class="chooser-rows" role="listbox" tabindex="-1"
-               aria-label="Files and directories"></div>
-        </div>
-        <div class="chooser-panel right">
-          <div id="attach-right-head" class="chooser-head"></div>
-          <div id="attach-right" class="chooser-rows" role="listbox"
-               aria-label="Contents of the highlighted folder"></div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- One input surface, not a row of separate widgets.
-       The border, background and focus ring belong to this element; the textarea
-       inside it is transparent and borderless, and the buttons are bare glyphs
-       on the same field. A bordered box beside a bordered button beside another
-       bordered button is the arrangement that read as a 90s toolbar — the parts
-       are the same, what changed is that only the *group* is drawn.
-
-       The icons are inline SVG rather than emoji or glyph characters: 📎 and ⏹
-       render at a different weight, baseline and colour on every platform, and
-       one of them arrives in full colour whatever the theme. `currentColor` also
-       lets each button carry its own state colour without a second asset. -->
-  <footer class="hidden" id="composer">
-    <!-- The attached files, inside the field rather than in a strip above it.
-         A chip is part of the message being composed — it is what this message
-         carries — and a bar with its own edge said the opposite: that the files
-         belonged to the window and the text belonged to the box.
-
-         Directly above the text they qualify, so the field grows downward from
-         them. `#composer` is a column for exactly this; the controls are the
-         row below. -->
-    <div id="attachments" class="hidden"></div>
-
-    <div id="composer-row">
-    <!-- Attaching is "add something to this message", which is what a plus
-         says. The paperclip was a picture of a physical act nobody performs;
-         this is the same affordance every current chat surface uses. It is the
-         only control on the field now: the working directory moved to its chip
-         on the status line, where it is always on screen and states the scope
-         the message is sent in.
-
-         The chooser is not a native dialog, and that is not a UI choice (gotcha
-         N57): a browser never hands a page an absolute path — `<input
-         type="file">` gives bytes and a bare filename — and an attachment
-         *is* an absolute path the server stores. The chooser produces real
-         paths because the listing runs in the runner as the user. -->
-    <button id="attach" title="Attach a file" aria-label="Attach a file" aria-expanded="false">
-      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11" /></svg>
-    </button>
-    <textarea id="input" placeholder="Send a message…  (Enter to send, Shift+Enter for a newline)" rows="1"></textarea>
-    <!-- Stopping is control of *this turn*, so it belongs with the box that
-         steers this turn rather than in the header among global controls. Shown
-         only while a turn runs (`setBusy`): a permanently visible, permanently
-         disabled button is furniture.
-
-         A filled square is the stop glyph everywhere a transport control exists,
-         and it reads at this size where the word "Stop" needed room the row did
-         not have once the box became the frame. -->
-    <button id="interrupt" class="danger hidden" disabled title="Stop this turn" aria-label="Stop this turn">
-      <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4.5" y="4.5" width="11" height="11" rx="2" fill="currentColor" stroke="none" /></svg>
-    </button>
-    <!-- An upward arrow, not the word. Send is the one control whose meaning is
-         fully carried by direction, and the label was the widest thing in a row
-         that is now inside the input itself. `aria-label` keeps the name. -->
-    <button class="primary" id="send" title="Send" aria-label="Send">
-      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15.5v-11M5 9.5 10 4.5l5 5" /></svg>
-    </button>
-    </div>
-  </footer>
-
-  <!-- Token counts, below the composer rather than in the transcript.
-       They were a `note` after every turn, so the log filled with lines that are a
-       running total rather than part of the conversation — and each one pushed the
-       actual exchange further up. A status line is the right shape for a number that
-       is only ever its latest value. -->
-  <!-- The context bar. Hidden until a turn reports both a prompt size and a
-       window, because a bar needs a denominator and a guessed one is worse than
-       none — budgeting against a number nobody had recorded is what ended two
-       sessions (N86). `title` carries the exact figures for anyone who wants
-       them; the bar is for the glance that says "running out". -->
-  <!-- The footer states what is standing, and what the last turn cost.
-       Two kinds of fact, so two ends of one line: on the left the settings that
-       persist across turns — how often Neuman stops to ask, and where it works —
-       and on the right the numbers that are only ever their latest value.
-
-       The working directory moved down here from its own row above the
-       composer, and is a control now rather than the label it was: a press on
-       the path opens the same chooser the folder button in the field opens, so
-       the answer to "where am I" is also the way to change it. -->
-  <div id="status">
-    <!-- Approval, where the decisions are made.
-         It lived in Settings, which is now two clicks away behind the account
-         chip — so the one setting about a person's own attention was the
-         hardest thing in the UI to find, and invisible at the moment it
-         matters: before you send, not when the first card appears.
-
-         A chip rather than the three-button row it replaces. The row is right
-         for a settings panel and wrong here, where three permanently visible
-         buttons would outweigh the message box for a setting changed rarely.
-         The dot carries the state at a glance and the popover carries the
-         choice — which is the same shape as the session row menu, for the same
-         reason: a short list of named acts.
-
-         Not operator-gated, deliberately. `PUT /api/policy/auto-accept` needs
-         only an authenticated session, because this is a preference about the
-         person rather than about the appliance — which is also why it could not
-         move into the Models card, that being operator-only. -->
-    <button id="approval-chip" aria-haspopup="menu" aria-expanded="false"
-            title="Approval level" aria-keyshortcuts="Alt+A">
-      <span class="dot"></span>
-      <span id="approval-mode">safe</span>
-    </button>
-
-    <!-- The model in use, and the way to what is resident and what it costs.
-         It moved down here from the header: the model is a per-turn scope
-         choice, the same family as approval and reasoning, and reasoning levels
-         are the model's own declaration, so the two belong adjacent.
-
-         For an operator the chip opens the models card; for everyone else the
-         plain `<select>` is the whole chooser, because `/api/models/state` is
-         operator-only (D32). One slot, `applyAdmin` swaps which control shows. -->
-    <button id="gpu-toggle" class="hidden" title="Models and GPU" aria-expanded="false"
-            aria-keyshortcuts="Alt+M">
-      <span id="gpu-model">—</span>
-    </button>
-    <!-- Hidden for an operator and shown for everyone else, and still the single
-         source of truth for what a turn sends. The *choosing* moved into the
-         model panel, where a row can say whether a model runs on this GPU and
-         what it costs; moving the value too would mean two places deciding which
-         model is in use. -->
-    <select id="model" title="Model" aria-keyshortcuts="Alt+M"></select>
-
-    <!-- How hard the model thinks: the other per-turn choice on this line.
-         Moved here from the models panel, which is about which model is
-         installed rather than how the next turn runs. The levels are the
-         model's own declaration, so the chip is rebuilt when the model changes
-         and hidden entirely for a model that declares none.
-
-         The mark is a depth meter — one bar per live level, filled to the one in
-         force — and the word beside it is the level's own name. It was a fixed
-         sparkle, and a mark that never changes is decoration: the approval dot a
-         few pixels away is worth a glance precisely because it *is* the state.
-         Not coloured, though, and that is the difference. Approval's three hues
-         are a risk ramp (red stops everything, green stops nothing); a level is
-         not good or bad, so a colour here would invent a judgement and spend
-         red/amber/green where they have to keep meaning danger. A count carries
-         depth with no valence, which is why the bars are filled rather than
-         tinted. They are also shaped unlike the approval dot on purpose: a
-         round dot on this line already means risk. -->
-    <button id="reasoning-chip" class="hidden" aria-haspopup="menu" aria-expanded="false"
-            title="Reasoning level" aria-keyshortcuts="Alt+R">
-      <span class="depth" aria-hidden="true"></span>
-      <span id="reasoning-level"></span>
-    </button>
-
-    <!-- Which computer this conversation's tools run on (D112). Unlike the branch
-         chip it is present for every session, because "where" is a fact about
-         every message and the one thing the person at the window cannot work
-         out: this page is served by the machine they are sitting at, and the
-         branch may name another. The chip is the monitor glyph; the machine's
-         name is its tooltip and the menu. `foreign` is the one state it colours
-         — tools running somewhere other than the computer in front of you. The
-         cost is that which computer you are on is a hover or a press away;
-         naming it took a hostname on a line that is already a row of controls.
-
-         Before the directory, because it is what makes the directory mean
-         something: a path is a path on one computer, and the two were once
-         silently interchangeable. -->
-    <button id="machine-chip" class="hidden" aria-haspopup="menu" aria-expanded="false"
-            title="The computer this conversation runs on"
-            aria-keyshortcuts="Alt+H">
-      <svg class="where" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.2" y="3.2" width="11.6" height="7" rx="1.7" /><path d="M8 10.2v2.2M4.9 12.4h6.2" /></svg>
-    </button>
-
-    <!-- Which branch of this session the next message runs in. The chip is the
-         branch glyph and nothing else: a branch's title is up to 28 characters
-         of the first thing said in it, which truncates to a sentence fragment
-         on this line and says less than the glyph. The titles are in the menu,
-         where there is room for them. The cost is that which branch you are in
-         is no longer readable without hovering or opening the menu. Invisible
-         until there is more than one branch, because a single branch has
-         nothing to switch to. A fork never adds a row to the rail: it adds an
-         entry here. -->
-    <button id="branch-chip" class="hidden" aria-haspopup="menu" aria-expanded="false"
-            title="Branches of this session" aria-keyshortcuts="Alt+B">
-      <svg class="fork" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="3.7" r="1.5" fill="currentColor" stroke="none" /><circle cx="4.4" cy="11.6" r="1.5" fill="currentColor" stroke="none" /><circle cx="11.6" cy="11.6" r="1.5" fill="currentColor" stroke="none" /><path d="M8 5.2v2.6" /><path d="M8 7.8H4.4v2.3" /><path d="M8 7.8h3.6v2.3" /></svg>
-    </button>
-
-    <!-- The working directory, always on the status line beside the machine and
-         branch chips. It is the only control that opens the chooser now: the
-         folder button that used to sit in the field is gone.
-
-         Nothing set is the folder icon alone, not the words "no working
-         directory": a line stating a default nobody chose costs the status line
-         room and says nothing. With a directory it is the icon and a path of at
-         most 20 characters, shortened from the left and with long segments cut
-         at the middle (`abbreviatePath`), because the tail is what says where
-         you are and a 20-character chip keeps the line one row even with the
-         context gauge and the tools chip on it.
-
-         The path is a button: a press opens the chooser. Clearing it is the
-         circled ✕ in the chooser's crumb row, not a second control here — the
-         stray-click problem the old ✕ beside the path had belongs behind the
-         press you have already made to open the chooser. -->
-    <span id="cwd-bar">
-      <button id="cwd-current" title="Choose a working directory"
-              aria-label="Choose a working directory" aria-expanded="false"
-              aria-keyshortcuts="Alt+W">
-        <svg class="folder" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 12.2V4.4a.8.8 0 0 1 .8-.8h2.72a.8.8 0 0 1 .62.3l.74.9h5.92a.8.8 0 0 1 .8.8v6.6a.8.8 0 0 1-.8.8h-10a.8.8 0 0 1-.8-.8Z" /></svg>
-        <span id="cwd-label"></span>
-      </button>
-    </span>
-
-    <!-- The commands still running on this machine (D98). A chip on the status
-         line rather than a row in the field: the field is what this message
-         carries, and a job outlives the message that started it. The same
-         vocabulary as the machine and the directory beside it — a standing
-         fact about where the work is running — rather than the attachment
-         pill's, which says the message carries the thing.
-
-         Hidden until there is one, like the branch chip: a mark that says
-         nothing is running would cost a press on every other turn. The count is
-         the whole of the chip because a command label reaches 60 characters and
-         would take the line; the menu under it names them. It wears the accent
-         because that is the colour the rail's node uses for a live call — this is
-         the same state one level out — and not a risk hue, which on this line
-         already means the approval mode.
-
-         The mark is a shell prompt, drawn rather than typed for the same reason
-         the wrench is: no dependable glyph in the fallback fonts. -->
-    <button id="jobs-chip" class="hidden" aria-haspopup="dialog" aria-expanded="false"
-            title="Commands running on this machine"
-            aria-label="Commands running on this machine"
-            aria-keyshortcuts="Alt+J">
-      <svg class="shell" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5h13v11h-13zM5.5 9l2.5 2-2.5 2M10 13h4" /></svg>
-      <span id="jobs-count"></span>
-    </button>
-
-    <!-- The far end of the line: the context gauge, then the chip that narrows
-         the tool set. The gauge is a control like the chips beside it — a press
-         opens the reading it stands for — because the numbers behind it (the
-         window, the compaction point, the branch's spend today) no longer fit
-         above a 64px bar as a caption (D37).
-
-         One group, because the auto margin that pushes this end as far right as
-         it goes has to belong to something that is always present. The chip is
-         hidden for an account granted fewer than two tools — a permanent state,
-         not a loading one — so a margin on the chip itself would leave the count
-         unpinned for that whole account, and the footer would end in empty space.
-         Held here, the group is pinned whatever the chip is doing. -->
-    <span id="status-end">
-      <button id="context-chip" class="hidden" aria-haspopup="dialog"
-              aria-expanded="false" title="How full the context is"
-              aria-keyshortcuts="Alt+G">
-        <span id="context-bar">
-          <span id="context-fill"></span>
-        </span>
-      </button>
-
-      <!-- Which tools this conversation may use. The one per-turn scope choice
-           that is subtractive, so it sits beside the context bar it protects:
-           every tool advertised is schema in the window whether it is called or
-           not. Deselecting narrows what the model is told exists; it cannot
-           widen anything, because policy is still the ceiling and the gate
-           re-checks every call (D50). Hidden until the tool list has loaded,
-           and hidden for good when there is nothing to choose between. -->
-      <button id="tools-chip" class="hidden" aria-haspopup="dialog" aria-expanded="false"
-              title="Tools this conversation can use"
-              aria-keyshortcuts="Alt+T">
-        <svg class="wrench" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.16 2.46a3.38 3.38 0 0 0-3.17 4.54L2.46 11.53a1.01 1.01 0 0 0 0 1.44l.58.58a1.01 1.01 0 0 0 1.44 0l4.54-4.54A3.38 3.38 0 0 0 13.54 5.84l-1.73 1.73-1.94-1.94L11.6 3.9a3.38 3.38 0 0 0-1.44-1.44z"/></svg>
-        <span id="tools-count"></span>
-      </button>
-    </span>
-  </div>
-
-  <div id="branch-menu" class="hidden" role="menu" aria-label="Branches">
-    <div class="pop-head">
-      <span class="pop-title">Branches</span>
-      <span class="pop-meta" id="branch-count"></span>
-    </div>
-    <div class="pop-body">
-      <div id="branch-choices" class="fork-tree"></div>
-    </div>
-  </div>
-
-  <div id="machine-menu" class="hidden" role="menu" aria-label="Machine">
-    <div class="pop-head">
-      <span class="pop-title">Machine</span>
-      <span class="pop-meta" id="machine-count"></span>
-    </div>
-    <div class="pop-body">
-      <div id="machine-choices"></div>
-    </div>
-  </div>
-
-  <!-- What the running-commands chip opens (D98). A row per command on this
-       machine: the command, how long it has been going, what is left of its
-       lifetime, and its own Stop. Not a row that opens anything — the Stop is
-       the one act, and a press anywhere else on the row would have to guess
-       which of the two it meant.
-
-       Anchored to the chip (`POPOVERS`, "left"), so it opens upward from the
-       mark that states the fact, the same way the machine and branch menus do,
-       rather than from the composer's top edge. -->
-  <div id="jobs-menu" class="hidden" role="dialog" aria-label="Running commands">
-    <div class="pop-head">
-      <span class="pop-title">Running</span>
-      <span class="pop-meta" id="jobs-meta"></span>
-    </div>
-    <div class="pop-body">
-      <div id="jobs-choices"></div>
-      <div class="hint">A command is stopped when it reaches its lifetime.</div>
-    </div>
-  </div>
-
-  <!-- What the gauge is measuring, in figures rather than in a hover. It opens
-       from the gauge itself: the reading the chip can carry, then the counts,
-       the window, the point compaction fires, and what the branch and the
-       session have spent today — a press away. The reading is a figure and a
-       meter; the facts under it are the two sections that answer "how much room
-       is left" and "what today has cost" (D37). -->
-  <div id="context-menu" class="hidden" role="dialog" aria-label="Context"
-       tabindex="-1">
-    <div class="pop-head">
-      <span class="pop-title">Context</span>
-      <span class="pop-meta" id="context-percent"></span>
-    </div>
-    <div class="pop-body">
-      <div class="context-reading">
-        <div class="context-reading-top">
-          <span class="context-figure" id="context-remaining"></span>
-          <span class="context-what" id="context-remaining-label"></span>
-        </div>
-        <div class="context-meter"><span id="context-panel-fill"></span></div>
-        <div class="context-reading-line">
-          <span id="context-in-context"></span>
-          <span id="context-ceiling"></span>
-        </div>
-      </div>
-      <div class="pop-caption">Last model call</div>
-      <dl id="context-facts" class="context-facts"></dl>
-      <div class="pop-caption">Today</div>
-      <dl id="context-costs" class="context-facts"></dl>
-    </div>
-  </div>
-
-  <!-- The three modes, opened from the chip. Rendered by `renderApproval`, the
-       same function that drew the settings row — one renderer, so the mode in
-       force and the ceiling cannot be stated two ways.
-
-       Titled like the machine and branch menus rather than explained: the three
-       rows are the modes and the dot beside each is its state, so a sentence
-       summarising the mode in force restated what the pressed row already says.
-       A mode above the ceiling carries its own "not permitted" trail, so the
-       limit is visible without a caption under the list. -->
-  <div id="approval-menu" class="hidden" role="menu" aria-label="Approval">
-    <div class="pop-head">
-      <span class="pop-title">Approval</span>
-      <span class="pop-meta">this branch</span>
-    </div>
-    <div class="pop-body">
-      <div id="approval-choices"></div>
-    </div>
-  </div>
-
-  <!-- The reasoning levels the current model declares, one button each. A menu
-       rather than a segmented row on the status line: the levels change per
-       model, and a row that grows and shrinks with the model is the layout
-       shift the status line was built to avoid. Titled like the menus beside
-       it; the meter on every row already says what the list is a ramp of, so
-       the sentence explaining it was a caption the rows had outgrown. -->
-  <div id="reasoning-menu" class="hidden" role="menu" aria-label="Reasoning Level">
-    <div class="pop-head">
-      <span class="pop-title">Reasoning Level</span>
-    </div>
-    <div class="pop-body">
-      <div id="reasoning-choices"></div>
-    </div>
-  </div>
-
-  <!-- The tools this conversation may use. Built-in tools are one checkbox
-       each; an enabled package is its own card, with the package's mark and
-       its tools as toggle buttons — the same visual language as the Tools page
-       in the administration panel (D101, D120).
-       A dialog rather than a menu: a menu's items each do a thing and close,
-       and this is a set of independent toggles the user works through before
-       going back to typing. Tools policy does not grant are listed too, shown
-       as unavailable with the reason — the chooser is the one place a person can
-       see the whole surface, and a tool silently absent reads as a missing
-       feature rather than an ungranted one. -->
-  <aside id="tools-menu" class="hidden" role="dialog" aria-label="Tools">
-    <div class="pop-head">
-      <span class="pop-title">Tools</span>
-      <span class="pop-meta" id="tools-meta"></span>
-      <!-- One control, two states. A separate "clear" would mean two buttons
-           where the question is binary, and the label says which way the press
-           goes rather than naming the state it is already in. -->
-      <button id="tools-all" class="pop-action"></button>
-    </div>
-    <div class="pop-body">
-      <div id="tools-rows"></div>
-    </div>
-  </aside>
-
-  <!-- What this appliance serves, what is resident, and what it costs.
-       Operator-only because GPU capacity and the model inventory are appliance
-       topology — an ordinary user picks a name from what policy grants and needs
-       nothing more. It opens *upward* from the model control on the status line,
-       like the other per-turn popovers, rather than hanging from a bar. -->
-  <aside id="models" class="hidden" role="dialog" aria-label="Models and GPU"></aside>
-</div>
-
 <!-- The branches at one fork point, opened from the node in the transcript.
      A body-level card because the node is in a scrolling transcript: an
      absolutely positioned menu inside `#log` would be clipped by its overflow
@@ -2078,6 +2209,7 @@
      the local question "what else starts here?", not the session's whole tree. -->
 <div id="fork-menu" class="hidden" role="menu" aria-label="Branches from this point"></div>
 
+<script src="icons.js" defer></script>
 <script src="neuman.js" defer></script>
 <script src="workspaces.js" defer></script>
 <script src="tasks.js" defer></script>

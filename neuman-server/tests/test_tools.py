@@ -41,7 +41,7 @@ EXTENSIONS_DIR = Path(__file__).resolve().parents[2] / "extensions"
 # Handlers registered in composition/http/ws.py::_server_native_handlers.
 # Named here rather than imported because importing composition from a decision
 # test would invert the layering the suite exists to protect.
-REGISTERED_SERVER_NATIVE = frozenset({"canvas", "session_query"})
+REGISTERED_SERVER_NATIVE = frozenset({"canvas", "session_query", "tasks"})
 
 
 @pytest.fixture(scope="module")
@@ -234,13 +234,13 @@ def test_mutating_tools_require_write_reach(registry):
 def test_a_user_with_no_reach_is_offered_only_server_native(registry, names):
     """Reach is derived from having paths, not from a separate grant.
 
-    `canvas` and `session_query` survive a policy with nothing granted because
-    they are server-native: they touch no filesystem, so requiring reach would
-    deny them for no reason. Every other tool needs a path or a host.
+    `canvas`, `session_query` and `tasks` survive a policy with nothing granted
+    because they are server-native: they touch no filesystem, so requiring reach
+    would deny them for no reason. Every other tool needs a path or a host.
     """
 
     offered = sorted(s["function"]["name"] for s in tool_schemas(policy(tools=names), registry))
-    assert offered == ["canvas", "session_query"]
+    assert offered == ["canvas", "session_query", "tasks"]
 
 
 def test_advertisement_equals_the_gate(registry, names):

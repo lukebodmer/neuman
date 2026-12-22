@@ -45,6 +45,7 @@ without one (D5).
 | `job_kill` | — | no | no |
 | `canvas` | — | no | no |
 | `session_query` | — | no | no |
+| `tasks` | — | no | no |
 
 Blender and 3D Slicer are extension bundles in `extensions/` now, not core
 tools (D158).

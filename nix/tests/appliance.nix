@@ -36,6 +36,7 @@ let
           "fs_list"
           "fs_search"
           "canvas"
+          "tasks"
         ];
         files_read = [ "/srv/eng" ];
         files_write = [ "/srv/eng/work" ];

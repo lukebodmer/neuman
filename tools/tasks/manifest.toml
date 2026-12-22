@@ -1,0 +1,89 @@
+# Read the task surface, and hand a proposed change to its editor.
+#
+# The third server-native tool (D13, D167). It answers from the account's own
+# tasks and never dispatches to a client: reading a task, its runs and an agent
+# step's transcript is state the core already holds, and `propose` only validates
+# a draft against the same contract and live policy a save would. It does not
+# save, enable, delete or run anything — the structured draft opens in the task
+# editor and the person's Save is still the mutation.
+#
+# `needs = []` because it touches no filesystem and leaves the core; its scope is
+# the acting account's id, enforced inside the handler. The client only advertises
+# it so the UI can present its result (D148, N229).
+
+[tool]
+name = "tasks"
+kind = "server-native"
+summary = "Read your tasks and propose task changes"
+description = """
+Read the signed-in person's tasks in the Tasks workspace and prepare changes to \
+them. Actions:
+- `list`: all tasks, compactly, with their latest run status.
+- `get`: one task plus its recent runs (`task_id` optional; defaults to the task \
+this conversation belongs to).
+- `runs`: recent runs for a task (`task_id` optional; `limit` 1-20, default 10).
+- `step`: one agent step's transcript (`run_id`, `index`; `task_id` optional).
+- `propose`: prepare a draft for the task editor. Nothing is saved, enabled, \
+deleted or run; the person opens the draft in the editor and saves it.
+
+For `propose`, pass `draft` as an object of the task's editable fields: `name`, \
+`workspace`, `run_root`, `machine`, `inputs`, `steps`, `schedule`, `outputs`, \
+`enabled`. A draft needs `name`, `workspace`, `run_root`, `steps` and `schedule`; \
+`machine` defaults to the current/edited task's machine. To edit a task, name \
+`task_id` (or omit it in a task's own chat) and send only the fields that change \
+— omitted fields keep their current values, and a `steps` list replaces the whole \
+list. To propose a new task, set `new=true` and send a complete draft. Each step \
+is a `run` step (`kind`, `name`, `argv`, optional `cwd`, `timeout_s`, `run_if`) \
+or an `agent` step (`kind`, `name`, `instruction`, `model`, optional `reasoning`, \
+`run_if`, and `envelope` with `tools`, `files_read`, `files_write`, `network`, \
+`models`, `max_iterations`). Schedules are `daily` (`time`, `timezone`), `weekly` \
+(`weekday` 0-6, `time`, `timezone`) or `interval` (`minutes` 15-10080), optionally \
+with `inputs`. Read an existing task first when editing it so your draft keeps the \
+fields you did not mean to change. The tool validates the draft against policy \
+and returns either problems to fix or a draft the person can review and save.
+"""
+
+wait_ms = 5000
+lifetime_ms = 5000
+max_output_bytes = 262144
+
+mutating = false
+critical = false
+
+needs = []
+
+[tool.parameters]
+type = "object"
+additionalProperties = false
+required = ["action"]
+
+[tool.parameters.properties.action]
+enum = ["list", "get", "runs", "step", "propose"]
+description = "'list' tasks; 'get' one task and recent runs; 'runs' recent runs; 'step' an agent step's transcript; 'propose' a draft change for the task editor."
+
+[tool.parameters.properties.task_id]
+type = "string"
+description = "A task id for get, runs, step or propose. Omitted in a task's own chat, it defaults to that task; for propose, omit it to edit the current task or set new=true for a new one."
+
+[tool.parameters.properties.run_id]
+type = "string"
+description = "For 'step': the run to read."
+
+[tool.parameters.properties.index]
+type = "integer"
+minimum = 0
+description = "For 'step': the zero-based step index within the run."
+
+[tool.parameters.properties.limit]
+type = "integer"
+minimum = 1
+maximum = 20
+description = "For 'runs': how many recent runs to return, default 10."
+
+[tool.parameters.properties.new]
+type = "boolean"
+description = "For 'propose': true to propose a brand-new task instead of editing one."
+
+[tool.parameters.properties.draft]
+type = "object"
+description = "For 'propose': the task fields to propose, in the task contract's shape. Omitted fields keep the edited task's values; server-owned fields are ignored."

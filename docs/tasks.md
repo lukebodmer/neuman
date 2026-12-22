@@ -142,6 +142,27 @@ A status comes from a command's exit code or from how the agent's turn ended,
 never from the agent's own account of how it did. Whether the output is
 *right* is for you to judge, or for a command step you add to check it.
 
+## Talking to Neuman about a task
+
+An open task has a normal Neuman chat beneath it. Ask what it does, why its
+last run failed, what a step saw, or how to change it: the conversation is an
+ordinary chat session, anchored to that task, and can also be reopened from the
+Chat workspace. Its replies can call the `tasks` tool to read the task, its runs
+and an agent step's transcript.
+
+When you ask for a change, Neuman prepares a **draft** and shows an **Open in
+editor** card in the conversation. The draft has already been checked against
+your permissions and the task rules; opening it puts it in the task form, and
+nothing changes until you press **Save**. The chat cannot save, enable, delete
+or run a task by itself. **Run now** and its inputs live at the top of the task,
+beside the title.
+
+The `tasks` tool is server-native and non-mutating, but it is still a tool an
+account must be granted: add `tasks` to the account's role (and to `session_query`
+if you want it to inspect earlier conversations) in Manage Neuman. Without the
+grant the task chat can still answer from the task record it is shown, but cannot
+inspect runs or prepare a draft.
+
 ## Why a task asks for no approvals
 
 You approve a task once, when you save it, and its steps then run without

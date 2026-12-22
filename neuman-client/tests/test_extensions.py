@@ -481,7 +481,7 @@ def test_extensions_workspace_is_one_library_of_cards():
         "function extensionsEntries(",
         "function extensionCard(",
         "function extensionsPaint(",
-        "function extensionIcon(",
+        "icon(extensionIconName(entry.id))",
         "function extensionLogo(",
         "Toolkits",
         "Workspaces",

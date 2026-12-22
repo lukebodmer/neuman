@@ -5,12 +5,18 @@
    the grid while another workspace is open, like the old per-view modes did,
    but through one class set instead of one body class per module. */
 
-body:not(.workspace-chat) #log,
-body:not(.workspace-chat) #queued,
-body:not(.workspace-chat) #context,
-body:not(.workspace-chat) #composer,
+body:not(.workspace-chat):not(.workspace-tasks) #log,
+body:not(.workspace-chat):not(.workspace-tasks) #queued,
+body:not(.workspace-chat):not(.workspace-tasks) #context,
+body:not(.workspace-chat):not(.workspace-tasks) #composer,
 body:not(.workspace-chat) #canvas-panel,
 body:not(.workspace-chat) #canvas-scrim { display: none !important; }
+/* Tasks shows the same chat elements in its bottom card only while a task's
+   chat is active; overview, a new task and every other workspace keep them out. */
+body.workspace-tasks:not(.task-chat) #log,
+body.workspace-tasks:not(.task-chat) #queued,
+body.workspace-tasks:not(.task-chat) #context,
+body.workspace-tasks:not(.task-chat) #composer { display: none !important; }
 body:not(.workspace-chat),
 body:not(.workspace-chat).drafting { grid-template-rows: minmax(0, 1fr) auto; padding-right: 0 !important; }
 body:not(.workspace-chat) #sessions-sort { display: none; }

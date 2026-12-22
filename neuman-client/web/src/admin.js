@@ -695,7 +695,7 @@ function paintDoctor(payload) {
       fix.append(document.createTextNode("fix: "), element("code", null, check.fix));
       body.append(fix);
     }
-    const dismiss = iconButton("dismiss", `Dismiss ${check.id} check`, "M6 6l12 12M18 6L6 18");
+    const dismiss = iconButton("dismiss", `Dismiss ${check.id} check`, "close");
     dismiss.classList.add("admin-doctor-dismiss");
     dismiss.onclick = () => {
       saveDoctorDismissed({ ...doctorDismissed, [check.id]: doctorCheckSignature(check) });
@@ -2463,18 +2463,12 @@ function renderPathList(host, values, { editing, describe, onChange }) {
 let pathAdding = null;
 
 // A small icon button. The label is the name a screen reader and a hover give it.
-function iconButton(className, label, path) {
+function iconButton(className, label, name) {
   const button = element("button", `admin-icon ${className}`);
   button.type = "button";
   button.title = label;
   button.setAttribute("aria-label", label);
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("aria-hidden", "true");
-  const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  line.setAttribute("d", path);
-  svg.append(line);
-  button.append(svg);
+  button.append(icon(name));
   // Keeps focus in the field, so the press is not read as pressing away first.
   button.onmousedown = (event) => event.preventDefault();
   return button;
@@ -2491,8 +2485,8 @@ function pathAdder(list, editing, add) {
   host.append(pill);
 
   let input = null;
-  const save = iconButton("save", "Save path", "M5 13l4 4 10-10");
-  const cancel = iconButton("cancel", "Cancel", "M6 6l12 12M18 6L6 18");
+  const save = iconButton("save", "Save path", "check");
+  const cancel = iconButton("cancel", "Cancel", "close");
   const close = () => {
     const field = input;
     input = null;
@@ -4260,30 +4254,9 @@ async function loadProviders() {
 // upload path sends the archive as one base64 field; the CLI still sends a
 // file map, and both end at the same verified installation.
 
-function extensionIcon(paths) {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.7");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-  for (const d of paths) {
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", d);
-    svg.append(path);
-  }
-  return svg;
-}
-
 function extensionMark(extension = {}) {
   const mark = element("div", "ext-mark");
-  const fallback = extensionIcon([
-    "M12 3l7 3v5.4c0 4.3-2.9 7.7-7 9.6-4.1-1.9-7-5.3-7-9.6V6z",
-    "M9 12l2 2 4-4",
-  ]);
-  mark.append(logo(extension.id, extension.title, fallback));
+  mark.append(logo(extension.id, extension.title, icon("shield-check")));
   return mark;
 }
 
@@ -4591,9 +4564,7 @@ function installExtensionDialog() {
   let selected = null;
   const drop = element("label", "ext-drop");
   drop.htmlFor = "extension-file";
-  drop.append(
-    extensionIcon(["M12 16V4", "M7 9l5-5 5 5", "M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"])
-  );
+  drop.append(icon("upload"));
   const heading = element("p");
   heading.append(element("strong", null, "Choose a signed bundle"));
   drop.append(heading);
@@ -5828,6 +5799,7 @@ const PROMPT_SOURCES = {
   operator: "Setting — the text above",
   account: "Account — the person's own instructions",
   project: "Project — AGENTS.md in the working directory",
+  task: "Task — the task this conversation is about (Tasks workspace chats)",
   reach: "Composed — what this account can reach",
   tools: "Composed — the tools offered and the approval mode",
 };

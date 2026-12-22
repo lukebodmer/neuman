@@ -130,6 +130,8 @@ class FakeAgentSessionRow:
     unread: bool = False
     # Set when the session is a task run's agent step: the task's, never chat's.
     task_run_id: str | None = None
+    # The task an ordinary conversation is anchored to (D167).
+    task_id: str | None = None
 
 
 @dataclass
@@ -301,9 +303,14 @@ class FakeAgentSessions:
         title: str | None = None,
         machine: str,
         task_run_id: str | None = None,
+        task_id: str | None = None,
     ):
         row = FakeAgentSessionRow(
-            id=uuid.uuid4().hex, account_id=account_id, title=title, task_run_id=task_run_id
+            id=uuid.uuid4().hex,
+            account_id=account_id,
+            title=title,
+            task_run_id=task_run_id,
+            task_id=task_id,
         )
         self.rows[row.id] = row
         branch = FakeBranchRow(id=uuid.uuid4().hex, session_id=row.id, machine=machine)
@@ -314,6 +321,18 @@ class FakeAgentSessions:
 
     async def get(self, session_id: str):
         return self.rows.get(session_id)
+
+    async def find_for_task(self, account_id: str, task_id: str):
+        matches = [
+            row
+            for row in self.rows.values()
+            if row.account_id == account_id
+            and row.task_id == task_id
+            and row.removed_at is None
+            and not row.task_run_id
+        ]
+        matches.sort(key=lambda row: row.created_at, reverse=True)
+        return matches[0] if matches else None
 
     async def owned_by(self, session_id: str, account_id: str):
         row = self.rows.get(session_id)

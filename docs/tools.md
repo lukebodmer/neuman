@@ -26,6 +26,7 @@ mechanism between the model proposing a call and your machine running it.
 | Build a 3D model from a description | `blender` to change the scene, `blender_scene` and `blender_view` to check it, in a Blender you watch and work in |
 | Read, measure and change medical images | `slicer` to change the scene, `slicer_scene` and `slicer_view` to check it, in a 3D Slicer you watch and work in |
 | Find something from an earlier conversation | `session_query` |
+| Inspect a task, or ask Neuman to propose a change to it | `tasks`, from the chat in the Tasks workspace |
 | Run work on a schedule, unattended | a [task](tasks.md): a recipe of commands and agent steps, run by your client inside limits you set |
 
 Where each tool's boundaries sit, and where a person's approval is the
@@ -57,6 +58,7 @@ safeguard, is in the security model's
 | `job_kill` | client (daemon) | none | no | Stop a background job and its process tree |
 | `canvas` | server-native | none | no | Show one generated HTML page per branch in a sandboxed canvas; static by default, local media by declaration |
 | `session_query` | server-native | none | no | Read your own sessions and their branches: what was said, which tools ran, why a turn ended |
+| `tasks` | server-native | none | no | Read your tasks, runs and agent steps, and propose a validated draft for the task editor |
 | `env_probe` | client | read | no | Report a directory's development environment. **Granted to no role** (below) |
 
 No shipped tool is `critical`, so under `yolo` nothing asks; see
@@ -594,12 +596,13 @@ tool directory. The server gates the call, asks for approval where required,
 and sends it; the client runs it and streams the output back.
 
 **`server-native`**: answered by the decision core before any dispatch exists.
-There are two: `session_query`, which reads the user's own sessions, and
-`canvas`, which validates and records one model-authored HTML document per
-branch. Neither touches the filesystem or leaves the core, which is why their
-`needs` is empty. The loop dispatches on kind, and a manifest claiming
-`server-native` with no registered handler fails closed rather than falling
-through to a client. There is no third kind.
+There are three: `session_query`, which reads the user's own sessions; `canvas`,
+which validates and records one model-authored HTML document per branch; and
+`tasks`, which reads the account's tasks and runs and validates a draft for the
+task editor without saving it (D167). None touches the filesystem or leaves the
+core, which is why their `needs` is empty. The loop dispatches on kind, and a
+manifest claiming `server-native` with no registered handler fails closed rather
+than falling through to a client. There is no third kind.
 
 **`daemon = true`** marks a `client` tool the client daemon answers itself, with
 no process: `job_output` and `job_kill`, which read and stop the background jobs

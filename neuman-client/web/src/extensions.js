@@ -85,55 +85,16 @@ function extensionsFilter(text) {
   extensionsPaint();
 }
 
-function extensionIcon(id) {
-  const paths = {
-    security: [
-      "M12 3l7 3v5.4c0 4.3-2.9 7.7-7 9.6-4.1-1.9-7-5.3-7-9.6V6z",
-      "M9 12l2 2 4-4",
-    ],
-    home_lab: [
-      "M4 11l8-7 8 7v9H4z",
-      "M9.5 20v-6h5v6",
-    ],
-    blender: [
-      "M12 4c3.3 0 6 2.7 6 6s-2.7 6-6 6-6-2.7-6-6 2.7-6 6-6z",
-      "M5 20c1-4 3.8-6 7-6s6 2 7 6",
-    ],
-    slicer: [
-      "M5 5h14v14H5z",
-      "M9 12h6M12 9v6",
-    ],
-    change_review: [
-      "M4 6h16v12H9l-5 3z",
-      "M8 11h8M8 14h5",
-    ],
-  };
-  const drawing = paths[id] || [
-    "M7 5h10a2 2 0 0 1 2 2v7h-4.5a2 2 0 0 0 0 4H9a2 2 0 0 1-2-2V5z",
-    "M7 9H4v8a2 2 0 0 0 2 2h7v-3",
-  ];
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.7");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-  for (const d of drawing) {
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", d);
-    svg.appendChild(path);
-  }
-  return svg;
-}
-
 // An extension's mark, from `logos/` beside the model and toolkit marks. A
 // program integration gets its own logo (Blender, 3D Slicer); an extension
 // without one keeps the drawn symbol it had. `toolkitLogo` owns the lookup and
-// its cache, so the two surfaces do not each maintain a logo table.
+// its cache, so the two surfaces do not each maintain a logo table. The
+// fallback drawings are symbols in the shared icon sprite (icons.js maps ids).
 function extensionLogo(entry) {
-  return toolkitLogo({ id: entry.id, title: entry.title }, extensionIcon(entry.id));
+  return toolkitLogo(
+    { id: entry.id, title: entry.title },
+    icon(extensionIconName(entry.id)),
+  );
 }
 
 function extensionsEntries() {

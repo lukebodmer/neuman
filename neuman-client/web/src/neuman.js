@@ -112,10 +112,6 @@ const jumpLive = $("jump-live");
 // rather than written twice: the placeholder is the instruction for the only
 // box that sends a turn, and a second copy would drift from the markup.
 const composerPlaceholder = $("input").placeholder;
-// The pencil on a user turn. Drawn rather than typed, like every other icon in
-// the composer row: a glyph changes weight and baseline with the font.
-const PENCIL = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11 2.3l2.7 2.7L5.6 13.1l-3.6.8.8-3.6L11 2.3z"/></svg>';
-
 // -- open branches -----------------------------------------------------------
 //
 // One view per branch this window has open. A view owns the socket, the
@@ -696,31 +692,16 @@ function el(tag, className, text) {
   return node;
 }
 
-// The trailing check every popover row reserves. An SVG rather than a typed
+// The trailing check every popover row reserves. An icon rather than a typed
 // tick: a glyph's weight and baseline move with the platform font, and this
 // mark sits in the same 14px column on every row. The span is always present
 // and only its opacity changes, so becoming current does not shift the row.
-const POP_CHECK =
-  '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" ' +
-  'stroke-linecap="round" stroke-linejoin="round"><path d="m3.2 8.4 3.1 3.1 6.5-7"/></svg>';
-
 function popCheck() {
   const check = el("span", "pop-check");
   check.setAttribute("aria-hidden", "true");
-  check.innerHTML = POP_CHECK;
+  check.append(icon("check"));
   return check;
 }
-
-// The chooser's two marks. SVG rather than a glyph for the same reason the rest
-// of the client draws its icons: a glyph's weight and baseline move with the
-// platform font, and a directory icon is read at a glance.
-const PATH_FOLDER_SVG =
-  '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" ' +
-  'stroke-linejoin="round"><path d="M3 6.2A1.7 1.7 0 0 1 4.7 4.5h3.1l1.6 2h5.9A1.7 1.7 0 0 1 ' +
-  '17 8.2v5.6a1.7 1.7 0 0 1-1.7 1.7H4.7A1.7 1.7 0 0 1 3 13.8z"/></svg>';
-const PATH_FILE_SVG =
-  '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" ' +
-  'stroke-linejoin="round"><path d="M4 3.5h7l4 4v9H4z"/><path d="M11 3.5v4h4"/></svg>';
 
 // One external link, the shape every URL in a card takes: a new tab so the
 // conversation stays on screen behind it, and `noopener noreferrer` because the
@@ -871,6 +852,31 @@ function grow(mutate, { hold = false } = {}) {
   }
   return result;
 }
+
+// The transcript's viewport is part of the sticky edge too, and it moves without
+// any transcript mutation. A multi-line draft, an attachment chip, a wrapped
+// status line or a window resize changes `#log`'s height; `grow()` never sees
+// it, so `clientHeight` shrinks while `scrollTop` stays put, opening a gap equal
+// to the composer's growth. The newest lines are clipped below the edge and the
+// arrow stays hidden because `followTail` still says true (N235).
+//
+// Observe `#log` itself rather than the composer: the grid row is what the tail
+// is pinned to, and the transcript viewport catches every cause of its moving —
+// typing, attachments, banner rows and window resizes — through one signal.
+// `mounting` covers node moves and the `followTail`/`pinned` checks keep the
+// observer from fighting a reader who scrolled up or a stage fold's reserve.
+const tailViewport = new ResizeObserver(() => {
+  if (mounting || !isLiveRender()) return;
+  if (followTail && pinned === null && !(renderView && renderView.foldingStage)) {
+    // The boundary moved under a reader who was following, so snap in the same
+    // frame before it paints; a glide would show the clip and then walk it back.
+    followBottom();
+  }
+  // A non-follower keeps their scrollTop, but the arrow's overflow test still
+  // has to be rerun: a taller composer can create or remove the tail to return to.
+  paintJumpLive();
+});
+tailViewport.observe($("log"));
 
 // The same state, one scale down: a box that scrolls *inside* the transcript
 // follows its own tail.
@@ -4668,10 +4674,10 @@ function chooserRow(menuId, role, { path, name, kind }) {
   // centre is pressable. Only the centre's rows select.
   if (role !== "centre") row.classList.add("pickable");
 
-  const icon = el("span", "path-icon");
-  icon.setAttribute("aria-hidden", "true");
-  icon.innerHTML = kind === "d" ? PATH_FOLDER_SVG : PATH_FILE_SVG;
-  row.appendChild(icon);
+  const pathIcon = el("span", "path-icon");
+  pathIcon.setAttribute("aria-hidden", "true");
+  pathIcon.append(icon(kind === "d" ? "folder" : "file"));
+  row.appendChild(pathIcon);
   const label = el("span", "path-name", name);
   // The name is ellipsized; the tooltip is the only way to the full value.
   label.title = path;
@@ -4681,7 +4687,7 @@ function chooserRow(menuId, role, { path, name, kind }) {
   if (path === currentWorkingDir || attached) {
     const check = el("span", "path-check");
     check.setAttribute("aria-hidden", "true");
-    check.innerHTML = POP_CHECK;
+    check.append(icon("check"));
     actions.appendChild(check);
   }
   // A folder in the directory menu can be taken as the working directory; a file
@@ -6140,7 +6146,7 @@ function attachEditAction(node, view, seq, text) {
   if (!node || !view || !seq) return null;
   const button = el("button", "edit-action");
   button.type = "button";
-  button.innerHTML = PENCIL;
+  button.append(icon("pencil"));
   button.title = "Edit this message in a new branch. The original stays here.";
   button.setAttribute("aria-label", "Edit this message in a new branch");
   button.onclick = (event) => {
@@ -6707,7 +6713,7 @@ function showJobs(list) {
 // measured before the old rows go, because the element is gone with them.
 function paintJobRows(hadStop) {
   const choices = $("jobs-choices");
-  const icon = $("jobs-chip").querySelector(".shell");
+  const shellIcon = $("jobs-chip").querySelector(".shell");
   choices.innerHTML = "";
 
   for (const job of jobs) {
@@ -6717,7 +6723,7 @@ function paintJobRows(hadStop) {
     row.title = `${job.tool}: ${job.label || "a background job"}`;
 
     const mark = el("span", "pop-mark");
-    if (icon) mark.appendChild(icon.cloneNode(true));
+    if (shellIcon) mark.appendChild(shellIcon.cloneNode(true));
     row.appendChild(mark);
 
     row.appendChild(el("span", "pop-label job-command", job.label || job.tool));
@@ -10859,6 +10865,18 @@ const TOOL_VIEW = {
     verb: "Query",
     subject: (a) => [a.action, a.session_id].filter(Boolean).join(" · "),
   },
+  tasks: {
+    verb: (a) =>
+      ({
+        list: "List tasks",
+        get: "Read task",
+        runs: "Read runs",
+        step: "Read step",
+        propose: a.new ? "Propose task" : "Propose change",
+      }[a.action] || "Tasks"),
+    subject: (a) =>
+      (a.draft && a.draft.name) || a.task_id || (a.new ? "new task" : ""),
+  },
 };
 
 function toolVerb(name, args) {
@@ -10900,6 +10918,9 @@ function argumentFields(name, args) {
   const rows = [];
   for (const [key, value] of Object.entries(args || {})) {
     if (skip.has(key) || value === undefined || value === null || value === "") continue;
+    // A proposed draft is rendered as its own card from the result's structured
+    // half; showing the whole object again in the argument fields is noise.
+    if (name === "tasks" && key === "draft") continue;
     let shown;
     if (Array.isArray(value)) shown = `${value.length} item${value.length === 1 ? "" : "s"}`;
     else if (typeof value === "object") shown = JSON.stringify(value);
@@ -11405,6 +11426,38 @@ function canvasOutput(into, result, body) {
   return true;
 }
 
+// A `tasks` proposal is a validated draft, not prose. The structured result
+// carries the draft itself; the card gives it the one door it has — the task
+// editor — and never turns it into a task here. Save still belongs to the
+// person (D167).
+function tasksOutput(into, result, body) {
+  const structured = result.structured;
+  if (!structured || structured.kind !== "task_draft" || !structured.draft) return false;
+  const draft = structured.draft;
+  const name = draft.name || (structured.task_id ? "this task" : "Untitled task");
+  const count = Array.isArray(draft.steps) ? draft.steps.length : 0;
+  const card = el("div", "tasks-proposal");
+  card.append(
+    el("div", "tasks-proposal-title",
+      structured.task_id ? `Proposed changes to ${name}` : `New task: ${name}`),
+    el("div", "tasks-proposal-meta",
+      `${count} ${count === 1 ? "step" : "steps"} · nothing is saved until you save`)
+  );
+  const foot = el("div", "tasks-proposal-foot");
+  const open = el("button", "primary", "Open in editor");
+  open.type = "button";
+  open.disabled = typeof tasksOpenProposal !== "function";
+  open.onclick = () => {
+    if (typeof tasksOpenProposal === "function") {
+      tasksOpenProposal(structured.task_id || null, draft);
+    }
+  };
+  foot.append(open);
+  card.append(foot);
+  into.appendChild(card);
+  return true;
+}
+
 const TOOL_OUTPUT = {
   canvas: canvasOutput,
   fs_list: listOutput,
@@ -11412,6 +11465,7 @@ const TOOL_OUTPUT = {
   browse: browseOutput,
   web_fetch: webFetchOutput,
   shell: shellOutput,
+  tasks: tasksOutput,
 };
 
 // A write's diff replaces its arguments, the way it does when the approval frame
@@ -12448,13 +12502,6 @@ window.addEventListener("resize", canvasViewportChanged);
 // and a click that folds a run scrolled above the reader moves everything below
 // it up by the chain's height. That is the gesture's point, but it is a jump.
 const RUN_FOLD_MIN = 3;
-// Drawn, like every other icon here: a typed chevron changes weight and baseline
-// with the platform font. Down when the chain is open, right when it is folded.
-const RUN_CHEVRON =
-  '<svg viewBox="0 0 12 12" aria-hidden="true" fill="none" stroke="currentColor" ' +
-  'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' +
-  '<path d="M2.5 4.25 6 7.75l3.5-3.5"/></svg>';
-
 // What the header counts. Only the two step rows count; the stage, an inline
 // detail and the header itself are not steps. The statuses are the row's own
 // outcome classes, so the header cannot disagree with the nodes it summarises.
@@ -12490,7 +12537,7 @@ function ensureRunHead(run) {
   head.setAttribute("aria-expanded", "true");
   const grip = el("span", "run-grip");
   grip.setAttribute("aria-hidden", "true");
-  grip.innerHTML = RUN_CHEVRON;
+  grip.append(icon("chevron-down"));
   head.appendChild(grip);
   // A turn still working behind a folded chain. The count ticks when a step
   // lands; the dot is what says it is still going between steps.

@@ -45,6 +45,7 @@ from ...decision.harness.inbox import InboxMessage
 from ...decision.identity import resolve_session
 from ...decision.policy.ops import preview_policy
 from ...foundation import get_logger
+from ..tasks import task_chat_prompt, task_tool
 from .deps import COOKIE_NAME, machine_facts
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -345,6 +346,7 @@ async def _run_turn(
         await websocket.send_json({"type": "error", "code": "invalid_request"})
         return
 
+    task_id: str | None = None
     async with services.database.connection() as naming:
         branches = BranchStore(naming)
         # `visible_to`, not `owned_by`: a removed session accepts no new turn.
@@ -371,6 +373,8 @@ async def _run_turn(
         # open on any device. The frame remains the authority for *this* turn;
         # the row is the memory.
         await branches.set_model_reasoning(branch_id, model=model, reasoning=reasoning)
+        session_row = await store.get(branch.session_id)
+        task_id = session_row.task_id if session_row is not None else None
         branch = await branches.owned_by(branch_id, principal.account_id)
         if branch is None:  # the session was purged while this turn started
             await websocket.send_json({"type": "error", "code": "not_found"})
@@ -393,6 +397,18 @@ async def _run_turn(
             # a Stop from this path.
             if services.feeds.readers(branch_id) == 0:
                 inbox.post(InboxMessage(kind="interrupt"))
+
+    # Task chats carry the task's current record in the prompt (D167). Read once
+    # per turn, outside the connection the harness holds for the turn, and only
+    # for an anchored session; an ordinary chat pays no extra read.
+    task_context = None
+    if task_id is not None:
+        task_context = await task_chat_prompt(
+            services,
+            account_id=principal.account_id,
+            account=principal.name,
+            task_id=task_id,
+        )
 
     settings = services.settings
 
@@ -443,7 +459,7 @@ async def _run_turn(
                 build_id=settings.build_id,
             ),
             context=services.context,
-            server_native=_server_native_handlers(conn, branch_id),
+            server_native=_server_native_handlers(conn, branch_id, services),
             emit=emit,
             audit_mirror=settings.audit_mirror_path,
         )
@@ -464,26 +480,29 @@ async def _run_turn(
             working_dir=branch.working_dir,
             attachments=list(branch.attachments),
             account_prompt=instructions,
+            task_context=task_context,
             reasoning=reasoning,
             approval=branch.approval,
             tool_selection=branch.tool_selection,
         )
 
 
-def _server_native_handlers(conn: Any, current_branch: str) -> dict[str, Any]:
+def _server_native_handlers(conn: Any, current_branch: str, services: Any) -> dict[str, Any]:
     """Tools the core answers itself, never dispatching (docs/decisions.md D13).
 
-    Two tools, and both are the *user-facing* kind: `session_query` answers a
-    person asking about their own sessions, and `canvas` validates and records
-    one model-authored document per branch. An admin reading anyone's sessions
-    goes through `neuman-admin session`, which is the one admin surface — so
-    there is no second implementation here and no authority check, because these
-    handlers have no wider scope to gate.
+    Three tools, all *user-facing*: `session_query` reads the person's own
+    sessions, `canvas` validates and records one model-authored document per
+    branch, and `tasks` reads their tasks and prepares an editor draft (D167).
+    An admin reading anyone's sessions goes through `neuman-admin session`,
+    which is the one admin surface — so there is no second implementation here
+    and no wider scope to gate.
 
     `session_query` is branch-aware. A model asking about "this conversation"
     means the branch it is running in, which is why the handler is built with
     that branch: omitting `branch` answers for it. Naming another branch of the
     same account is allowed — the scope is the actor's own rows either way.
+    `tasks` is anchored to the conversation's task too, when it has one: `get`,
+    `runs`, `step` and `propose` default their `task_id` to it.
     """
 
     import json
@@ -588,7 +607,34 @@ def _server_native_handlers(conn: Any, current_branch: str) -> dict[str, Any]:
             )
         return json.dumps({"sessions": out})
 
-    return {"canvas": canvas, "session_query": session_query}
+    async def tasks(actor: Actor, args: dict[str, Any], branch_id: str) -> ServerNativeResult:
+        """Read the account's tasks and validate a proposed editor draft.
+
+        The current task is resolved from the branch's session rather than from
+        a client-supplied argument, so a fork or another device still defaults to
+        the same conversation anchor. Ownership of every task named is checked in
+        `task_tool` against the actor's account id.
+        """
+
+        current_task_id = None
+        branch = await BranchStore(conn).owned_by(branch_id, actor.account_id)
+        if branch is not None:
+            session = await AgentSessionStore(conn).owned_by(
+                branch.session_id, actor.account_id
+            )
+            if session is not None and session.task_run_id is None:
+                current_task_id = session.task_id
+        content, structured = await task_tool(
+            services,
+            account_id=actor.account_id,
+            account=actor.name,
+            machine=actor.machine,
+            args=args,
+            current_task_id=current_task_id,
+        )
+        return ServerNativeResult(content, structured=structured)
+
+    return {"canvas": canvas, "session_query": session_query, "tasks": tasks}
 
 
 def _origin_ok(websocket: WebSocket, settings: Any) -> bool:
