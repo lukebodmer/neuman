@@ -151,8 +151,10 @@ The Tasks overview and every open task have a normal Neuman chat beneath them.
 In the overview chat, ask what is running or describe a task you want created;
 in a task's chat, ask what it does, why its last run failed, what a step saw, or
 how to change it. Each conversation is an ordinary chat session — anchored to
-the task, or to the Tasks workspace for the overview — and can also be reopened
-from the Chat workspace. The chat card can be resized horizontally and
+the task, or to the Tasks workspace for the overview — and the Tasks sidebar
+lists it under **Chats**, where choosing it changes the main view to its task
+or the overview with that chat attached. These chats are kept out of the Chat
+workspace sidebar (D176). The chat card can be resized horizontally and
 vertically, and its bottom status line shows the model, reasoning, approval
 level and tools for the conversation. Its replies can call the `tasks` tool to
 read the task, its runs and an agent step's transcript.

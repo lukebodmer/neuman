@@ -8145,6 +8145,11 @@ function activeGroups() {
   // poll has not seen it yet: a session created or opened seconds ago is active
   // here before the next tick says so.
   for (const view of views.values()) {
+    // Workspace chats belong to their workspace's rail, not this one. The
+    // server already scopes `/api/active`; this keeps a task or Security chat
+    // this window just opened from reappearing as a local Active row (D176).
+    const anchored = view.session || sessions.get(view.sessionId) || {};
+    if (anchored.task_id || anchored.workspace) continue;
     let group = bySession.get(view.sessionId);
     if (!group) {
       if (!doesSomething(view)) continue;
@@ -8527,7 +8532,7 @@ async function loadActive() {
   const requestedAt = Date.now();
   let rows;
   try {
-    rows = (await api("GET", "/api/active")).sessions || [];
+    rows = (await api("GET", "/api/active?scope=chat")).sessions || [];
   } catch {
     // An unreachable core, or a session that ended (which `api` has already put
     // on screen). An unconfirmed row is not drawn; the history this window
@@ -8794,7 +8799,7 @@ async function loadSessions() {
     // the page: it grows without bound and puts whole conversations in memory
     // to answer a question about which one to open.
     const query = sessionsFilterText.trim();
-    const order = `sort=${sessionsSort}`;
+    const order = `sort=${sessionsSort}&scope=chat`;
     const path = query
       ? `/api/sessions?q=${encodeURIComponent(query)}&${order}`
       : `/api/sessions?${order}`;

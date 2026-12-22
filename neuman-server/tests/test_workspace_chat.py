@@ -44,6 +44,7 @@ def test_a_workspace_chat_is_an_ordinary_session_anchored_to_the_workspace(surfa
     assert first.status_code == 201, first.text
     session = first.json()
     assert session["workspace"] == "security"
+    assert session["workspace_machine"] == "ernest"
     assert session["title"] == "Security"
     assert session["task_id"] is None
     assert session["branch"]["machine"] == "ernest"
@@ -66,6 +67,67 @@ def test_a_workspace_chat_is_an_ordinary_session_anchored_to_the_workspace(surfa
     listed = client.get("/api/sessions").json()["sessions"]
     assert [row["id"] for row in listed] == [session["id"]]
     assert listed[0]["workspace"] == "security"
+
+
+def test_the_rails_scope_workspace_chats_out_of_chat(surface, client):
+    """D176: each rail lists the conversations that belong to it.
+
+    Chat keeps ordinary chats; Tasks lists task chats and the overview chat;
+    a workspace scope lists one workspace and, optionally, one computer. The
+    default listing stays all for administrators and older clients.
+    """
+
+    csrf = sign_in(surface, client)
+    ordinary = client.post(
+        "/api/sessions",
+        json={"machine": "ernest", "title": "Ordinary"},
+        headers={"x-csrf-token": csrf},
+    ).json()
+    security = client.post(
+        "/api/sessions",
+        json={"machine": "ernest", "workspace": "security"},
+        headers={"x-csrf-token": csrf},
+    ).json()
+    overview = client.post(
+        "/api/sessions",
+        json={"machine": "ernest", "workspace": "tasks"},
+        headers={"x-csrf-token": csrf},
+    ).json()
+
+    laptop = replace(surface.machines.rows[("acct-alice", "ernest")], label="laptop")
+    surface.machines.rows[("acct-alice", "laptop")] = laptop
+    other = client.post(
+        "/api/sessions",
+        json={"machine": "laptop", "workspace": "security"},
+        headers={"x-csrf-token": csrf},
+    ).json()
+
+    task_chat = surface.agent_sessions.seed(account_id="acct-alice")
+    task_chat.title = "Daily backup"
+    task_chat.task_id = "a" * 32
+
+    def ids(**params):
+        response = client.get("/api/sessions", params=params)
+        assert response.status_code == 200, response.text
+        return {row["id"] for row in response.json()["sessions"]}
+
+    assert ids() == {ordinary["id"], security["id"], overview["id"], other["id"], task_chat.id}
+    assert ids(scope="chat") == {ordinary["id"]}
+    assert ids(scope="task") == {overview["id"], task_chat.id}
+    assert ids(scope="workspace", workspace="security") == {security["id"], other["id"]}
+    assert ids(scope="workspace", workspace="security", machine="ernest") == {security["id"]}
+    assert ids(scope="workspace", workspace="security", machine="laptop") == {other["id"]}
+    assert ids(scope="chat", q="Ordinary") == {ordinary["id"]}
+    assert ids(scope="chat", q="Security") == set()
+
+    for params in (
+        {"scope": "nope"},
+        {"scope": "workspace"},
+        {"scope": "workspace", "workspace": "chat"},
+        {"scope": "chat", "workspace": "security"},
+        {"scope": "workspace", "workspace": "security", "machine": "bad id"},
+    ):
+        assert client.get("/api/sessions", params=params).status_code == 400, params
 
 
 def test_a_workspace_chat_is_kept_per_computer(surface, client):

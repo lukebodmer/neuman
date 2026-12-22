@@ -406,8 +406,36 @@ class FakeAgentSessions:
         row.read_at = datetime.now(UTC)
         return True
 
+    @staticmethod
+    def _in_scope(
+        row: FakeAgentSessionRow,
+        scope: str,
+        workspace: str | None,
+        machine: str | None,
+    ) -> bool:
+        """The fake's reading of `_scope_filter` (D176)."""
+
+        if scope == "all":
+            return True
+        if scope == "chat":
+            return row.task_id is None and row.workspace is None
+        if scope == "task":
+            return row.task_id is not None or row.workspace == "tasks"
+        if scope == "workspace":
+            if row.workspace != workspace:
+                return False
+            return machine is None or row.workspace_machine == machine
+        raise ValueError(f"unknown session scope: {scope!r}")
+
     async def active_for_account(
-        self, account_id: str, *, cutoff: datetime, running: Sequence[str] = ()
+        self,
+        account_id: str,
+        *,
+        cutoff: datetime,
+        running: Sequence[str] = (),
+        scope: str = "all",
+        workspace: str | None = None,
+        machine: str | None = None,
     ):
         """Modelled on the real query: membership by idle clock, order by input.
 
@@ -428,6 +456,8 @@ class FakeAgentSessions:
         rows = []
         for row in self.rows.values():
             if row.account_id != account_id or row.removed_at is not None or row.task_run_id:
+                continue
+            if not self._in_scope(row, scope, workspace, machine):
                 continue
             if row.last_activity is None:
                 row.last_activity = row.created_at
@@ -467,7 +497,15 @@ class FakeAgentSessions:
         return counts
 
     async def list_for_account(
-        self, account_id: str, *, sort: str, limit: int = 50, offset: int = 0
+        self,
+        account_id: str,
+        *,
+        sort: str,
+        limit: int = 50,
+        offset: int = 0,
+        scope: str = "all",
+        workspace: str | None = None,
+        machine: str | None = None,
     ):
         """Scoped, ordered and limited the way the real statement is.
 
@@ -487,7 +525,10 @@ class FakeAgentSessions:
         mine = [
             row
             for row in self.rows.values()
-            if row.account_id == account_id and row.removed_at is None and not row.task_run_id
+            if row.account_id == account_id
+            and row.removed_at is None
+            and not row.task_run_id
+            and self._in_scope(row, scope, workspace, machine)
         ]
         # The listing's derived column, computed the way the SQL computes it: a
         # session with no events was last active when it was created. Filled
@@ -515,7 +556,15 @@ class FakeAgentSessions:
         )
 
     async def search_for_account(
-        self, account_id: str, query: str, *, sort: str, limit: int = 50
+        self,
+        account_id: str,
+        query: str,
+        *,
+        sort: str,
+        limit: int = 50,
+        scope: str = "all",
+        workspace: str | None = None,
+        machine: str | None = None,
     ):
         """Full-text-ish matching over `said`, which a test seeds per session.
 
@@ -531,7 +580,14 @@ class FakeAgentSessions:
 
         terms = [t for t in re.split(r"\W+", query.lower()) if t]
         hits = []
-        for row in await self.list_for_account(account_id, sort=sort, limit=limit):
+        for row in await self.list_for_account(
+            account_id,
+            sort=sort,
+            limit=limit,
+            scope=scope,
+            workspace=workspace,
+            machine=machine,
+        ):
             body = self.said.get(row.id, "")
             words = re.split(r"(\W+)", body)
             matched = terms and all(any(w.lower().startswith(t) for w in words) for t in terms)

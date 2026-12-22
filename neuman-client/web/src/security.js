@@ -42,6 +42,11 @@ const securityChat = {
   files: [],
 };
 
+// The workspace's chat list is separate from the chat that is currently
+// attached: a refresh can replace the rows while the open card keeps its
+// session. `request` drops a slow read that lost the race.
+const securityRail = { chats: [], request: 0 };
+
 function secWhen(iso) {
   if (!iso) return "";
   const stamp = Date.parse(iso);
@@ -534,16 +539,120 @@ function securityButton(label, onClick, className = "") {
   return button;
 }
 
+function securityOpenChat(chat) {
+  if (!chat || !chat.id || !securityChat.ctx) return;
+  const ctx = securityChat.ctx;
+  // A chat row can be reached while the Security search is filtering the
+  // dashboard; choosing it asks for the scan it belongs to, so the filter that
+  // was hiding that dashboard comes off.
+  if (ctx.state.filter) {
+    ctx.state.filter = "";
+    if (typeof workspaceState !== "undefined" && workspaceState.filters) {
+      workspaceState.filters[ctx.id] = "";
+    }
+    const input = $("sessions-filter");
+    if (input) input.value = "";
+    securityPaint(ctx);
+  }
+  securityChat.sessionId = chat.id;
+  securityChat.folded = false;
+  if (workspaceCurrent() === ctx.id) {
+    securityPaintRail(ctx);
+    securityChatSync();
+  } else {
+    workspaceSwitch(ctx.id);
+  }
+}
+
 function securityPaintRail(ctx) {
-  ctx.list.replaceChildren();
-  const row = el("div", "row ext-filter-row current");
-  row.setAttribute("aria-current", "page");
-  row.append(
-    el("span", "dot"),
+  const rows = [];
+  const overview = el("div", "row ext-filter-row");
+  overview.append(
+    el("span", `dot${ctx.state.files.length ? " ok" : ""}`),
     el("span", "ext-filter-name", "Overview"),
     el("span", "ext-filter-count", String(ctx.state.files.length))
   );
-  ctx.list.append(row);
+  rows.push(overview);
+
+  const query = String(ctx.state.filter || "").trim().toLowerCase();
+  const chats = securityRail.chats.filter((chat) => {
+    if (!query) return true;
+    return [chat.title || "", chat.workspace_machine || ""]
+      .join(" ")
+      .toLowerCase()
+      .includes(query);
+  });
+  if (chats.length) {
+    rows.push(el("div", "divide"));
+    const head = el("div", "group chats");
+    head.append(el("span", null, "Chats"), el("span", "group-note", String(chats.length)));
+    rows.push(head);
+    for (const chat of chats) rows.push(securityChatRailRow(chat));
+  }
+  ctx.list.replaceChildren(...rows);
+}
+
+function securityChatRailRow(chat) {
+  const row = el("div", "row chat-row");
+  const open = () => securityOpenChat(chat);
+  row.tabIndex = 0;
+  row.setAttribute("role", "button");
+  row.addEventListener("click", open);
+  row.addEventListener("keydown", (event) => {
+    if (event.target !== row) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      open();
+    }
+  });
+  const current = Boolean(
+    securityChat.sessionId && securityChat.sessionId === chat.id
+  );
+  row.classList.toggle("current", current);
+  if (current) row.setAttribute("aria-current", "page");
+  row.append(
+    icon("chat"),
+    el("span", `title${chat.title ? "" : " untitled"}`, chat.title || "Untitled chat"),
+    el("span", "when", secWhen(chat.last_activity || chat.created_at)),
+  );
+  if (chat.workspace_machine) {
+    row.append(
+      el("span", "chat-meta", `${chat.workspace_machine} · this computer`)
+    );
+  }
+  return row;
+}
+
+async function securityLoadChats(ctx) {
+  const request = ++securityRail.request;
+  if (!localMachine && typeof loadLink === "function") await loadLink();
+  if (request !== securityRail.request) return;
+  if (!localMachine) {
+    securityRail.chats = [];
+    if (workspaceCurrent() === ctx.id) securityPaintRail(ctx);
+    return;
+  }
+  try {
+    const data = await api(
+      "GET",
+      `/api/sessions?scope=workspace&workspace=${encodeURIComponent(ctx.id)}` +
+        `&machine=${encodeURIComponent(localMachine)}&sort=used`
+    );
+    if (request !== securityRail.request) return;
+    const chats = (data && data.sessions) || [];
+    for (const chat of chats) {
+      const known = sessions.get(chat.id);
+      sessions.set(chat.id, {
+        ...(known || {}),
+        ...chat,
+        branches: (known && known.branches) || [],
+      });
+    }
+    securityRail.chats = chats;
+  } catch {
+    if (request !== securityRail.request) return;
+  }
+  if (workspaceCurrent() === ctx.id) securityPaintRail(ctx);
 }
 
 async function securityLoad(ctx) {
@@ -564,6 +673,7 @@ async function securityLoad(ctx) {
   securityChat.files = ctx.state.files;
   securityChatPaintChrome();
   if (workspaceCurrent() === ctx.id) securityPaint(ctx);
+  securityLoadChats(ctx).catch(() => {});
 }
 
 function securityPaint(ctx) {
@@ -758,6 +868,7 @@ function securityChatReveal() {
   document.body.classList.add("security-chat");
   securitySetFolded(securityChat.folded);
   securityChatPaintChrome();
+  if (securityChat.ctx) securityPaintRail(securityChat.ctx);
   if (typeof workspaceChatResizeShow === "function") workspaceChatResizeShow("security");
   if (typeof paintComposerMode === "function") paintComposerMode();
 }
@@ -783,14 +894,18 @@ async function securityChatSync() {
         session ? session.open_branch_id : null
       );
     } else {
-      const machine = await chooserMachine();
+      if (!localMachine && typeof loadLink === "function") await loadLink();
       if (token !== securityChat.token) return;
+      const machine = localMachine;
       if (!machine) {
         note("This window has not heard which computer it is from yet. Try again in a moment.");
         return;
       }
-      // Get-or-create on the server: opening Security on another window lands
-      // on the same conversation rather than minting a second one (D168).
+      // The reports this chat answers about live on this computer, so the
+      // workspace chat is anchored to `localMachine`, not to whichever machine
+      // the previous chat view happened to name (D168, D176). Get-or-create on
+      // the server keeps opening Security from another window on the same
+      // conversation rather than minting a second one.
       const created = await api("POST", "/api/sessions", {
         workspace: securityChat.ctx.id,
         machine,
@@ -798,6 +913,7 @@ async function securityChatSync() {
       });
       if (token !== securityChat.token) return;
       securityChat.sessionId = created.id;
+      securityLoadChats(securityChat.ctx).catch(() => {});
       await openSession(created.id, created.branch ? created.branch.id : null);
     }
     if (token !== securityChat.token) return;
@@ -910,6 +1026,8 @@ function securitySignedOut() {
   securityChat.sessionId = null;
   securityChat.folded = false;
   securityChat.files = [];
+  securityRail.chats = [];
+  securityRail.request += 1;
   document.body.classList.remove("security-chat", "security-chat-folded");
   securityChatPaintChrome();
   if (typeof paintComposerMode === "function") paintComposerMode();

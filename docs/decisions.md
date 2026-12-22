@@ -5521,7 +5521,7 @@ Final until explicitly reversed here, with a new entry.
   a palette (D53).
 
 - **D167 — A task's chat is an ordinary session anchored to the task.**
-  *Amended by D174:* the Tasks overview also has a workspace chat, the task
+  *Amended by D174 and D176:* the Tasks overview also has a workspace chat, the task
   chat card is resizable and keeps the composer status line, and a failed run
   can be acknowledged to clear its "Needs a look" alert. The Tasks workspace
   puts a normal Neuman chat beneath the open task. It is not a
@@ -5533,8 +5533,9 @@ Final until explicitly reversed here, with a new entry.
   card, so framing, streaming, tool cards, steering, replay and the composer
   all stay the chat window's. The session starts narrowed to `tasks` and
   `session_query` (a branch selection, never a grant; the user can widen it in
-  Chat), and appears in Chat like any other conversation so it can be reopened
-  or continued there. The prompt is rebuilt each turn from the task's current
+  Chat), and appears in the Tasks workspace rail's Chats section rather than in
+  Chat, where choosing it opens the task it belongs to (D176). The prompt is
+  rebuilt each turn from the task's current
   record, wrapped as untrusted data, telling the model it may inspect and
   propose but never save, enable, delete or run a task. The third
   server-native tool, `tasks`, reads the account's own tasks, runs and agent
@@ -5548,14 +5549,15 @@ Final until explicitly reversed here, with a new entry.
   into a second harness, a second policy path or a second transcript UI. **Cost:**
   the account's role must grant `tasks` (like `canvas`, it is not automatic);
   the task chat card hides the status line, attachments and canvas easel, so
-  those controls live in the full Chat workspace; a task chat is visible in
-  Chat's list under the task's name; and concurrent opens of one task can race
+  those controls live in the full Chat workspace; a task chat is reached from
+  the Tasks rail's Chats list rather than Chat's, which commits the Tasks rail
+  to carrying a second list (D176); and concurrent opens of one task can race
   the find-before-create and leave an extra empty session, which the newest-row
   lookup then hides. There is still one chat per task only by convention, not by
   a uniqueness constraint.
 
 - **D168 — A workspace chat is an ordinary session anchored to a client
-  workspace.** *Amended by D174:* the Security chat card is resizable, starts at
+  workspace.** *Amended by D174 and D176:* the Security chat card is resizable, starts at
   the dashboard's 1060px measure, and keeps the composer status line. The
   Security workspace puts the real chat beneath its dashboard
   the way Tasks does beneath a task (D167): the client borrows `#log`, `#queued`
@@ -5567,7 +5569,8 @@ Final until explicitly reversed here, with a new entry.
   that computer's data directory and the branch's tools run there; a chat about
   one computer's reports must not run scans on another. The session starts
   narrowed to `net_scan`, `vuln_scan` and `session_query` (a selection, never a
-  grant) and appears in Chat under the workspace's title. The Security view adds
+  grant) and appears in that workspace rail's Chats section under its title,
+  not in Chat (D176). The Security view adds
   a slim card head (report count and freshness, **Open in Chat**, collapse),
   suggested questions, in-place finding details with **Ask Neuman about this**,
   and dashboard buttons and scan hints that fill the shared composer instead of
@@ -5581,9 +5584,11 @@ Final until explicitly reversed here, with a new entry.
   must grant the scanner tools to use them (the chat can still answer from the
   snapshot); the card hides the status line, attachments and canvas easel, so
   those live in Chat; the snapshot is paid in the prompt each turn and capped at
-  32 KiB on the wire (24 KiB from the client); the Security session is visible
-  in Chat under its title; and like a task chat, concurrent opens can leave an
-  extra empty session that the newest-row lookup then hides. There is one chat
+  32 KiB on the wire (24 KiB from the client); the Security session appears in
+  the Security rail's Chats list for this computer, not in Chat (D176), so a
+  computer's Security chat is reached from that computer's window; and like a
+  task chat, concurrent opens can leave an extra empty session that the
+  newest-row lookup then hides. There is one chat
   per account, workspace and computer only by convention, not a uniqueness
   constraint.
 
@@ -5737,8 +5742,9 @@ Final until explicitly reversed here, with a new entry.
   succeed even after the person had dealt with it. **Cost:** the card size is
   per browser, not per account; a centered card resizes both sides from one
   edge; acknowledging silences the alert for that run rather than deleting the
-  run; the tasks overview session is visible in Chat like any workspace chat,
-  and concurrent opens can race the find-before-create; and `task-runs` gains
+  run; the tasks overview session is in the Tasks rail's Chats list rather than
+  Chat's (D176), and concurrent opens can race the find-before-create; and
+  `task-runs` gains
   an internal column that is not part of the published `task-run` contract.
 
 - **D175 — Composer choosers walk with arrows from the value in force, the
@@ -5815,6 +5821,34 @@ Final until explicitly reversed here, with a new entry.
   **Rejected: a timer derived only in the browser.** Two windows would show
   different figures and a tab opened late would compute the wrong remaining
   time.
+
+- **D176 — Workspace chats live in their workspace rail, and choosing one
+  opens the task or scan it belongs to.** *Amends D167, D168 and D174.* The Chat
+  workspace's side panel lists only ordinary conversations: its Active set,
+  history and search exclude sessions anchored by `task_id` or `workspace`.
+  The Tasks rail adds a **Chats** section with the Tasks overview chat and task
+  chats; the Security rail adds **Chats** for this computer's Security chats.
+  Selecting a Tasks chat opens its task (or the Tasks overview) and attaches
+  that exact session to the card; selecting a Security chat ensures the
+  Security workspace and its scan dashboard are showing and attaches that
+  exact session. The server scopes the reads before the 50-row cap:
+  `GET /api/sessions` takes `scope=chat|task|workspace` (with `workspace` and
+  optional `machine` for a workspace scope), and `GET /api/active` takes the
+  same scope; the default remains `all` for administration and older clients.
+  List rows carry `workspace_machine` so a workspace can qualify its chats.
+  **Why:** task and Security chats in the Chat rail duplicated the workspace
+  they were about and made the ordinary conversation list noisy, while a rail
+  that knows its workspace can send a chosen chat straight to the connected
+  task or scan instead of opening it as an unrelated conversation. **Cost:**
+  two workspace rails now own a second, capped list and an extra read; the
+  Security rail can only list chats anchored to the computer whose local
+  extension data it can read, so another computer's Security chat is reached
+  from that computer's window; a workspace chat opened through **Open in Chat**
+  still opens in the Chat main view but has no Chat rail row; and scope values
+  must stay in step with the anchor columns and both query surfaces.
+  **Rejected: filtering the 50-row result in the browser.** It would shorten
+  Chat's list and could leave a workspace chat beyond the cap unreachable; the
+  filter belongs in SQL beside removal and `task_run_id`.
 
 ## Platform ground truth
 

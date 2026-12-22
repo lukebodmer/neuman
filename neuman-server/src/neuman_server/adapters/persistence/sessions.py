@@ -31,6 +31,7 @@ from datetime import datetime
 from typing import Any
 
 __all__ = [
+    "SESSION_SCOPES",
     "SESSION_SORTS",
     "AgentSessionRow",
     "AgentSessionStore",
@@ -44,6 +45,13 @@ __all__ = [
 # than a column name, because the value arrives from a query parameter and this
 # is SQL — the store refuses anything else rather than interpolating it.
 SESSION_SORTS = ("used", "created")
+
+# Which part of the account's conversations a listing is allowed to show. The
+# rail is one surface per workspace: Chat lists only ordinary conversations,
+# Tasks lists task chats plus its overview chat, and another workspace lists
+# only its own anchored chats (D176). `all` remains the administrative and
+# compatibility reading of the route.
+SESSION_SCOPES = ("all", "chat", "task", "workspace")
 
 # "Last activity": the newest of when the session began, when it was closed, the
 # newest branch's creation, and the last thing said in any of its branches.
@@ -115,6 +123,35 @@ _OPEN_BRANCH = """
 
 # How many branches a session has, for the rail's badge.
 _BRANCH_COUNT = "(SELECT count(*) FROM session_branches b WHERE b.session_id = s.id)"
+
+
+def _scope_filter(
+    scope: str, workspace: str | None, machine: str | None
+) -> tuple[str, tuple[Any, ...]]:
+    """The WHERE fragment and arguments for one listing scope.
+
+    The filter belongs in SQL, before the 50-row window, for the same reason
+    removal does: hiding anchored rows after the cap would shorten Chat rather
+    than reveal the ordinary conversations behind them (D61, D176). The
+    workspace id and machine are values, never interpolated names.
+    """
+
+    if scope == "all":
+        return "", ()
+    if scope == "chat":
+        return " AND s.task_id IS NULL AND s.workspace IS NULL", ()
+    if scope == "task":
+        return " AND (s.task_id IS NOT NULL OR s.workspace = 'tasks')", ()
+    if scope == "workspace":
+        if not workspace:
+            raise ValueError("a workspace scope needs a workspace id")
+        if machine:
+            return (
+                " AND s.workspace = %s AND s.workspace_machine = %s",
+                (workspace, machine),
+            )
+        return " AND s.workspace = %s", (workspace,)
+    raise ValueError(f"unknown session scope: {scope!r}")
 
 
 def _order_by(sort: str) -> str:
@@ -513,7 +550,15 @@ class AgentSessionStore:
         return AgentSessionRow.of(row) if row else None
 
     async def list_for_account(
-        self, account_id: str, *, sort: str, limit: int = 50, offset: int = 0
+        self,
+        account_id: str,
+        *,
+        sort: str,
+        limit: int = 50,
+        offset: int = 0,
+        scope: str = "all",
+        workspace: str | None = None,
+        machine: str | None = None,
     ) -> Sequence[AgentSessionRow]:
         """The sessions this account can still see, in the order asked for.
 
@@ -539,6 +584,7 @@ class AgentSessionStore:
         beside it are one fact rather than two.
         """
 
+        scope_sql, scope_args = _scope_filter(scope, workspace, machine)
         cursor = await self._conn.execute(
             f"""
             SELECT s.*,
@@ -550,10 +596,11 @@ class AgentSessionStore:
               {_LAST_EVENT}
               {_OPEN_BRANCH}
              WHERE s.account_id = %s AND s.removed_at IS NULL AND s.task_run_id IS NULL
+              {scope_sql}
              ORDER BY {_order_by(sort)}
              LIMIT %s OFFSET %s
             """,
-            (account_id, limit, offset),
+            (account_id, *scope_args, limit, offset),
         )
         return [AgentSessionRow.of(row) for row in await cursor.fetchall()]
 
@@ -576,6 +623,9 @@ class AgentSessionStore:
         *,
         cutoff: datetime,
         running: Sequence[str] = (),
+        scope: str = "all",
+        workspace: str | None = None,
+        machine: str | None = None,
     ) -> Sequence[AgentSessionRow]:
         """The account's working set: what it has looked at or done since `cutoff`.
 
@@ -608,6 +658,7 @@ class AgentSessionStore:
         unread.
         """
 
+        scope_sql, scope_args = _scope_filter(scope, workspace, machine)
         cursor = await self._conn.execute(
             f"""
             SELECT s.*,
@@ -628,6 +679,7 @@ class AgentSessionStore:
              WHERE s.account_id = %s
                AND s.removed_at IS NULL
                AND s.task_run_id IS NULL
+               {scope_sql}
                AND (
                    {_LAST_ACTIVITY} >= %s
                    OR s.read_at >= %s
@@ -635,12 +687,20 @@ class AgentSessionStore:
                )
              ORDER BY {_LAST_INPUT} DESC, s.created_at DESC, s.id
             """,
-            (account_id, cutoff, cutoff, list(running)),
+            (account_id, *scope_args, cutoff, cutoff, list(running)),
         )
         return [AgentSessionRow.of(row) for row in await cursor.fetchall()]
 
     async def search_for_account(
-        self, account_id: str, query: str, *, sort: str, limit: int = 50
+        self,
+        account_id: str,
+        query: str,
+        *,
+        sort: str,
+        limit: int = 50,
+        scope: str = "all",
+        workspace: str | None = None,
+        machine: str | None = None,
     ) -> Sequence[tuple[AgentSessionRow, str]]:
         """Sessions whose conversation matches ``query``, in the asked-for order.
 
@@ -680,6 +740,7 @@ class AgentSessionStore:
         # Built once in `q` because `ts_headline` must mark the same query `@@`
         # matched: a headline given a different query highlights nothing and
         # returns a blank snippet for a row that did match.
+        scope_sql, scope_args = _scope_filter(scope, workspace, machine)
         cursor = await self._conn.execute(
             f"""
             WITH q AS (
@@ -713,6 +774,7 @@ class AgentSessionStore:
              WHERE s.account_id = %s
                AND s.removed_at IS NULL
                AND s.task_run_id IS NULL
+               {scope_sql}
                AND (
                      f.document @@ q.tsq
                      OR s.title ILIKE %s
@@ -720,7 +782,7 @@ class AgentSessionStore:
              ORDER BY {_order_by(sort)}
              LIMIT %s
             """,
-            (query, account_id, f"%{query}%", limit),
+            (query, account_id, *scope_args, f"%{query}%", limit),
         )
         return [
             (AgentSessionRow.of(row), row.get("snippet") or "")

@@ -5732,6 +5732,32 @@ def test_the_security_chat_reuses_the_chat_window_in_a_bottom_card():
     assert 'id="security-chat-open"' in markup and 'id="security-chat-fold"' in markup
 
 
+def test_workspace_chats_live_in_their_workspace_rails():
+    """D176: Chat lists ordinary chats; workspace rails list and open their own."""
+
+    neuman = (WEB / "neuman.js").read_text()
+    tasks = (WEB / "tasks.js").read_text()
+    security = (WEB / "security.js").read_text()
+    styles = (WEB / "neuman.css").read_text()
+
+    assert "sort=${sessionsSort}&scope=chat" in neuman
+    assert '"/api/active?scope=chat"' in neuman
+    assert "anchored.task_id || anchored.workspace" in neuman, (
+        "an opened task or Security chat can reappear in Chat's Active rows"
+    )
+    assert "/api/sessions?scope=task&sort=used" in tasks
+    assert "function tasksOpenChat(" in tasks
+    assert "tasksState.chatSessionId = chat.id" in tasks
+    assert 'el("span", null, "Chats")' in tasks
+    assert 'el("span", null, "Chats")' in security
+    assert "Conversations" not in tasks and "Conversations" not in security
+    assert "scope=workspace&workspace=" in security
+    assert "machine=${encodeURIComponent(localMachine)}" in security
+    assert "function securityOpenChat(" in security
+    assert "securityChat.sessionId = chat.id" in security
+    assert "#sessions .row.chat-row" in styles
+
+
 def test_workspace_chat_cards_resize_and_keep_the_shared_status_line():
     """D174: task and security chats resize in both axes and show bottom controls."""
 

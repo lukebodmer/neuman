@@ -1193,7 +1193,8 @@
   #sessions .group:first-child { padding-top: 2px; }
   /* The two headings that are not dates wear the accent, so a section says
      what it is in colour as well as in word: the working set, and the pins. */
-  #sessions .group.pinned, #sessions .group.active { color: var(--accent); }
+  #sessions .group.pinned, #sessions .group.active, #sessions .group.chats {
+    color: var(--accent); }
   /* Three columns: the title, the meta, and a fixed actions column at the row's
      end, so the ⋮ stops drifting with the width of the text beside it. */
   #sessions .row { display: grid;
@@ -1201,6 +1202,17 @@
     align-items: baseline; gap: 8px; padding: 6px 14px; cursor: pointer;
     border-left: 2px solid transparent; }
   #sessions .row:hover { background: var(--hover-sidebar); }
+  /* A workspace rail's chat shortcut: a glyph, the chat's name and its
+     freshness, with an optional machine line for a per-computer workspace chat
+     (D176). It is an entry point to the task or scan it belongs to, not a
+     second selection state beside the task row. */
+  #sessions .row.chat-row {
+    grid-template-columns: max-content minmax(0, 1fr) max-content;
+    align-items: baseline; }
+  #sessions .chat-row > .icon { width: 13px; height: 13px; align-self: center; }
+  #sessions .chat-row .chat-meta {
+    grid-column: 2 / -1; color: var(--dim); font-size: 11px; line-height: 1.35;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #sessions .row:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
   /* The selected session. A 2px edge at the far left of a 16rem column is a
      border more than a state: it was the only thing saying which row the

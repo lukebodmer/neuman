@@ -71,6 +71,29 @@ def test_activity_inside_the_window_keeps_a_session_in_the_set(surface, client):
     assert stale.id not in ids
 
 
+def test_workspace_chats_are_not_active_rows_in_chat(surface, client):
+    """D176: the Chat working set only carries ordinary conversations."""
+
+    sign_in(surface, client)
+    ordinary = seed(surface, age=timedelta(minutes=5))
+    task_chat = seed(surface, age=timedelta(minutes=4))
+    task_chat.task_id = "a" * 32
+    security = seed(surface, age=timedelta(minutes=3))
+    security.workspace = "security"
+    security.workspace_machine = "ernest"
+
+    all_ids = [row["id"] for row in listed(client)]
+    assert {ordinary.id, task_chat.id, security.id} <= set(all_ids)
+
+    chat = client.get("/api/active", params={"scope": "chat"}).json()["sessions"]
+    assert [row["id"] for row in chat] == [ordinary.id]
+    workspace = client.get(
+        "/api/active",
+        params={"scope": "workspace", "workspace": "security", "machine": "ernest"},
+    ).json()["sessions"]
+    assert [row["id"] for row in workspace] == [security.id]
+
+
 def test_opening_a_session_keeps_it_in_the_set_without_lifting_it(surface, client):
     """Opening an old session adds it to the working set in place.
 

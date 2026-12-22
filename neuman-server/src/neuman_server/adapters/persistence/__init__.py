@@ -11,12 +11,13 @@ from .images import ImageStore
 from .machines import CLIENT, MachineRow, MachineStore
 from .policy import GenerationStore, GrantStore
 from .reports import ReportDetail, ReportStore, ReportSummary
-from .sessions import SESSION_SORTS, AgentSessionStore, BranchStore
+from .sessions import SESSION_SCOPES, SESSION_SORTS, AgentSessionStore, BranchStore
 from .settings import SettingsStore
 from .tasks import TaskRow, TaskRunRow, TaskRunStore, TaskStore
 
 __all__ = [
     "CLIENT",
+    "SESSION_SCOPES",
     "SESSION_SORTS",
     "AccountStore",
     "AgentSessionStore",

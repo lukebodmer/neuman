@@ -38,6 +38,9 @@ body:not(.workspace-chat) #sessions-foot { margin-top: auto; }
   border-radius: 50%;
   background: var(--inert);
 }
+.ext-filter-row .dot.ok {
+  background: color-mix(in srgb, var(--ok) 74%, var(--line));
+}
 .ext-filter-row.current .dot { background: var(--accent); }
 .ext-filter-name {
   min-width: 0;

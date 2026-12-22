@@ -255,9 +255,11 @@ Security extension declares `renderer = "reports"` and gates on its
 view from the extension's data directory (`<state>/extensions-data/<id>/`,
 passed to its tools as `NEUMAN_EXTENSION_DATA_DIR`) — summary counts, findings
 by severity, devices and ports, attack surface and scan coverage — with the raw
-JSON and Markdown kept in a collapsed disclosure. Uninstalling the extension
-or losing the grant removes the workspace. No extension JavaScript or in-page
-hook is added.
+JSON and Markdown kept in a collapsed disclosure. Its rail lists this
+computer's Security chats under **Chats**, kept out of the Chat workspace
+sidebar; choosing one shows the dashboard and attaches that chat (D176).
+Uninstalling the extension or losing the grant removes the workspace. No
+extension JavaScript or in-page hook is added.
 
 **An extension's data is outside its directory.** The digest covers the bundle,
 so reports written inside it would fail verification at the next start. The

@@ -70,6 +70,7 @@ const tasksState = {
   latest: {},
   acknowledged: {},
   recent: [],
+  chats: [],
   connected: false,
   view: "overview",
   taskId: null,
@@ -334,8 +335,25 @@ function taskReason(task, run) {
 
 // -- the API --------------------------------------------------------------------
 
+async function tasksLoadChats() {
+  const data = await api("GET", "/api/sessions?scope=task&sort=used");
+  const chats = (data && data.sessions) || [];
+  for (const chat of chats) {
+    const known = sessions.get(chat.id);
+    sessions.set(chat.id, {
+      ...(known || {}),
+      ...chat,
+      branches: (known && known.branches) || [],
+    });
+  }
+  tasksState.chats = chats;
+}
+
 async function tasksLoad() {
-  const data = await api("GET", "/api/tasks");
+  const [data] = await Promise.all([
+    api("GET", "/api/tasks"),
+    tasksLoadChats().catch(() => {}),
+  ]);
   tasksState.tasks = (data && data.tasks) || [];
   tasksState.latest = (data && data.latest) || {};
   tasksState.acknowledged = (data && data.acknowledged) || {};
@@ -430,6 +448,7 @@ function tasksSignedOut() {
     latest: {},
     acknowledged: {},
     recent: [],
+    chats: [],
     taskId: null,
     runs: [],
     draft: null,
@@ -524,6 +543,50 @@ async function tasksOpen(id) {
   tasksTick();
 }
 
+// A chat in the Tasks rail is an entry point to the task it belongs to (D176):
+// open that task, with this exact session attached to the chat card rather than
+// minting or reopening whichever one get-or-create would pick today.
+async function tasksOpenChat(chat) {
+  if (!chat || !chat.id) return;
+  if (!tasksState.open) tasksShow();
+  // The chat might have matched the rail filter while the connected task did
+  // not; open with the filter cleared so the task it belongs to is on screen
+  // and in the list, not hidden behind the search that found its chat.
+  if (tasksState.filter) {
+    tasksState.filter = "";
+    workspaceState.filters.tasks = "";
+    const input = $("sessions-filter");
+    if (input) input.value = "";
+  }
+  if (chat.task_id) {
+    let task = taskById(chat.task_id);
+    if (!task) {
+      try {
+        const data = await api("GET", `/api/tasks/${chat.task_id}`);
+        if (data && data.task) {
+          tasksState.tasks.push(data.task);
+          task = data.task;
+        }
+      } catch {
+        // The note below is the useful answer when the task is gone.
+      }
+    }
+    if (!task) {
+      note("That task is no longer there.");
+      return;
+    }
+    tasksState.chatTaskId = chat.task_id;
+    tasksState.chatSessionId = chat.id;
+    await tasksOpen(chat.task_id);
+    return;
+  }
+  if (chat.workspace === "tasks") {
+    tasksState.chatTaskId = "overview";
+    tasksState.chatSessionId = chat.id;
+    tasksOverview();
+  }
+}
+
 // -- the task chat -------------------------------------------------------------------
 //
 // A task's chat is an ordinary session anchored to the task, and the Tasks
@@ -596,6 +659,11 @@ async function tasksChatSync() {
       tasksState.chatTaskId = key;
       tasksState.chatSessionId = created.id;
       await openSession(created.id, created.branch ? created.branch.id : null);
+      tasksLoadChats()
+        .then(() => {
+          if (tasksState.open && workspaceState.current === "tasks") tasksPaintRail();
+        })
+        .catch(() => {});
     }
     if (token !== tasksState.chatToken) return;
     if (!tasksState.open || workspaceState.current !== "tasks") return;
@@ -752,6 +820,12 @@ function tasksPaintRail() {
     (task.steps || []).some((step) =>
       (step.instruction || taskCommandLine(step.argv)).toLowerCase().includes(query)
     );
+  const chatMatches = (chat) => {
+    if (!query) return true;
+    if ((chat.title || "").toLowerCase().includes(query)) return true;
+    const task = chat.task_id ? taskById(chat.task_id) : null;
+    return Boolean(task && task.name.toLowerCase().includes(query));
+  };
   const groups = [
     ["Running", "active", (task) => ["running", "waiting"].includes(taskStatus(task))],
     ["Needs a look", "alarm", (task) => taskNeedsLook(task) && !taskActive(taskLatest(task))],
@@ -775,7 +849,25 @@ function tasksPaintRail() {
   } else if (!shown) {
     rows.push(el("p", "tasks-rail-empty", "No task matches."));
   }
+  const chats = tasksState.chats.filter(chatMatches);
+  if (chats.length) {
+    rows.push(el("div", "divide"));
+    const head = el("div", "group chats");
+    head.append(el("span", null, "Chats"), el("span", "group-note", String(chats.length)));
+    rows.push(head);
+    for (const chat of chats) rows.push(tasksChatRailRow(chat));
+  }
   list.replaceChildren(...rows);
+}
+
+function tasksChatRailRow(chat) {
+  const row = taskPressable(el("div", "row chat-row"), () => tasksOpenChat(chat));
+  row.append(
+    icon("chat"),
+    el("span", `title${chat.title ? "" : " untitled"}`, chat.title || "Untitled chat"),
+    el("span", "when", taskWhen(chat.last_activity || chat.created_at))
+  );
+  return row;
 }
 
 function tasksRailRow(task, draft) {

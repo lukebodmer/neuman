@@ -17,6 +17,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from ...adapters.persistence import (
+    SESSION_SCOPES,
     SESSION_SORTS,
     AgentSessionStore,
     AuditStore,
@@ -146,6 +147,10 @@ def _session_json(row: Any, *, snippet: str = "") -> dict[str, Any]:
         # ordinary chat (D168). The client uses it to attach its workspace's
         # local data snapshot to each turn.
         "workspace": getattr(row, "workspace", None),
+        # The computer whose workspace data the chat belongs to, shown beside a
+        # workspace chat so two computers' conversations are distinguishable
+        # (D168, D176).
+        "workspace_machine": getattr(row, "workspace_machine", None),
     }
     # Only when searching, and only when the match was in the conversation: a
     # title-only hit has no fragment to show and an empty string would render as
@@ -216,13 +221,44 @@ def _branch_json(
     return body
 
 
+def _read_scope(request: Request) -> tuple[str, str | None, str | None] | None:
+    """The listing scope, or ``None`` when one of its parts is malformed.
+
+    The rail narrows to a workspace by an explicit scope rather than by a
+    client-side filter: the listing is capped before it leaves the core, and
+    filtering after that cap would show fewer rows than belong to the workspace
+    (D176). Only `workspace` takes `workspace` and `machine`; the other scopes
+    are fixed sets, so an unexpected argument is a bad request rather than a
+    silently ignored one.
+    """
+
+    scope = (request.query_params.get("scope") or "all").strip()
+    workspace = (request.query_params.get("workspace") or "").strip() or None
+    machine = (request.query_params.get("machine") or "").strip() or None
+    if scope not in SESSION_SCOPES:
+        return None
+    if scope == "workspace":
+        if (
+            workspace is None
+            or not WORKSPACE_ID.fullmatch(workspace)
+            or workspace in RESERVED_WORKSPACES
+        ):
+            return None
+    elif workspace is not None or machine is not None:
+        return None
+    if machine is not None and not MACHINE_LABEL.fullmatch(machine):
+        return None
+    return scope, workspace, machine
+
+
 async def _list_sessions(request: Request) -> Response:
     """This account's sessions, optionally filtered by what was said in them.
 
     One row per conversation, never one per branch. `?q=` searches across every
     branch and matches a deliberately-chosen title too. `?sort=` chooses the date
     the list is ordered by; the order is decided here because the listing is
-    capped, exactly as D61 says.
+    capped, exactly as D61 says. `?scope=` narrows to the workspace a rail shows:
+    ordinary chats, Tasks chats, or one extension workspace and computer (D176).
     """
 
     from starlette.responses import JSONResponse
@@ -231,6 +267,10 @@ async def _list_sessions(request: Request) -> Response:
     sort = request.query_params.get("sort") or "used"
     if sort not in SESSION_SORTS:
         return JSONResponse({"error": "invalid_request"}, status_code=400)
+    scope = _read_scope(request)
+    if scope is None:
+        return JSONResponse({"error": "invalid_request"}, status_code=400)
+    scope_name, workspace, machine = scope
 
     async with connection(request) as conn:
         try:
@@ -240,11 +280,24 @@ async def _list_sessions(request: Request) -> Response:
 
         store = AgentSessionStore(conn)
         if query:
-            matches = await store.search_for_account(principal.account_id, query, sort=sort)
+            matches = await store.search_for_account(
+                principal.account_id,
+                query,
+                sort=sort,
+                scope=scope_name,
+                workspace=workspace,
+                machine=machine,
+            )
         else:
             matches = [
                 (row, "")
-                for row in await store.list_for_account(principal.account_id, sort=sort)
+                for row in await store.list_for_account(
+                    principal.account_id,
+                    sort=sort,
+                    scope=scope_name,
+                    workspace=workspace,
+                    machine=machine,
+                )
             ]
 
     return JSONResponse(
@@ -310,6 +363,11 @@ async def _active(request: Request) -> Response:
 
     from starlette.responses import JSONResponse
 
+    scope = _read_scope(request)
+    if scope is None:
+        return JSONResponse({"error": "invalid_request"}, status_code=400)
+    scope_name, workspace, machine = scope
+
     services = services_of(request)
 
     async with connection(request) as conn:
@@ -332,7 +390,12 @@ async def _active(request: Request) -> Response:
         cutoff = datetime.now(UTC) - window
         rows = list(
             await store.active_for_account(
-                principal.account_id, cutoff=cutoff, running=tuple(live)
+                principal.account_id,
+                cutoff=cutoff,
+                running=tuple(live),
+                scope=scope_name,
+                workspace=workspace,
+                machine=machine,
             )
         )
 
