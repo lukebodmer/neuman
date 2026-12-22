@@ -323,6 +323,94 @@ async def test_tool_results_project_with_their_call_id():
     assert history[-1] == {"role": "tool", "tool_call_id": "c1", "content": "data"}
 
 
+async def test_the_model_sees_a_canvas_document_for_one_replay_then_it_is_masked():
+    """N237: a masked argument in the next step read as the model's own input."""
+
+    from neuman_server.decision.harness.projection import CANVAS_HTML_MASK
+
+    repository = FakeEvents()
+    html = "<!DOCTYPE html><html><body>board</body></html>"
+    arguments = json.dumps({"action": "show", "title": "Board", "html": html})
+    call = {
+        "id": "c1",
+        "type": "function",
+        "function": {"name": "canvas", "arguments": arguments},
+    }
+    await _log(repository, "user_message", {"content": "show a board"})
+    await _log(
+        repository,
+        "response_final",
+        {"message": {"content": "", "tool_calls": [call]}},
+    )
+    await _log(
+        repository,
+        "tool_result",
+        {
+            "tool_call_id": "c1",
+            "name": "canvas",
+            "content": 'Canvas "Board" is showing, revision 1.',
+        },
+    )
+
+    # The request right after the show carries what the model actually sent.
+    history = project(await repository.read("s1"))
+    assert json.loads(history[1]["tool_calls"][0]["function"]["arguments"])["html"] == html
+
+    # A reader never needs the document in its projection, even then.
+    display = project(await repository.read("s1"), for_display=True)
+    display_args = json.loads(display[1]["tool_calls"][0]["function"]["arguments"])
+    assert display_args["html"] == CANVAS_HTML_MASK
+
+    # Once the model has replied again, the show has had its one replay.
+    await _log(repository, "response_final", {"message": {"content": "Shown."}})
+    later = project(await repository.read("s1"))
+    masked = json.loads(later[1]["tool_calls"][0]["function"]["arguments"])
+    assert masked["html"] == CANVAS_HTML_MASK
+
+
+async def test_earlier_canvas_revisions_are_masked_while_the_newest_keeps_its_html():
+    from neuman_server.decision.harness.projection import CANVAS_HTML_MASK
+
+    repository = FakeEvents()
+
+    def canvas_call(call_id, html):
+        return {
+            "id": call_id,
+            "type": "function",
+            "function": {
+                "name": "canvas",
+                "arguments": json.dumps({"action": "show", "title": "Board", "html": html}),
+            },
+        }
+
+    await _log(
+        repository,
+        "response_final",
+        {"message": {"content": "", "tool_calls": [canvas_call("c1", "<p>one</p>")]}},
+    )
+    await _log(
+        repository,
+        "tool_result",
+        {"tool_call_id": "c1", "name": "canvas", "content": "revision 1"},
+    )
+    await _log(
+        repository,
+        "response_final",
+        {"message": {"content": "", "tool_calls": [canvas_call("c2", "<p>two</p>")]}},
+    )
+    await _log(
+        repository,
+        "tool_result",
+        {"tool_call_id": "c2", "name": "canvas", "content": "revision 2"},
+    )
+
+    history = project(await repository.read("s1"))
+    first = json.loads(history[0]["tool_calls"][0]["function"]["arguments"])
+    second = json.loads(history[2]["tool_calls"][0]["function"]["arguments"])
+    assert first["html"] == CANVAS_HTML_MASK
+    assert second["html"] == "<p>two</p>"
+
+
 async def test_the_model_never_sees_a_results_structured_half():
     """The default projection builds the model's context and nothing more.
 

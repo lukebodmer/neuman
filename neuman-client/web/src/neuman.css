@@ -94,7 +94,8 @@
   }
   /* A grouping element, not a box: in the chat workspace its children are the
      grid items above and it must not become one itself. The Tasks workspace
-     turns it into the card that holds the task's conversation (D167). */
+     turns it into the card that holds the task's conversation (D167), and the
+     Security workspace turns it into the card beneath its dashboard (D168). */
   #chat-surface { display: contents; }
   /* The canvas is a floating window, not a grid track (D165). While it is open
      on a wide window the body reserves a lane on the right, which keeps the

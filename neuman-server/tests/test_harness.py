@@ -1381,6 +1381,40 @@ def test_task_context_is_its_own_prompt_section():
     assert "task" not in [source for source, _ in without]
 
 
+def test_workspace_context_is_its_own_prompt_section():
+    """D168: a workspace chat adds its client snapshot between task and working,
+    and an ordinary chat has no empty section in its place."""
+
+    from neuman_server.decision.harness.prompt import prompt_sections, system_prompt
+
+    policy = EffectivePolicy()
+    arguments = {
+        "user": "alice",
+        "machine": "ernest",
+        "tools": [],
+        "workspace_context": "WORKSPACE-TEXT",
+    }
+    sections = prompt_sections(policy, **arguments)
+    assert [source for source, _ in sections] == [
+        "identity",
+        "untrusted",
+        "operator",
+        "account",
+        "project",
+        "workspace",
+        "working",
+        "reach",
+        "tools",
+    ]
+    assert dict(sections)["workspace"] == ["WORKSPACE-TEXT", ""]
+    assert "WORKSPACE-TEXT" in system_prompt(policy, **arguments)
+
+    without = prompt_sections(
+        policy, **{key: value for key, value in arguments.items() if key != "workspace_context"}
+    )
+    assert "workspace" not in [source for source, _ in without]
+
+
 def test_the_identity_sentence_carries_the_configured_name():
     """A rename is voice, not authority, but it has to reach the prompt (D82).
 

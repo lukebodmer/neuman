@@ -5080,10 +5080,14 @@ Final until explicitly reversed here, with a new entry.
   and records the call, and the result carries only `revision`, `title`,
   `interactive`, `assets` and `present`. There is no canvas table. The tool
   call is the record, a fork inherits it with the rest of the history, and a
-  purge removes it with the session. Every projection and every browser frame
-  masks the HTML; `canvas action="read"` is the way back to the source. The
-  cost: one 64 KiB document sits in the event row (bounded, and paid once), and
-  an update costs a `read` before the model can see what it is changing.
+  purge removes it with the session. Every display projection and every browser
+  frame masks the HTML; `canvas action="read"` is the way back to the source.
+  The model's projection keeps the newest canvas call's HTML for its single
+  replay and masks it and every earlier revision afterwards (N237), because a
+  placeholder in the model's own arguments reads as text it sent. The cost: one
+  64 KiB document sits in the event row (bounded, and paid once), the request
+  after a show pays it once more, and an update in a later turn costs a `read`
+  before the model can see what it is changing.
 
   **The client's handshake is a presentation set for a server-native tool.**
   `canvas` is answered by the core, so `ToolHost.names()` cannot mean “runs
@@ -5525,6 +5529,37 @@ Final until explicitly reversed here, with a new entry.
   the find-before-create and leave an extra empty session, which the newest-row
   lookup then hides. There is still one chat per task only by convention, not by
   a uniqueness constraint.
+
+- **D168 — A workspace chat is an ordinary session anchored to a client
+  workspace.** The Security workspace puts the real chat beneath its dashboard
+  the way Tasks does beneath a task (D167): the client borrows `#log`, `#queued`
+  and `#context` in a bounded card when `body.workspace-security.security-chat`
+  is set. The server creates or returns one ordinary session per account,
+  workspace and computer, anchored by nullable `agent_sessions.workspace` and
+  `workspace_machine` (a CHECK keeps them set together or both null). The
+  computer is part of the key because the Security extension's reports live in
+  that computer's data directory and the branch's tools run there; a chat about
+  one computer's reports must not run scans on another. The session starts
+  narrowed to `net_scan`, `vuln_scan` and `session_query` (a selection, never a
+  grant) and appears in Chat under the workspace's title. The Security view adds
+  a slim card head (report count and freshness, **Open in Chat**, collapse),
+  suggested questions, in-place finding details with **Ask Neuman about this**,
+  and dashboard buttons and scan hints that fill the shared composer instead of
+  switching workspaces. The prompt is rebuilt each turn: the client sends a
+  bounded snapshot of the latest reports with the message as optional
+  `workspace_context`, and the server wraps it as untrusted data in a `workspace`
+  prompt section; the core never reads the client's data directory, and a
+  missing snapshot is named as such. **Why:** the dashboard and the question
+  about it belong on one screen, and the chat must stay the one harness rather
+  than fork into a second transcript or a second policy path. **Cost:** the role
+  must grant the scanner tools to use them (the chat can still answer from the
+  snapshot); the card hides the status line, attachments and canvas easel, so
+  those live in Chat; the snapshot is paid in the prompt each turn and capped at
+  32 KiB on the wire (24 KiB from the client); the Security session is visible
+  in Chat under its title; and like a task chat, concurrent opens can leave an
+  extra empty session that the newest-row lookup then hides. There is one chat
+  per account, workspace and computer only by convention, not a uniqueness
+  constraint.
 
 ## Platform ground truth
 

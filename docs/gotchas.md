@@ -5818,3 +5818,35 @@ alternative on a machine with no third-party apt source is no browser at all.
   and a long history with many revisions keeps only the last metadata, not a
   gallery. Deferred cards still call it again when opened, which is harmless
   because a same-call result preserves the previous "had a canvas" flag.
+
+### N237 — Masking the canvas HTML in the model's history made it resend the document
+- **What:** a session built a security-workspace mockup, verified it in the
+  browser, and showed it in the canvas. Revision 1 was correct and the tool
+  result said so. On the next step the model said it had "actually passed
+  placeholder text, not the full HTML", resent the document, and repeated the
+  same reasoning for four more revisions; it was streaming a sixth resend when
+  the turn was interrupted. All five logged calls carried complete documents.
+- **Cause:** `projection._assistant()` applied `_mask_canvas_call` on every
+  projection, including the history sent back to the model. Its own previous
+  canvas call therefore arrived in the next request with
+  `[canvas HTML omitted from history to save context; ...]` in the `html`
+  argument. The model read that as the argument it had sent, and the apparent
+  evidence in its own call overrode the result that said revision 1 was showing.
+  D148's "every projection masks the HTML" conflated display and frame masking
+  with the model replaying its own actions.
+- **Fix:** display projections and browser frames still mask every canvas call.
+  The model projection keeps the newest assistant message's canvas HTML for the
+  single request that replays it, then masks it and every older call in
+  `_mask_stale_canvas_calls`; the placeholder now says the document was sent in
+  full and the call succeeded, so a later turn reading it is not misled. A
+  regression test pins the one-replay model view, the masked display view, the
+  later-reply view and the older-revision view.
+- **The lesson:** never rewrite a model's own past tool-call arguments into
+  text that looks like something it might have sent. The model reads its
+  history as evidence of what it did; a placeholder inside its own arguments is
+  indistinguishable from a mistake it made. Mask at an age boundary instead,
+  and say plainly that the call succeeded.
+- **The cost:** the request immediately after each `show` carries the document
+  again (up to 64 KiB), and a later update pays a `read`; in exchange the
+  document is bounded to one request and one revision, not accumulated in
+  every remaining request.

@@ -148,6 +148,11 @@ SCHEMA = json.loads(r"""
     },
     "type": {
      "const": "message"
+    },
+    "workspace_context": {
+     "description": "Optional snapshot of an extension workspace's local data, supplied by the client for this turn (D168). Honored only on a session anchored to a workspace; the core wraps it as untrusted data in the prompt. Bounded like every inbound string that reaches a model request.",
+     "maxLength": 32768,
+     "type": "string"
     }
    },
    "required": [

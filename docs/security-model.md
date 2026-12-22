@@ -114,6 +114,7 @@ hold.
 | Extension bundles | the archive's files are hashed into one digest and signed with Ed25519; each half verifies it at install and at load, and the signing key must be in that machine's own trust list (or be pinned by its deployment) before it is installed | the server never carries a bundle to a client, and a client never loads a manifest from the server; installing a bundle is trusting its publisher like any installed program [^extensions] |
 | Extension agreement | the hello (shape 3) carries each extension tool's manifest SHA-256; the core advertises a tool only when the digest equals its own manifest's | the core never advertises an extension tool the client cannot prove it has; an older client without `tool_digests` is offered none |
 | Extension workspaces | the `[workspace]` declaration names an id, title, client-owned renderer and gating toolkit; the client renders the extension's data directory, which is outside the bundle so the digest stays valid (D151, D158). The Security workspace is the Security extension's workspace | no extension code runs in the page, and no extension can alter the client UI or the chat page's CSP |
+| Workspace chat snapshot | the Security workspace client sends a bounded snapshot of its own report files with each turn as `workspace_context`; the prompt wraps it as untrusted data in a `workspace` section, and the server ignores it on a session not anchored to a workspace (D168) | the snapshot stays prompt data only — no policy, tool, approval or reach decision reads it, and the core never opens the client's extension data directory |
 | Administration workspace | Manage Neuman is a workspace in the same window, shown only when `/api/me` names an administrator; every `/api/admin` route still re-checks the administrator group | hiding the workspace is UX only; no admin read or write trusts it |
 | An agent step stays inside its envelope | the authoring check and the run-time `intersect` are the same rules; `policy_for` returns the intersection, resolved to the run's own directory, on every step; a `critical` call is denied before the approval wait | the envelope is never cached across a policy change, and an agent step never falls back to the account's whole policy (D93) |
 | A model cannot choose a task's commands | a run step's argv, working directory and timeout are stored at authoring and quoted by the server; inputs reach it only as environment variables; the authoring check refuses an agent step whose write paths overlap the workspace, a run step's working directory or program, and refuses `shell`/`python` in an agent step a run step follows | no agent step can write where a later run step's program or working directory lies, and no input is spliced into a command line (D96) |
@@ -341,6 +342,12 @@ more.
   only validates a draft against the same contract and live policy a save would;
   the draft opens in the editor and the person's Save through the task route is
   still the mutation (D167).
+- **A workspace chat's snapshot is data, never an instruction.** The Security
+  workspace chat sends a bounded snapshot of the client's own report files with
+  each turn; the server wraps it as untrusted data in the prompt and ignores it
+  for any session not anchored to a workspace. It confers no reach: scans and
+  every other tool still pass the capability gate and approvals on the acting
+  machine (D168).
 - **Browsing uses the client's own browser.** A Neuman-owned profile is the
   default; copying the person's own profile, with their signed-in sessions, is
   an explicit opt-in (D31). Opening a local mockup takes a path argument, not a

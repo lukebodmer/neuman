@@ -132,6 +132,10 @@ class FakeAgentSessionRow:
     task_run_id: str | None = None
     # The task an ordinary conversation is anchored to (D167).
     task_id: str | None = None
+    # The extension workspace an ordinary conversation is anchored to, and the
+    # computer whose workspace data it is about (D168).
+    workspace: str | None = None
+    workspace_machine: str | None = None
 
 
 @dataclass
@@ -304,6 +308,8 @@ class FakeAgentSessions:
         machine: str,
         task_run_id: str | None = None,
         task_id: str | None = None,
+        workspace: str | None = None,
+        workspace_machine: str | None = None,
     ):
         row = FakeAgentSessionRow(
             id=uuid.uuid4().hex,
@@ -311,6 +317,8 @@ class FakeAgentSessions:
             title=title,
             task_run_id=task_run_id,
             task_id=task_id,
+            workspace=workspace,
+            workspace_machine=workspace_machine,
         )
         self.rows[row.id] = row
         branch = FakeBranchRow(id=uuid.uuid4().hex, session_id=row.id, machine=machine)
@@ -328,6 +336,19 @@ class FakeAgentSessions:
             for row in self.rows.values()
             if row.account_id == account_id
             and row.task_id == task_id
+            and row.removed_at is None
+            and not row.task_run_id
+        ]
+        matches.sort(key=lambda row: row.created_at, reverse=True)
+        return matches[0] if matches else None
+
+    async def find_for_workspace(self, account_id: str, workspace: str, machine: str):
+        matches = [
+            row
+            for row in self.rows.values()
+            if row.account_id == account_id
+            and row.workspace == workspace
+            and row.workspace_machine == machine
             and row.removed_at is None
             and not row.task_run_id
         ]

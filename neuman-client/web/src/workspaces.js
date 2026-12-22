@@ -90,6 +90,11 @@ function workspaceActivate(name) {
   // while another workspace activates would be a class with no visual effect
   // that reappears as a surprise on the next Tasks visit (D167).
   if (name !== "tasks") document.body.classList.remove("task-chat");
+  // The Security workspace's chat card is the same kind of state (D168).
+  if (name !== "security") {
+    if (typeof securityChatDetach === "function") securityChatDetach();
+    else document.body.classList.remove("security-chat", "security-chat-folded");
+  }
 
   for (const [id, item] of Object.entries(WORKSPACES)) {
     const list = $(item.list);

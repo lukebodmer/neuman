@@ -119,6 +119,11 @@
           "type": "string",
           "minLength": 1,
           "description": "How hard the model should think on this turn, as one of the levels its catalog entry declares. Per-turn and chosen by the user, like `auto_accept` and unlike the window or the costs -- the same question asked twice in one session can deserve different answers.\n\nOmitted means the model's declared default. A level the model does not declare is refused by name rather than forwarded: a provider's own error for an unknown effort string arrives mid-turn, after the tokens are spent."
+        },
+        "workspace_context": {
+          "type": "string",
+          "maxLength": 32768,
+          "description": "Optional snapshot of an extension workspace's local data, supplied by the client for this turn (D168). Honored only on a session anchored to a workspace; the core wraps it as untrusted data in the prompt. Bounded like every inbound string that reaches a model request."
         }
       }
     },

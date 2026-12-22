@@ -173,6 +173,7 @@ def prompt_sections(
     account_prompt: str | None = None,
     project_context: str | None = None,
     task_context: str | None = None,
+    workspace_context: str | None = None,
     expanded_read: list[str] | None = None,
     expanded_write: list[str] | None = None,
 ) -> list[tuple[str, list[str]]]:
@@ -460,6 +461,12 @@ def prompt_sections(
     # only be context about nothing.
     if task_context and task_context.strip():
         sections.append(("task", [task_context.strip(), ""]))
+    # A workspace chat adds what its workspace sent for this turn (D168): the
+    # Security dashboard's report snapshot, wrapped as untrusted data by the
+    # caller. Named apart from the task record because it comes from the client
+    # machine rather than a database row, and absent on an ordinary chat.
+    if workspace_context and workspace_context.strip():
+        sections.append(("workspace", [workspace_context.strip(), ""]))
     sections.extend(
         [
             ("working", working_section),
@@ -486,6 +493,7 @@ def system_prompt(
     account_prompt: str | None = None,
     project_context: str | None = None,
     task_context: str | None = None,
+    workspace_context: str | None = None,
     expanded_read: list[str] | None = None,
     expanded_write: list[str] | None = None,
 ) -> str:
@@ -514,6 +522,7 @@ def system_prompt(
             account_prompt=account_prompt,
             project_context=project_context,
             task_context=task_context,
+            workspace_context=workspace_context,
             expanded_read=expanded_read,
             expanded_write=expanded_write,
         )
@@ -540,6 +549,7 @@ def build_request(
     account_prompt: str | None = None,
     project_context: str | None = None,
     task_context: str | None = None,
+    workspace_context: str | None = None,
     expanded_read: list[str] | None = None,
     expanded_write: list[str] | None = None,
     tool_selection: list[str] | tuple[str, ...] | None = None,
@@ -577,6 +587,7 @@ def build_request(
                     account_prompt=account_prompt,
                     project_context=project_context,
                     task_context=task_context,
+                    workspace_context=workspace_context,
                     expanded_read=expanded_read,
                     expanded_write=expanded_write,
                 ),

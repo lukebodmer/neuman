@@ -79,12 +79,17 @@
 .ext-aside { margin-left: auto; color: var(--dim); font-size: 12px; }
 
 .ext-findings { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.finding-item { border-top: 1px solid var(--line); }
+.finding-item:first-child { border-top: 0; }
 .ext-finding {
   display: grid; grid-template-columns: 62px minmax(0, 1fr) minmax(0, auto); gap: 12px;
-  align-items: center; padding: 11px 14px; border-top: 1px solid var(--line);
+  align-items: center; padding: 11px 14px; cursor: pointer;
 }
-.ext-finding:first-child { border-top: 0; }
 .ext-finding:hover { background: var(--hover); }
+.ext-finding:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.finding-item.open > .ext-finding {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
 .ext-finding-main { min-width: 0; }
 .ext-finding-title { font-weight: 550; font-size: 13px; overflow-wrap: anywhere; }
 .ext-finding-meta { color: var(--dim); font-size: 11.5px; margin-top: 2px; overflow-wrap: anywhere; }
@@ -108,6 +113,27 @@
   background: color-mix(in srgb, var(--warn) 12%, transparent);
 }
 .ext-sev.low, .ext-sev.info { color: var(--dim); background: var(--surface-inset); }
+/* A finding opens in place to its report facts and the door into the chat
+   (D168): asking about one should not make the person retype what they clicked. */
+.finding-detail {
+  display: none; padding: 0 14px 12px 88px; color: var(--dim); font-size: 12px;
+  line-height: 1.5;
+}
+.finding-item.open .finding-detail { display: block; }
+.finding-facts { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; }
+.finding-fact { display: flex; flex-wrap: wrap; gap: 2px 8px; }
+.finding-fact span { flex: none; }
+.finding-fact b { color: var(--text); font-weight: 500; overflow-wrap: anywhere; }
+.finding-fact code {
+  font-family: ui-monospace, monospace; font-size: 11.5px; color: var(--work);
+  overflow-wrap: anywhere;
+}
+.ask-btn {
+  font: inherit; font-size: 11.5px; padding: 3px 9px; border-radius: 6px;
+  color: var(--accent); background: var(--tint-accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line));
+}
+.ask-btn:hover { background: var(--tint-accent-hover); }
 .ext-more {
   display: block; width: 100%; text-align: left; padding: 9px 14px;
   border: 0; border-top: 1px solid var(--line); border-radius: 0;
@@ -193,6 +219,14 @@
   color: var(--dim); font-size: 11.5px; line-height: 1.5;
 }
 .ext-hint code { font-family: ui-monospace, monospace; font-size: 11px; color: var(--work); }
+/* A command the hint offers is a control: pressing it puts the sentence in the
+   composer below instead of sending the person hunting for the words (D168). */
+button.ext-prompt {
+  font-family: ui-monospace, monospace; font-size: 11px; color: var(--work);
+  background: none; border: 0; border-bottom: 1px dashed var(--line);
+  border-radius: 0; padding: 0 0 1px; line-height: inherit; cursor: pointer;
+}
+button.ext-prompt:hover { color: var(--accent); border-bottom-color: var(--accent); }
 
 .ext-raw { border-top: 1px solid var(--line); padding-top: 10px; }
 .ext-raw summary { cursor: pointer; color: var(--dim); font-size: 12px; }
@@ -201,6 +235,142 @@
 .ext-raw-file h3 { margin: 0 0 6px; font-size: 12px; color: var(--dim); font-weight: 500; }
 .ext-raw-file pre { white-space: pre-wrap; word-break: break-word; font-size: 11.5px; }
 
+/* -- the security chat card (D168) -------------------------------------------
+   The same pattern as the task chat (D167): the dashboard keeps the page and
+   the chat window's own `#log`, `#queued` and `#context` move into a bounded
+   card beneath it when `body.workspace-security.security-chat` is set. The
+   card's header and suggested prompts are this view's own chrome; framing,
+   streaming, tool cards and the composer stay the shared chat window's. */
+
+#security-chat-head, #security-prompts { display: none; }
+
+body.workspace-security.security-chat,
+body.workspace-security.security-chat.drafting {
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-areas: "dash" "banner" "chat";
+}
+body.workspace-security.security-chat .workspace-extension-view { grid-area: dash; }
+body.workspace-security.security-chat #link-banner { grid-area: banner; }
+body.workspace-security.security-chat #chat-surface {
+  grid-area: chat;
+  display: flex;
+  flex-direction: column;
+  width: calc(100% - 32px);
+  max-width: 78ch;
+  max-height: min(44vh, 390px);
+  min-height: 0;
+  margin: 0 auto 12px;
+  background: var(--float-panel);
+  border: 1px solid var(--float-edge);
+  border-radius: var(--float-radius);
+  box-shadow: var(--card-shadow);
+  backdrop-filter: blur(16px) saturate(1.12);
+  transition: border-color 120ms ease-out;
+  /* The composer's choosers open upward out of this card. */
+  overflow: visible;
+}
+body.workspace-security.security-chat #chat-surface:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+body.workspace-security.security-chat #security-chat-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+}
+.security-chat-mark {
+  width: 22px; height: 22px; flex: none; display: grid; place-items: center;
+  border-radius: 6px; color: var(--accent); background: var(--tint-accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line));
+}
+.security-chat-mark svg { width: 13px; height: 13px; }
+.security-chat-title { font-size: 12px; font-weight: 600; letter-spacing: 0.01em; white-space: nowrap; }
+.security-chat-context {
+  display: inline-flex; align-items: center; min-width: 0; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap;
+  font-size: 10.5px; color: var(--dim); padding: 2px 7px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface-inset);
+}
+.security-chat-sp { flex: 1; }
+.security-chat-head-btn {
+  flex: none; display: inline-flex; align-items: center; gap: 5px;
+  font: inherit; font-size: 11.5px; color: var(--dim); background: none;
+  border: 1px solid transparent; border-radius: 6px; padding: 3px 6px;
+}
+.security-chat-head-btn:hover {
+  color: var(--accent); border-color: var(--line); background: var(--hover);
+}
+.security-chat-head-btn svg { width: 12px; height: 12px; }
+.security-chat-fold svg { width: 14px; height: 14px; transition: transform 0.16s ease; }
+body.workspace-security.security-chat #security-prompts {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  padding: 0 12px 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+#security-prompts::-webkit-scrollbar { display: none; }
+.security-prompt {
+  flex: none; font: inherit; font-size: 11.5px; padding: 4px 9px; border-radius: 999px;
+  border: 1px solid var(--line); background: transparent; color: var(--dim);
+  white-space: nowrap;
+}
+.security-prompt:hover {
+  color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: var(--tint-accent);
+}
+body.workspace-security.security-chat #log {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto;
+  padding: 10px 14px 6px; gap: 8px;
+}
+body.workspace-security.security-chat #log > .tail-reserve { margin-top: -8px; }
+body.workspace-security.security-chat #queued {
+  flex: none; width: auto; max-width: none; margin: 0; padding: 0 14px 6px;
+}
+body.workspace-security.security-chat #context {
+  flex: none; width: auto; max-width: none; margin: 0;
+  background: transparent; border: 0;
+  border-radius: 0 0 calc(var(--float-radius) - 1px) calc(var(--float-radius) - 1px);
+  box-shadow: none; backdrop-filter: none;
+}
+body.workspace-security.security-chat #context:focus-within { border-color: transparent; }
+body.workspace-security.security-chat #composer-row {
+  padding: 8px 8px 8px 12px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+}
+body.workspace-security.security-chat #input { font-size: 13.5px; }
+/* A security chat is a conversation about the reports: the model/tool/cwd
+   status line, attachments and the canvas easel are Chat's chrome, not this
+   card's. The controls stay in the DOM because the shared composer reads its
+   model value from them; only presentation is narrower. */
+body.workspace-security.security-chat #attach,
+body.workspace-security.security-chat #status,
+body.workspace-security.security-chat #canvas-launcher { display: none !important; }
+/* Collapsing hides the transcript and suggestions, leaving a slim bar for
+   another question — the dashboard gets the height back. */
+body.workspace-security.security-chat.security-chat-folded #log,
+body.workspace-security.security-chat.security-chat-folded #security-prompts {
+  display: none !important;
+}
+body.workspace-security.security-chat.security-chat-folded #chat-surface { max-height: none; }
+body.workspace-security.security-chat.security-chat-folded .security-chat-fold svg {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .security-chat-fold svg, body.workspace-security.security-chat #chat-surface { transition: none; }
+}
+
+@media (max-width: 899px) {
+  body.workspace-security.security-chat #chat-surface {
+    width: calc(100% - 24px);
+    max-height: 46vh;
+  }
+}
+
 @media (max-width: 900px) {
   .ext-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ext-stat:nth-child(3) { border-left: 0; border-top: 1px solid var(--line); }
@@ -208,6 +378,7 @@
   .ext-dash-grid { grid-template-columns: 1fr; }
   .ext-finding-target { display: none; }
   .ext-finding { grid-template-columns: 62px minmax(0, 1fr); }
+  .finding-detail { padding-left: 14px; }
   .ext-device { grid-template-columns: minmax(0, 1fr) auto; }
   .ext-ports { grid-column: 1 / -1; }
 }

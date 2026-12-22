@@ -170,6 +170,11 @@ class AgentSessionRow:
     # every listing; the anchor only tells the task view and the turn's prompt
     # what the conversation is about (D167).
     task_id: str | None = None
+    # The extension workspace this conversation is anchored to, and the
+    # computer whose workspace data it is about (D168). Both null on an
+    # ordinary chat; set together on a workspace chat.
+    workspace: str | None = None
+    workspace_machine: str | None = None
 
     @classmethod
     def of(cls, row: dict[str, Any]) -> AgentSessionRow:
@@ -188,6 +193,8 @@ class AgentSessionRow:
             unread=bool(row.get("unread")),
             task_run_id=row.get("task_run_id"),
             task_id=row.get("task_id"),
+            workspace=row.get("workspace"),
+            workspace_machine=row.get("workspace_machine"),
         )
 
 
@@ -294,6 +301,8 @@ class AgentSessionStore:
         machine: str,
         task_run_id: str | None = None,
         task_id: str | None = None,
+        workspace: str | None = None,
+        workspace_machine: str | None = None,
     ) -> tuple[AgentSessionRow, BranchRow]:
         """Create a session and its root branch, together.
 
@@ -312,6 +321,11 @@ class AgentSessionStore:
         `task_id` anchors an ordinary conversation to a task in the Tasks
         workspace (D167). It is never set beside `task_run_id`: one is a
         conversation about a task, the other is a step inside its run.
+
+        `workspace` and `workspace_machine` anchor an ordinary conversation to
+        an extension-contributed workspace on one computer (D168). They are set
+        together or both left null, and are never set beside `task_id` or
+        `task_run_id`: a session is a chat about one thing.
         """
 
         session_id = uuid.uuid4().hex
@@ -319,11 +333,21 @@ class AgentSessionStore:
         async with self._conn.transaction():
             cursor = await self._conn.execute(
                 """
-                INSERT INTO agent_sessions (id, account_id, title, task_run_id, task_id)
-                VALUES (%s, %s, %s, %s, %s)
+                INSERT INTO agent_sessions
+                    (id, account_id, title, task_run_id, task_id,
+                     workspace, workspace_machine)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
                 RETURNING *
                 """,
-                (session_id, account_id, title, task_run_id, task_id),
+                (
+                    session_id,
+                    account_id,
+                    title,
+                    task_run_id,
+                    task_id,
+                    workspace,
+                    workspace_machine,
+                ),
             )
             session = AgentSessionRow.of(await cursor.fetchone())
             cursor = await self._conn.execute(
@@ -363,6 +387,31 @@ class AgentSessionStore:
              LIMIT 1
             """,
             (task_id, account_id),
+        )
+        row = await cursor.fetchone()
+        return AgentSessionRow.of(row) if row else None
+
+    async def find_for_workspace(
+        self, account_id: str, workspace: str, machine: str
+    ) -> AgentSessionRow | None:
+        """The visible workspace chat for this account, workspace and computer.
+
+        Newest first for the same reason `find_for_task` is: the create route
+        checks then inserts, so two windows opening the workspace together can
+        leave two rows, and the newest keeps both windows on one conversation.
+        The machine is part of the key because the workspace's reports live on
+        that computer and the branch's tools run there (D168).
+        """
+
+        cursor = await self._conn.execute(
+            """
+            SELECT * FROM agent_sessions
+             WHERE workspace = %s AND workspace_machine = %s AND account_id = %s
+               AND removed_at IS NULL AND task_run_id IS NULL
+             ORDER BY created_at DESC, id
+             LIMIT 1
+            """,
+            (workspace, machine, account_id),
         )
         row = await cursor.fetchone()
         return AgentSessionRow.of(row) if row else None

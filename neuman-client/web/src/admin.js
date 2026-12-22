@@ -5800,6 +5800,7 @@ const PROMPT_SOURCES = {
   account: "Account — the person's own instructions",
   project: "Project — AGENTS.md in the working directory",
   task: "Task — the task this conversation is about (Tasks workspace chats)",
+  workspace: "Workspace — data the client sent with this turn (Security workspace chat)",
   reach: "Composed — what this account can reach",
   tools: "Composed — the tools offered and the approval mode",
 };

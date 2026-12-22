@@ -2290,6 +2290,7 @@ function showLogin(message) {
   // before it exists.
   if (typeof tasksSignedOut === "function") tasksSignedOut();
   if (typeof extensionsSignedOut === "function") extensionsSignedOut();
+  if (typeof securitySignedOut === "function") securitySignedOut();
   if (typeof workspaceActivate === "function") workspaceActivate("chat");
   // The poll goes with the account: the rows it holds are one person's work, and
   // the next to sign in must not be shown them even for the four seconds before
@@ -6348,10 +6349,31 @@ function turnFrame(view, content) {
   return frame;
 }
 
+// An extension workspace chat attaches a snapshot of its local data to each
+// turn (D168). The provider belongs to the workspace renderer, because only
+// the client can read its extension data directory; a workspace with no
+// provider, or an ordinary chat, sends the frame unchanged. The snapshot is
+// optional context for the model, so a failed local read never blocks a
+// message from being sent.
+async function attachWorkspaceContext(frame, view) {
+  if (!frame || !view) return frame;
+  const session = sessions.get(view.sessionId) || view.session || null;
+  const workspace = session && session.workspace;
+  if (!workspace || typeof window.workspaceTurnContext !== "function") return frame;
+  try {
+    const context = await window.workspaceTurnContext(workspace);
+    if (typeof context === "string" && context) frame.workspace_context = context;
+  } catch {
+    // No snapshot this turn; the prompt says so and the message still goes.
+  }
+  return frame;
+}
+
 async function sendEdited(view, content) {
   if (!view || view.running) return false;
   const frame = turnFrame(view, content);
   if (!frame) return false;
+  await attachWorkspaceContext(frame, view);
   markTurnStarted(view);
   if (!(await ensureSocket(view))) {
     markTurnFailed(view);
@@ -6447,7 +6469,11 @@ function paintComposerMode() {
   // in it is the reader's, and switching views must not destroy it.
   const editing = Boolean(currentView && currentView.editing);
   $("input").disabled = editing;
-  $("input").placeholder = editing ? "Finish editing above…" : composerPlaceholder;
+  $("input").placeholder = editing
+    ? "Finish editing above…"
+    : document.body.classList.contains("security-chat")
+      ? "Ask about these reports…  (Enter to send, Shift+Enter for a newline)"
+      : composerPlaceholder;
   $("composer").classList.toggle("editing", editing);
   $("send").classList.toggle("hidden", editing);
   // Full strength only when there is something to act on. Send is an icon
@@ -13085,6 +13111,7 @@ async function submit() {
     markTurnFailed(view);
     return;
   }
+  await attachWorkspaceContext(frame, view);
 
   if (!send(frame, view)) {
     // A send that never left must not leave Stop live over a turn that is not

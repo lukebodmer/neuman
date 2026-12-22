@@ -35,6 +35,12 @@ from ...decision.policy.fragments import AUTO_ACCEPT_MODES, auto_accept_rank
 from ...decision.policy.ops import preview_policy
 from ...decision.policy.paths import attachable, expand_paths, within_reach
 from ..tasks import TASK_CHAT_TOOLS
+from ..workspace_chat import (
+    RESERVED_WORKSPACES,
+    WORKSPACE_ID,
+    workspace_chat_title,
+    workspace_chat_tools,
+)
 from .deps import (
     Unauthorized,
     connection,
@@ -132,6 +138,10 @@ def _session_json(row: Any, *, snippet: str = "") -> dict[str, Any]:
         # the session it opened, and to find the row after another window
         # created it (D167).
         "task_id": getattr(row, "task_id", None),
+        # The extension workspace the conversation is anchored to; null for an
+        # ordinary chat (D168). The client uses it to attach its workspace's
+        # local data snapshot to each turn.
+        "workspace": getattr(row, "workspace", None),
     }
     # Only when searching, and only when the match was in the conversation: a
     # title-only hit has no fragment to show and an empty string would render as
@@ -411,6 +421,20 @@ async def _create_session(request: Request) -> Response:
             return JSONResponse({"error": "invalid_request"}, status_code=400)
         task_id = raw_task.strip() if isinstance(raw_task, str) else None
 
+        raw_workspace = body.get("workspace") if isinstance(body, dict) else None
+        if raw_workspace is not None:
+            if not isinstance(raw_workspace, str) or not raw_workspace.strip():
+                return JSONResponse({"error": "invalid_request"}, status_code=400)
+            raw_workspace = raw_workspace.strip()
+            if (
+                not WORKSPACE_ID.fullmatch(raw_workspace)
+                or raw_workspace in RESERVED_WORKSPACES
+            ):
+                return JSONResponse({"error": "invalid_request"}, status_code=400)
+            if task_id is not None:
+                return JSONResponse({"error": "invalid_request"}, status_code=400)
+        workspace = raw_workspace
+
         # Where the conversation starts, and it is not optional. The window names
         # the machine — its own by default, but another it is granted is equally
         # a valid answer (D118) — and a window that cannot name one gets no
@@ -482,16 +506,42 @@ async def _create_session(request: Request) -> Response:
                         }
                     )
 
+        if workspace is not None:
+            # A workspace chat is get-or-created per account, workspace and
+            # computer: the extension's data lives on that computer and the
+            # branch's tools run there (D168). The newest row wins if two
+            # windows raced, exactly as for a task chat (D167).
+            sessions = AgentSessionStore(conn)
+            existing = await sessions.find_for_workspace(
+                principal.account_id, workspace, machine
+            )
+            if existing is not None:
+                branch = await BranchStore(conn).open_for_session(existing.id)
+                if branch is not None:
+                    return JSONResponse(
+                        {
+                            **_session_json(replace(existing, open_branch_id=branch.id)),
+                            "branch": _branch_json(branch),
+                        }
+                    )
+
         if title is None and task is not None:
             # The task's name is the conversation's name until the person
             # renames it, so the Chat workspace row reads as what it is about.
             title = task.name
+        elif title is None and workspace is not None:
+            # Same idea for a workspace chat: the row says which workspace it
+            # is about until the person renames it. The client sends the
+            # extension's title when it has one, so this is the fallback.
+            title = workspace_chat_title(workspace)
 
         session, branch = await AgentSessionStore(conn).create(
             account_id=principal.account_id,
             title=title,
             machine=machine,
             task_id=task_id,
+            workspace=workspace,
+            workspace_machine=machine if workspace is not None else None,
         )
         if task_id is not None:
             # A task chat starts narrowed to the tools that read the task and
@@ -500,6 +550,12 @@ async def _create_session(request: Request) -> Response:
             branches = BranchStore(conn)
             await branches.set_tool_selection(branch.id, TASK_CHAT_TOOLS)
             branch = await branches.get(branch.id) or branch
+        elif workspace is not None:
+            tools = workspace_chat_tools(workspace)
+            if tools is not None:
+                branches = BranchStore(conn)
+                await branches.set_tool_selection(branch.id, tools)
+                branch = await branches.get(branch.id) or branch
 
     # The session is the resource the caller created; its root branch rides
     # along because the socket it opens next is a branch, and a second GET to

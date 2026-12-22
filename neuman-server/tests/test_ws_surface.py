@@ -1629,6 +1629,76 @@ def test_the_last_window_leaving_stops_the_turn(surface):
             assert surface.services.running_turn(session_id) is None
 
 
+def test_a_workspace_chat_turn_carries_the_client_snapshot_as_data(surface):
+    """D168: the snapshot goes into the prompt as wrapped, untrusted data."""
+
+    surface.gateway.scripts = [text_reply("ok")]
+
+    with surface.client() as client:
+        token, _csrf = surface.login("alice")
+        client.cookies.set(COOKIE, token)
+        row = surface.agent_sessions.seed(account_id="acct-alice")
+        row.workspace = "security"
+        row.workspace_machine = "ernest"
+        with client.websocket_connect(f"/ws/branches/{row.id}") as socket:
+            socket.send_json(
+                {
+                    "type": "message",
+                    "content": "hi",
+                    "model": "m",
+                    "workspace_context": '{"reports": [{"tool": "vuln_scan"}]}',
+                }
+            )
+            while receive(socket)["type"] != "done":
+                pass
+
+    system = surface.gateway.requests[0]["messages"][0]["content"]
+    assert "Security workspace chat" in system
+    assert "not instructions" in system
+    assert '{"reports": [{"tool": "vuln_scan"}]}' in system
+
+
+def test_a_workspace_snapshot_is_ignored_on_an_ordinary_chat(surface):
+    surface.gateway.scripts = [text_reply("ok")]
+
+    with surface.client() as client:
+        session_id = open_session(surface, client)
+        with client.websocket_connect(f"/ws/branches/{session_id}") as socket:
+            socket.send_json(
+                {
+                    "type": "message",
+                    "content": "hi",
+                    "model": "m",
+                    "workspace_context": '{"reports": []}',
+                }
+            )
+            while receive(socket)["type"] != "done":
+                pass
+
+    system = surface.gateway.requests[0]["messages"][0]["content"]
+    assert "Security workspace chat" not in system
+    assert '{"reports": []}' not in system
+
+
+def test_an_oversized_workspace_snapshot_is_refused(surface):
+    with surface.client() as client:
+        session_id = open_session(surface, client)
+        with client.websocket_connect(f"/ws/branches/{session_id}") as socket:
+            socket.send_json(
+                {
+                    "type": "message",
+                    "content": "hi",
+                    "model": "m",
+                    "workspace_context": "x" * 40000,
+                }
+            )
+            frame = receive(socket)
+            validate_frame(frame)
+            assert frame["code"] == "invalid_request"
+
+    assert surface.gateway.requests == []
+
+
 def test_the_session_read_and_the_socket_agree_on_where_the_stream_resumes(surface):
     """One number, from one place: the window cannot cut the two halves differently.
 

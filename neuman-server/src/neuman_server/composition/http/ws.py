@@ -46,6 +46,7 @@ from ...decision.identity import resolve_session
 from ...decision.policy.ops import preview_policy
 from ...foundation import get_logger
 from ..tasks import task_chat_prompt, task_tool
+from ..workspace_chat import WORKSPACE_CONTEXT_MAX_CHARS, workspace_chat_prompt
 from .deps import COOKIE_NAME, machine_facts
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -346,6 +347,16 @@ async def _run_turn(
         await websocket.send_json({"type": "error", "code": "invalid_request"})
         return
 
+    # Optional workspace snapshot supplied by the client with this turn (D168).
+    # Shape-checked here like every inbound field; bounded because it is put in
+    # the prompt, and ignored on a session not anchored to a workspace.
+    raw_context = message.get("workspace_context")
+    if raw_context is not None:
+        if not isinstance(raw_context, str) or len(raw_context) > WORKSPACE_CONTEXT_MAX_CHARS:
+            await websocket.send_json({"type": "error", "code": "invalid_request"})
+            return
+    workspace_context_input = raw_context
+
     task_id: str | None = None
     async with services.database.connection() as naming:
         branches = BranchStore(naming)
@@ -375,6 +386,7 @@ async def _run_turn(
         await branches.set_model_reasoning(branch_id, model=model, reasoning=reasoning)
         session_row = await store.get(branch.session_id)
         task_id = session_row.task_id if session_row is not None else None
+        workspace = session_row.workspace if session_row is not None else None
         branch = await branches.owned_by(branch_id, principal.account_id)
         if branch is None:  # the session was purged while this turn started
             await websocket.send_json({"type": "error", "code": "not_found"})
@@ -409,6 +421,13 @@ async def _run_turn(
             account=principal.name,
             task_id=task_id,
         )
+
+    # A workspace chat's prompt carries the snapshot the client sent with this
+    # turn (D168). The client reads its own extension data directory; the core
+    # never touches it, and the snapshot is wrapped as untrusted by the builder.
+    workspace_context = None
+    if workspace is not None:
+        workspace_context = workspace_chat_prompt(workspace, workspace_context_input)
 
     settings = services.settings
 
@@ -481,6 +500,7 @@ async def _run_turn(
             attachments=list(branch.attachments),
             account_prompt=instructions,
             task_context=task_context,
+            workspace_context=workspace_context,
             reasoning=reasoning,
             approval=branch.approval,
             tool_selection=branch.tool_selection,

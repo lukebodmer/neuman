@@ -73,6 +73,12 @@ def project(
     thinking goes back only in the dialect that asks for it (`reasoning` is
     deliberately *not* the provider's `reasoning_content`).
 
+    A canvas document is the exception to the model not seeing its own edits:
+    the newest assistant message keeps the real HTML for the one request that
+    replays it, because a placeholder there reads as a document the model sent
+    (N237); every older call is masked (D148). A display projection masks every
+    canvas call.
+
     Opt-in rather than always-on so the model path cannot acquire these by
     accident: `loop.py` calls this to build a request, and anything extra here
     would land in the provider payload (D20).
@@ -411,6 +417,7 @@ def project(
         # including any that arrived through a compaction snapshot, which
         # replays straight into `messages` above and would otherwise never age.
         messages = _age_images(messages, keep_images)
+        messages = _mask_stale_canvas_calls(messages)
     return messages
 
 
@@ -669,26 +676,59 @@ def _assistant(
         projected.update(replay_fields(reasoning, thought))
     tool_calls = message.get("tool_calls")
     if tool_calls:
-        projected["tool_calls"] = [
-            _mask_canvas_call(_sendable_call(call)) if truncated else _mask_canvas_call(call)
-            for call in tool_calls
-        ]
+        calls = [_sendable_call(call) if truncated else call for call in tool_calls]
+        if for_display:
+            calls = [_mask_canvas_call(call) for call in calls]
+        projected["tool_calls"] = calls
     return projected
 
 
 CANVAS_TOOL = "canvas"
 CANVAS_HTML_MASK = (
-    "[canvas HTML omitted from history to save context; call canvas action='read' "
-    "if you need the current source]"
+    "[Neuman omitted this canvas HTML from the replayed history to save context. "
+    "The document WAS sent in full and the canvas result below confirms it. "
+    "Do not resend it; call canvas action='read' to retrieve the current source.]"
 )
 
 
+def _mask_stale_canvas_calls(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Mask every canvas call except the newest assistant message's (N237).
+
+    The request immediately after a canvas `show` must carry the document the
+    model actually sent: a masked argument there reads as placeholder text the
+    model itself provided, so it believes the show was broken and sends the whole
+    document again. Once another assistant reply exists, the show has had its
+    one replay and the document can leave the model's context (D148).
+    """
+
+    newest = next(
+        (
+            index
+            for index in range(len(messages) - 1, -1, -1)
+            if messages[index].get("role") == "assistant"
+        ),
+        None,
+    )
+    if newest is None:
+        return messages
+    for index, message in enumerate(messages):
+        calls = message.get("tool_calls")
+        if index == newest or message.get("role") != "assistant" or not calls:
+            continue
+        masked = [_mask_canvas_call(call) for call in calls]
+        if masked != calls:
+            messages[index] = {**message, "tool_calls": masked}
+    return messages
+
+
 def mask_canvas_arguments(name: Any, arguments: Any) -> Any:
-    """Keep a canvas document out of a projection or a browser frame.
+    """Keep a canvas document out of a display view, old model history, or a frame.
 
     The raw event keeps the HTML; this is observation masking, the same bargain
     a spilled tool result makes. The title, assets and mode stay so a card can
-    be drawn, and `canvas action="read"` is the way back to the source.
+    be drawn, and `canvas action="read"` is the way back to the source. The
+    newest call is kept on the model path for one replay by
+    `_mask_stale_canvas_calls` (N237).
     """
 
     if name != CANVAS_TOOL or not isinstance(arguments, dict):

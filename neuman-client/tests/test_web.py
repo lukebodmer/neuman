@@ -5641,6 +5641,36 @@ def test_a_task_chat_reuses_the_chat_window_in_a_bottom_card():
     assert 'taskButton("primary tasks-run-now"' in tasks
 
 
+def test_the_security_chat_reuses_the_chat_window_in_a_bottom_card():
+    """D168: the Security chat is the real chat elements in a bounded card."""
+
+    markup = (WEB / "index.html").read_text()
+    script = (WEB / "security.js").read_text()
+    styles = (WEB / "security.css").read_text()
+    spaces = (WEB / "workspaces.css").read_text()
+    neuman = (WEB / "neuman.js").read_text()
+
+    surface = markup.index('id="chat-surface"')
+    assert surface < markup.index('id="security-chat-head"')
+    assert surface < markup.index('id="security-prompts"')
+    assert markup.index('id="security-chat-head"') < markup.index('id="log"')
+
+    assert "body.workspace-security.security-chat #chat-surface" in styles
+    assert "body.workspace-security:not(.security-chat) #log" in spaces
+    assert "body.workspace-security.security-chat #attach" in styles
+    assert "security-chat-folded" in styles
+    assert "finding-detail" in styles and "ask-btn" in styles
+
+    assert "workspace: securityChat.ctx.id" in script
+    assert 'api("POST", "/api/sessions"' in script
+    assert "window.workspaceTurnContext = securityTurnContext" in script
+    assert "function securityTurnContext(" in script
+    assert "workspace_context" in neuman
+    assert "function attachWorkspaceContext(" in neuman
+    assert "securityTurnContext" not in markup
+    assert 'id="security-chat-open"' in markup and 'id="security-chat-fold"' in markup
+
+
 def test_workspace_views_center_on_the_transcript_measure():
     """Tasks, Extensions and Manage Neuman share the centered 78ch column (D159)."""
 

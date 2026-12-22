@@ -5,10 +5,10 @@
    the grid while another workspace is open, like the old per-view modes did,
    but through one class set instead of one body class per module. */
 
-body:not(.workspace-chat):not(.workspace-tasks) #log,
-body:not(.workspace-chat):not(.workspace-tasks) #queued,
-body:not(.workspace-chat):not(.workspace-tasks) #context,
-body:not(.workspace-chat):not(.workspace-tasks) #composer,
+body:not(.workspace-chat):not(.workspace-tasks):not(.workspace-security) #log,
+body:not(.workspace-chat):not(.workspace-tasks):not(.workspace-security) #queued,
+body:not(.workspace-chat):not(.workspace-tasks):not(.workspace-security) #context,
+body:not(.workspace-chat):not(.workspace-tasks):not(.workspace-security) #composer,
 body:not(.workspace-chat) #canvas-panel,
 body:not(.workspace-chat) #canvas-scrim { display: none !important; }
 /* Tasks shows the same chat elements in its bottom card only while a task's
@@ -17,6 +17,12 @@ body.workspace-tasks:not(.task-chat) #log,
 body.workspace-tasks:not(.task-chat) #queued,
 body.workspace-tasks:not(.task-chat) #context,
 body.workspace-tasks:not(.task-chat) #composer { display: none !important; }
+/* The Security workspace does the same for its workspace chat (D168): only the
+   active card shows the chat elements; the dashboard fills the page otherwise. */
+body.workspace-security:not(.security-chat) #log,
+body.workspace-security:not(.security-chat) #queued,
+body.workspace-security:not(.security-chat) #context,
+body.workspace-security:not(.security-chat) #composer { display: none !important; }
 body:not(.workspace-chat),
 body:not(.workspace-chat).drafting { grid-template-rows: minmax(0, 1fr) auto; padding-right: 0 !important; }
 body:not(.workspace-chat) #sessions-sort { display: none; }

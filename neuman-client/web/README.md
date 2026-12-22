@@ -282,6 +282,31 @@ tool result with structured `task_draft` metadata renders a proposal card whose
 **Open in editor** button switches to Tasks and opens that draft; saving it is
 still the person's act. The tests hold the grid and wiring to these names.
 
+## The Security workspace and its chat
+
+The Security workspace puts the same bottom card beneath its dashboard (D168).
+The dashboard and raw reports stay in the transcript's place; an ordinary chat
+session anchored by `workspace = "security"` and the computer's label sits in a
+bounded card when `body.workspace-security.security-chat` is set, and the same
+`#log`, `#queued` and `#context` move there with `#chat-surface`. The session is
+get-or-created per account, workspace and computer, starts narrowed to
+`net_scan`, `vuln_scan` and `session_query` (a selection, never a grant), and is
+visible in Chat. The card's own chrome is a slim head with report count and
+freshness, **Open in Chat** and collapse, plus a row of suggested questions; its
+composer hides the status line, attachments and canvas easel like the Tasks
+card.
+
+Finding rows open in place to their template, target, type and tags with an
+**Ask Neuman about this** button; the dashboard's **New scan**, **Scan URLs** and
+the scan hints fill the shared composer instead of switching to Chat. Each turn
+carries a bounded snapshot of the latest `net_scan`/`vuln_scan` reports read
+from the client's own extension data directory as `workspace_context` on the ws
+message; the server wraps it as untrusted data in a `workspace` prompt section,
+and ignores it on a session not anchored to a workspace. A client without the
+extension or a report sends no snapshot, and the prompt says so. Collapsing the
+card leaves the head and composer and gives the dashboard the height back; the
+tests hold the grid, the POST body and the snapshot wiring.
+
 ## The timeline and its stage
 
 The transcript is a **timeline**: the flow you scroll — user bubbles and

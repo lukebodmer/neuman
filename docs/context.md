@@ -59,10 +59,14 @@ Once that output is old, only the location is kept, and the agent can read the
 file again whenever it needs to. Nothing is lost that way.
 
 A canvas document is masked the same way, but it has nowhere else to go: the
-tool call in the record is the source, and every projection and browser frame
-replaces its `html` with a pointer. The model calls `canvas action="read"` when
-it needs the current source to edit it. The document is at most 64 KiB, so the
-record pays for it once and no later request does.
+tool call in the record is the source. Display views and browser frames replace
+its `html` with a pointer. The model's history keeps the real document for the
+one request that follows the show — masking it there read as placeholder text
+the model had sent, and it sent the whole document again (N237) — then replaces
+it with the pointer once another assistant reply exists. The model calls
+`canvas action="read"` when it needs the current source to edit it. The document
+is at most 64 KiB, so the record pays for it once, the model pays for it once
+after a show, and no later request does.
 
 ## Nothing is lost from the record
 

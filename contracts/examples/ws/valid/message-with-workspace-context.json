@@ -1,0 +1,1 @@
+{"type": "message", "content": "What should I fix first?", "model": "qwen", "workspace_context": "{\"workspace\": \"security\", \"reports\": []}"}

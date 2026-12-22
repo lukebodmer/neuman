@@ -950,6 +950,22 @@
 </aside>
 
 <div id="chat-surface">
+<!-- The Security workspace's chat card owns this header and the suggested
+     prompts below; both are `display: none` outside that card, so in Chat
+     `#chat-surface` stays only a grouping element. The chat transcript,
+     steering strip and composer inside the card are the ordinary ones (D168). -->
+<div id="security-chat-head" role="group" aria-label="Security chat">
+  <span class="security-chat-mark"><svg class="icon" aria-hidden="true"><use href="#icon-shield-check" /></svg></span>
+  <span class="security-chat-title">Security chat</span>
+  <span id="security-chat-context" class="security-chat-context">no reports yet</span>
+  <span class="security-chat-sp"></span>
+  <button id="security-chat-open" class="security-chat-head-btn" type="button"
+          title="Open this session in the Chat workspace">Open in Chat
+    <svg class="icon" aria-hidden="true"><use href="#icon-arrow-right" /></svg></button>
+  <button id="security-chat-fold" class="security-chat-head-btn security-chat-fold" type="button"
+          title="Collapse chat" aria-label="Collapse chat" aria-expanded="true">
+    <svg class="icon" aria-hidden="true"><use href="#icon-chevron-down" /></svg></button>
+</div>
 <div id="log" class="hidden"></div>
 
 <!-- Steering messages this window has sent but the core has not logged yet.
@@ -959,6 +975,7 @@
      at the foot of the chat, always visible while the tool card it will land
      after runs. -->
 <div id="queued" class="hidden" aria-label="Steering messages waiting to be added"></div>
+<div id="security-prompts" aria-label="Suggested questions"></div>
 
 <!-- Everything between the transcript and the message box answers one question:
      what will the model see? The working directory, the attached files, and the
